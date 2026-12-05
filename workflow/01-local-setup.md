@@ -68,7 +68,7 @@ changes, not by accident.
 ### 1. Clone
 
 ```bash
-gh repo clone jorge/whered-my-money-go
+gh repo clone RyuzakiEX/whered-my-money-go
 cd whered-my-money-go
 ```
 
@@ -141,7 +141,7 @@ Then confirm the stack answers:
 npm run test:integration    # includes a real round trip to the local REST API
 ```
 
-### 6. Run the app — **[available after M0]**
+### 6. Run the app
 
 ```bash
 npm run dev
@@ -149,7 +149,7 @@ npm run dev
 
 Then open <http://localhost:3000>.
 
-### 7. Verify before you push — **[available after M0]**
+### 7. Verify before you push
 
 ```bash
 npm run verify        # lint + typecheck + unit tests

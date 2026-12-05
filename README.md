@@ -105,17 +105,45 @@ Full breakdown with exit criteria: [tasks/milestones.md](tasks/milestones.md).
 
 ## Running it
 
-Nothing is runnable yet — there is no `package.json`. What *does* work today:
+**You need:** Node at the version in [`.nvmrc`](.nvmrc), Docker Desktop
+(running), and optionally `make` and the GitHub CLI. The Supabase CLI comes
+from `npm ci`; do not install it globally.
 
 ```bash
-npx markdownlint-cli2 "**/*.md"        # lint the docs
-npx lychee --offline --no-progress .   # check every relative link
+# 1. Clone and install (npm ci, not npm install: it installs the lockfile exactly)
+gh repo clone RyuzakiEX/whered-my-money-go
+cd whered-my-money-go
+nvm use                       # or install the version in .nvmrc
+npm ci
 
-docker run --rm -v "${PWD}:/repo" zricethezav/gitleaks:latest detect \
-  --source=/repo --config=/repo/.gitleaks.toml --verbose
+# 2. Start the local database (first run pulls images, a few minutes)
+make db-up                    # without make: npx supabase start
+
+# 3. Environment: copy the template, then paste the two local keys into it
+cp .env.example .env.local
+npx supabase status -o env    # ANON_KEY -> NEXT_PUBLIC_SUPABASE_ANON_KEY
+                              # SERVICE_ROLE_KEY -> SUPABASE_SERVICE_ROLE_KEY
+
+# 4. Build the schema from the migrations, then run the app
+make db-reset                 # without make: npm run db:reset
+npm run dev                   # http://localhost:3000
 ```
 
-Local setup for when there is an app:
+Before pushing, `npm run verify` runs lint, boundaries, format, types, and the
+unit tests; `npm run test:integration` adds the integration and RLS suites
+against the local database.
+
+**The local database, day to day:**
+
+| Command | Effect |
+|---|---|
+| `make db-stop` | Stop it, keeping the data — the next `db-up` takes seconds |
+| `make db-down` | Delete this project's containers, volumes, and network |
+| `make db-purge` | `db-down`, plus the Supabase images (frees several GB) |
+| `make db-status` | Local URLs and keys, or "not running" |
+
+`make` alone lists every target. The full guide, with troubleshooting, ports,
+and why each step is the way it is:
 [workflow/01-local-setup.md](workflow/01-local-setup.md).
 
 ## Contributing
