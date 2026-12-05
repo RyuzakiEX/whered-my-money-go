@@ -117,7 +117,10 @@ const incomeOrExpenseFields = {
 
 interface RefinementPayload {
   readonly value: unknown;
-  readonly issues: readonly { path?: readonly PropertyKey[] | undefined }[];
+  readonly issues: readonly {
+    readonly code?: string;
+    readonly path?: readonly PropertyKey[] | undefined;
+  }[];
 }
 
 /**
@@ -140,8 +143,11 @@ function readyToRefine(
   }
   return !issues.some((issue) => {
     const head = issue.path?.[0];
-    // An issue with no path is about the whole input.
-    return head === undefined || fields.includes(String(head));
+    // An issue with no path is about the whole input — except an unknown key
+    // (strictObject), which leaves every declared field parsed: skipping the
+    // cross-field checks for it would hide their errors until it is removed.
+    if (head === undefined) return issue.code !== 'unrecognized_keys';
+    return fields.includes(String(head));
   });
 }
 
@@ -216,6 +222,11 @@ export const transactionIdSchema = z.strictObject({ id: transactionId });
  * Both legs of a transfer (M3-B09). There is no category field at all: a
  * transfer is not income or expense, and `strictObject` refuses a
  * `categoryId` outright — the AC's "a transfer has no category_id".
+ *
+ * One `currency` for both legs: there is no exchange rate in the MVP, so the
+ * action must refuse a transfer unless BOTH accounts are in this currency.
+ * Checking only the source would book the in-leg's minor units in the wrong
+ * currency on the destination.
  */
 export const createTransferSchema = withAmountMinor(
   z
@@ -226,12 +237,18 @@ export const createTransferSchema = withAmountMinor(
       toAccountId: z.uuid({ error: TRANSACTION_MESSAGES.toAccountRequired }),
       ...movementFields,
     })
-    .refine((value) => value.fromAccountId !== value.toAccountId, {
-      path: ['toAccountId'],
-      error: TRANSACTION_MESSAGES.transferSameAccount,
-      when: (payload) =>
-        readyToRefine(payload, ['fromAccountId', 'toAccountId']),
-    }),
+    // Case-insensitive: z.uuid() accepts either case, and Postgres reads
+    // 'abc…' and 'ABC…' as one uuid — one account.
+    .refine(
+      (value) =>
+        value.fromAccountId.toLowerCase() !== value.toAccountId.toLowerCase(),
+      {
+        path: ['toAccountId'],
+        error: TRANSACTION_MESSAGES.transferSameAccount,
+        when: (payload) =>
+          readyToRefine(payload, ['fromAccountId', 'toAccountId']),
+      },
+    ),
 );
 
 export type CreateTransactionInput = z.input<typeof createTransactionSchema>;

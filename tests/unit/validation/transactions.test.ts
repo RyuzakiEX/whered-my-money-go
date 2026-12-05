@@ -236,6 +236,20 @@ describe('createTransactionSchema', () => {
   );
 });
 
+describe('createTransactionSchema with an unknown key', () => {
+  it('still reports a bad amount alongside the unknown key', () => {
+    const result = createTransactionSchema.safeParse({
+      accountId: ACCOUNT,
+      type: 'expense',
+      amount: '-5',
+      currency: 'PHP',
+      occurredOn: '2026-11-20',
+      user_id: ACCOUNT,
+    });
+    expect(messageFor(result, 'amount')).toBe(AMOUNT_MESSAGES.notPositive);
+  });
+});
+
 describe('updateTransactionSchema', () => {
   it('takes the id plus every create field', () => {
     expect(
@@ -288,6 +302,32 @@ describe('createTransferSchema', () => {
     const result = createTransferSchema.safeParse({
       ...transfer,
       toAccountId: ACCOUNT,
+    });
+    expect(messageFor(result, 'toAccountId')).toBe(
+      TRANSACTION_MESSAGES.transferSameAccount,
+    );
+  });
+
+  // z.uuid() accepts either case and Postgres reads both as one uuid, so a
+  // case-only difference is the same account.
+  it('refuses the same account written in a different letter case', () => {
+    const result = createTransferSchema.safeParse({
+      ...transfer,
+      toAccountId: ACCOUNT.toUpperCase(),
+    });
+    expect(ACCOUNT.toUpperCase()).not.toBe(ACCOUNT);
+    expect(messageFor(result, 'toAccountId')).toBe(
+      TRANSACTION_MESSAGES.transferSameAccount,
+    );
+  });
+
+  // An unknown key is an issue with an empty path, but the fields still
+  // parsed: the cross-field checks must still report alongside it.
+  it('still reports a same-account transfer when an unknown key is present', () => {
+    const result = createTransferSchema.safeParse({
+      ...transfer,
+      toAccountId: ACCOUNT,
+      user_id: ACCOUNT,
     });
     expect(messageFor(result, 'toAccountId')).toBe(
       TRANSACTION_MESSAGES.transferSameAccount,
