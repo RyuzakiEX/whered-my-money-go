@@ -39,7 +39,7 @@ values
   -- B: one expense.
   (tests.user_b(), tests.wallet_b(),  1234, 'PHP', 'expense', '2026-11-01', null, null);
 
-select plan(15);
+select plan(16);
 
 select has_view('public', 'account_balances', 'account_balances exists');
 
@@ -169,6 +169,14 @@ select throws_ok(
   $$ update public.profiles set timezone = 'Mars/Olympus_Mons' where id = tests.user_a() $$,
   '23514', null,
   'a user cannot store a time zone the database does not know'
+);
+-- `at time zone` accepts 'UTC+8', reading it the POSIX way: eight hours WEST.
+-- A user meaning Manila would get a today sixteen hours behind, so it is
+-- refused too: only names in pg_timezone_names pass.
+select throws_ok(
+  $$ update public.profiles set timezone = 'UTC+8' where id = tests.user_a() $$,
+  '23514', null,
+  'a POSIX offset string is refused, though `at time zone` would accept it'
 );
 select lives_ok(
   $$ update public.profiles set timezone = 'Asia/Tokyo' where id = tests.user_a() $$,

@@ -206,7 +206,11 @@ jobs:
               and c.relkind in ('v', 'm')
               and not exists (
                 select 1 from unnest(coalesce(c.reloptions, '{}')) opt
-                where opt ~* '^security_invoker=(true|on|yes|1)$'
+                -- Postgres stores the option as written ('t', 'on', 'yes'),
+                -- so read it as a boolean rather than match a spelling.
+                where case when split_part(opt, '=', 1) = 'security_invoker'
+                           then split_part(opt, '=', 2)::boolean
+                           else false end
               )
             order by 1;
           ")
