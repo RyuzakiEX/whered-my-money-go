@@ -8,6 +8,7 @@ const {
   revalidateForAccountRemoval,
   revalidateForCategoryChange,
   revalidateForProfileChange,
+  revalidateForTransferCreation,
   revalidateForTransactionChange,
 } = await import('@/lib/server/cache/revalidate');
 const { tags } = await import('@/lib/server/cache/tags');
@@ -114,7 +115,24 @@ const CATEGORY_CHANGE_ROW = [
   'dashboard',
 ] as const;
 
+/**
+ * "Create transfer (two legs)" (M3-B09), written out: no `budgets`, because
+ * moving money between accounts is not spending it.
+ */
+const TRANSFER_CREATION_ROW = [
+  'accounts',
+  'transactions',
+  'dashboard',
+  'sts',
+  'timeline',
+] as const;
+
 describe.each([
+  [
+    'revalidateForTransferCreation',
+    revalidateForTransferCreation,
+    TRANSFER_CREATION_ROW,
+  ],
   [
     'revalidateForCategoryChange',
     revalidateForCategoryChange,

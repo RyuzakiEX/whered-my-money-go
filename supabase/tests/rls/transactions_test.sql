@@ -1,5 +1,5 @@
 -- transactions: user isolation, CROSS-TABLE OWNERSHIP, and the ledger's own
--- invariants (M3-B03, M3-B04).
+-- invariants (M3-B03, M3-B04, M3-B09).
 begin;
 \ir helpers.psql
 
@@ -37,7 +37,7 @@ values
   (tests.transaction_b(), tests.user_b(), tests.account_b(), tests.expense_category_b(),
    12500, 'PHP', 'expense', '2026-11-16');
 
-select plan(45);
+select plan(59);
 
 -- The reusable assertion: 9 tests. Its insert carries user_a's id with
 -- user_a's account, so the refusal comes from the user_id predicate.
@@ -190,7 +190,7 @@ select throws_ok($$ select tests.tx(kind => 'transfer', group_id => gen_random_u
   'transactions: a transfer leg without a direction is refused');
 select lives_ok(
   $$ select tests.tx(kind => 'transfer', group_id => gen_random_uuid(), direction => 'out') $$,
-  'transactions: a well-formed transfer leg is accepted');
+  'transactions: a well-formed transfer leg passes the row checks (its pair is checked at commit)');
 
 -- The category-type guard (transactions_category_type_matches).
 select throws_ok(
@@ -223,6 +223,111 @@ select is(
   (select count(*) from public.transactions where user_id = tests.user_a()),
   0::bigint,
   'transactions: deleting the auth user removes their transactions and accounts');
+
+-- ---------------------------------------------------------------------------
+-- THE TRANSFER GROUP GUARD (M3-B09): a transfer is one out leg and one in leg
+-- with the same amount, currency, and date, on two different accounts. The
+-- trigger is deferred to COMMIT, and this file never commits, so SET
+-- CONSTRAINTS ... IMMEDIATE checks each statement as if it had committed.
+-- Run as user_b (user_a was deleted above), with a second account of theirs.
+-- ---------------------------------------------------------------------------
+insert into public.accounts (id, user_id, name, type, currency)
+values ('b0000000-0000-4000-8000-0000000000b5', tests.user_b(), 'B bank', 'cash', 'PHP');
+create function tests.leg(
+  grp uuid,
+  direction text,
+  account uuid default 'b0000000-0000-4000-8000-0000000000b1',
+  amount bigint default 500,
+  day date default '2026-11-16'
+) returns void language sql as $$
+  insert into public.transactions
+    (user_id, account_id, amount_minor, currency, type, occurred_on,
+     transfer_group_id, transfer_direction)
+  values (tests.user_b(), account, amount, 'PHP', 'transfer', day, grp,
+          direction::public.transfer_direction)
+$$;
+grant execute on function tests.leg to authenticated;
+
+select tests.authenticate_as(tests.user_b());
+set constraints all immediate;
+
+select throws_ok(
+  $$ select tests.leg('c0000000-0000-4000-8000-000000000001', 'out') $$, '23514',
+  'transfer c0000000-0000-4000-8000-000000000001 must be two legs, one out and one in, with the same amount, currency, and date, between two different accounts',
+  'transfer group: a lone leg is refused');
+select throws_ok(
+  $$ insert into public.transactions
+       (user_id, account_id, amount_minor, currency, type, occurred_on, transfer_group_id, transfer_direction)
+     values
+       (tests.user_b(), 'b0000000-0000-4000-8000-0000000000b1', 500, 'PHP', 'transfer', '2026-11-16', 'c0000000-0000-4000-8000-000000000002', 'out'),
+       (tests.user_b(), 'b0000000-0000-4000-8000-0000000000b5', 500, 'PHP', 'transfer', '2026-11-16', 'c0000000-0000-4000-8000-000000000002', 'out') $$,
+  '23514', null,
+  'transfer group: two out legs are refused');
+select throws_ok(
+  $$ insert into public.transactions
+       (user_id, account_id, amount_minor, currency, type, occurred_on, transfer_group_id, transfer_direction)
+     values
+       (tests.user_b(), 'b0000000-0000-4000-8000-0000000000b1', 500, 'PHP', 'transfer', '2026-11-16', 'c0000000-0000-4000-8000-000000000003', 'out'),
+       (tests.user_b(), 'b0000000-0000-4000-8000-0000000000b5', 499, 'PHP', 'transfer', '2026-11-16', 'c0000000-0000-4000-8000-000000000003', 'in') $$,
+  '23514', null,
+  'transfer group: legs of different amounts are refused');
+
+-- A balanced pair, in one statement, as createTransfer writes it.
+select lives_ok(
+  $$ insert into public.transactions
+       (user_id, account_id, amount_minor, currency, type, occurred_on, transfer_group_id, transfer_direction)
+     values
+       (tests.user_b(), 'b0000000-0000-4000-8000-0000000000b1', 500, 'PHP', 'transfer', '2026-11-16', 'c0000000-0000-4000-8000-000000000004', 'out'),
+       (tests.user_b(), 'b0000000-0000-4000-8000-0000000000b5', 500, 'PHP', 'transfer', '2026-11-16', 'c0000000-0000-4000-8000-000000000004', 'in') $$,
+  'transfer group: a balanced pair is accepted');
+select throws_ok(
+  $$ delete from public.transactions
+     where transfer_group_id = 'c0000000-0000-4000-8000-000000000004' and transfer_direction = 'out' $$,
+  '23514', null,
+  'transfer group: deleting one leg is refused');
+select throws_ok(
+  $$ update public.transactions set amount_minor = 1
+     where transfer_group_id = 'c0000000-0000-4000-8000-000000000004' and transfer_direction = 'in' $$,
+  '23514', null,
+  'transfer group: changing one leg''s amount is refused');
+select lives_ok(
+  $$ delete from public.transactions
+     where transfer_group_id = 'c0000000-0000-4000-8000-000000000004' $$,
+  'transfer group: deleting both legs together is accepted');
+
+-- Deferred, as in a real session: legs written one at a time pass, as long as
+-- the pair is whole when the check runs.
+set constraints all deferred;
+select lives_ok($$ select tests.leg('c0000000-0000-4000-8000-000000000005', 'out') $$,
+  'transfer group: deferred, a first leg alone is not checked yet');
+select lives_ok(
+  $$ select tests.leg('c0000000-0000-4000-8000-000000000005', 'in',
+                      account => 'b0000000-0000-4000-8000-0000000000b5') $$,
+  'transfer group: deferred, the second leg completes the pair');
+select lives_ok($$ set constraints all immediate $$,
+  'transfer group: the pair written one leg at a time passes the check');
+set constraints all deferred;
+select lives_ok($$ select tests.leg('c0000000-0000-4000-8000-000000000006', 'out') $$,
+  'transfer group: deferred, a lone leg is accepted until the check');
+-- Last: the refused check stays pending until the rollback.
+select throws_ok($$ set constraints all immediate $$, '23514', null,
+  'transfer group: a lone leg still alone at the check is refused');
+select tests.reset_role();
+
+select is(
+  (select prosecdef from pg_proc
+   where oid = 'public.transactions_transfer_group_balanced()'::regprocedure),
+  false,
+  'transfer group: the guard function is not security definer');
+select set_eq(
+  $$ select tgname::text from pg_trigger
+     where tgrelid = 'public.transactions'::regclass
+       and tgdeferrable and tginitdeferred
+       and tgfoid = 'public.transactions_transfer_group_balanced()'::regprocedure $$,
+  array['transactions_transfer_group_balanced_insert',
+        'transactions_transfer_group_balanced_update',
+        'transactions_transfer_group_balanced_delete'],
+  'transfer group: three constraint triggers, all deferred to commit');
 
 -- ---------------------------------------------------------------------------
 -- Structure.

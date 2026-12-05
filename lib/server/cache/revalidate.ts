@@ -22,6 +22,7 @@ export const INVALIDATES: Readonly<
     | 'accountChange'
     | 'accountRemoval'
     | 'transactionChange'
+    | 'transferCreation'
     | 'categoryChange',
     readonly TagName[]
   >
@@ -64,6 +65,16 @@ export const INVALIDATES: Readonly<
     'sts',
     'timeline',
   ],
+  // "Create transfer (two legs)": both accounts' balances, the list, and
+  // everything built on balances. Not `budgets`: a transfer is not spending,
+  // so no budget's spent figure moves.
+  transferCreation: [
+    'accounts',
+    'transactions',
+    'dashboard',
+    'sts',
+    'timeline',
+  ],
   // "Create / update / delete category": the settings list and every picker,
   // the transaction list (which shows each row's category, and loses it when
   // the category is deleted), budgets (which hang off a category), and the
@@ -93,6 +104,11 @@ export function revalidateForAccountRemoval(userId: string): void {
 /** Create, update, and delete transaction (M3-B07). */
 export function revalidateForTransactionChange(userId: string): void {
   invalidate('transactionChange', userId);
+}
+
+/** Create transfer (M3-B09). Deleting one goes through deleteTransaction. */
+export function revalidateForTransferCreation(userId: string): void {
+  invalidate('transferCreation', userId);
 }
 
 /** Create, update, and delete category (M3-B08). */

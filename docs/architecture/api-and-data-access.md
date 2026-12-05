@@ -389,6 +389,11 @@ transaction filed in between the action's count and its write) arrives as a
 `23514`. It is matched by the trigger's message text, because PostgREST does
 not return the constraint name, and answered with the same `category_in_use`
 ([data-model.md](data-model.md#changing-and-deleting-a-category)).
+**M3-B09** added no kind. `createTransfer` returns `not_found` (`account`) for
+either account that is missing or another user's, and `account_archived` for an
+archived one on either side. A destination in a different currency from the
+source is a `validation` error on `toAccountId`, because the MVP has no exchange
+rate. It returns `{ transferGroupId, outId, inId }`.
 **M3-B03** added `{ kind: 'blocked'; reason: 'account_has_transactions';
 transactionCount; suggestion: 'archive' }`. `deleteAccount` returns it when the
 `on delete restrict` foreign key refuses the delete (`23503`). The refusal wrote

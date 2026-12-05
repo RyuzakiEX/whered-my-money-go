@@ -82,6 +82,9 @@ export const TRANSACTION_MESSAGES = {
     'That account is archived. Restore it to add or change its transactions.',
   transferLeg:
     'This is one side of a transfer. Delete the transfer and record it again to change it.',
+  // createTransfer (M3-B09): there is no exchange rate in the MVP.
+  transferCurrencyMismatch: (from: string, to: string) =>
+    `That account records ${to}, and the money is leaving in ${from}. Transfers need both accounts in the same currency.`,
 } as const;
 
 /** Every transaction type, for filters (M3-B06) rather than for writes. */

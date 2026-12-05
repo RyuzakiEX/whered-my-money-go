@@ -239,6 +239,81 @@ describe('when the database changes between the re-check and the write', () => {
   });
 });
 
+describe('createTransfer (M3-B09)', () => {
+  const TO = '3e9c6d7b-1c4f-4f5d-8a6b-8d0e1f2a3b4c';
+  const transfer = {
+    fromAccountId: ACCOUNT,
+    toAccountId: TO,
+    amount: '250.50',
+    currency: 'PHP',
+    occurredOn: '2026-11-20',
+    description: 'Lunch at a secret place',
+  };
+
+  it('refuses a destination in another currency without attempting a write', async () => {
+    results = [
+      activeAccount,
+      { data: { currency: 'USD', archived_at: null }, error: null },
+    ];
+    expect(await actions.createTransfer(transfer)).toEqual({
+      ok: false,
+      error: {
+        kind: 'validation',
+        fields: {
+          toAccountId: [
+            TRANSACTION_MESSAGES.transferCurrencyMismatch('PHP', 'USD'),
+          ],
+        },
+      },
+    });
+    expect(writes).toEqual([]);
+  });
+
+  it('a destination that vanished before the write answers not_found for the account', async () => {
+    results = [
+      activeAccount,
+      activeAccount,
+      {
+        data: null,
+        error: {
+          code: '42501',
+          message:
+            'new row violates row-level security policy for table "transactions"',
+        },
+      },
+      activeAccount, // the re-check: the source is still there
+      { data: null, error: null }, // ...but the destination is gone
+    ];
+    expect(await actions.createTransfer(transfer)).toEqual({
+      ok: false,
+      error: { kind: 'not_found', entity: 'account' },
+    });
+    expect(writes).toEqual(['insert']);
+    expect(updateTag).not.toHaveBeenCalled();
+  });
+
+  it('an outage on the write answers unexpected, with no driver text or amount', async () => {
+    results = [
+      activeAccount,
+      activeAccount,
+      {
+        data: null,
+        error: {
+          code: '57014',
+          message:
+            'canceling statement due to statement timeout: Lunch at a secret place 25050',
+        },
+      },
+    ];
+    const result = await actions.createTransfer(transfer);
+    expect(result).toEqual(UNEXPECTED);
+    expect(JSON.stringify(result)).not.toContain('secret');
+    expect(logged()).toContain('57014');
+    expect(logged()).not.toContain('25050');
+    expect(updateTag).not.toHaveBeenCalled();
+  });
+});
+
 describe('no raw Postgres error text reaches the caller', () => {
   const outage = {
     data: null,

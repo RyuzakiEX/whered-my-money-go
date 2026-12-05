@@ -192,8 +192,20 @@ then every balance query, every account transaction history, and every export
 must union two shapes. Keeping transfers in the ledger means
 `account_balances` is one query and the account detail page needs no special
 case. The cost is that "a transfer" is not a single row — deletes and edits must
-act on the group, which is a Server Action concern, enforced in
-[api-and-data-access.md](api-and-data-access.md).
+act on the group. The Server Actions do: `createTransfer` writes both legs in one
+insert statement, and `deleteTransaction` removes both (M3-B07, M3-B09).
+
+**The database enforces the pair too** (M3-B09, amending "a Server Action
+concern"). The 2026-12-05 regression pass showed a signed-in user could insert
+or delete a single leg straight through PostgREST. The
+`transactions_transfer_group_balanced` constraint triggers, deferred to commit,
+require every group to be exactly one `out` and one `in` leg with the same
+amount, currency, and date on two different accounts, or no legs at all. They
+are deferred because the pair is two rows: a session may write them one at a
+time as long as both exist by `COMMIT`. The function steps aside for a role
+that cannot read `transactions`. That role only reaches the trigger through
+the cascade when GoTrue deletes a user, which removes every leg; without the
+skip, deleting any user with a transfer would fail with "permission denied".
 
 Transfers are also excluded from income and expense totals by construction: any
 aggregate that computes cash flow filters `type <> 'transfer'`. Without this,
@@ -741,6 +753,7 @@ names to translate a violation into a user-facing message
 | `transactions_transfer_direction_shape` | `transactions` | `check ((type = 'transfer') = (transfer_direction is not null))` | Required for `account_balances` to sign a leg |
 | `budgets_expense_categories_only` | `budgets` | Trigger-enforced: the referenced category must have `type = 'expense'` | Spec §11 budgets are spending limits. A budget on "Salary" is meaningless, and every progress calculation would need a guard. Implemented as a `before insert or update` trigger rather than a check constraint, because a check constraint cannot reference another table |
 | `transactions_category_type_matches` | `transactions` | Trigger-enforced: an `income` transaction requires an `income` category (or none); `expense` requires `expense` | Prevents "Salary" appearing in the expense breakdown. Same cross-table limitation, same trigger mechanism |
+| `transactions_transfer_group_balanced` | `transactions` | Constraint triggers, deferred to commit: a transfer group is one `out` and one `in` leg, same amount, currency, and date, two different accounts (M3-B09) | A lone or doubled leg is money that left one account and arrived nowhere, or arrived twice. Every balance and Safe to Spend figure built on it is wrong while looking right. See [decision 3](#3-transfer_group_id-uuid-pairs-the-two-legs-of-a-transfer) |
 | `categories_type_locked_when_used` | `categories` | Trigger-enforced: `type` cannot change while any transaction references the category (M3-B08) | The other half of `transactions_category_type_matches`. Checked only on insert, that rule is defeated by changing the category afterwards, which reclassifies history. See [Changing and deleting a category](#changing-and-deleting-a-category) |
 | `budgets_period_start_is_month_start` | `budgets` | `check (period <> 'monthly' or date_trunc('month', period_start) = period_start)` | Makes `budgets_unique_period` meaningful. Without it, `2026-09-01` and `2026-09-15` are two distinct September budgets |
 | `profiles_currency_allowed` | `profiles` | `check (currency in ('PHP', 'USD', 'EUR', 'JPY'))` | The MVP allowlist (M1-B01). Rejects `php`, unknown codes, and a two-letter code padded by `char(3)`. Other `currency` columns (`accounts`, `transactions`) take the same allowlist when their milestones land, so no row can hold a currency the profile could not |
@@ -800,6 +813,7 @@ Not created, deliberately:
 | `budgets_category_must_be_expense` | `before insert or update` on `budgets` | Enforces `budgets_expense_categories_only` |
 | `transactions_category_type_guard` | `before insert or update` on `transactions` | Enforces `transactions_category_type_matches`. Reads the category `for share` (M3-B08), so the category's type cannot change until the transaction commits |
 | `categories_type_locked_when_used` | `before update of type` on `categories` | Enforces `categories_type_locked_when_used` |
+| `transactions_transfer_group_balanced_{insert,update,delete}` | `after` each, on `transactions`, `deferrable initially deferred`, only for rows with a `transfer_group_id` | Enforce `transactions_transfer_group_balanced` at commit |
 | `goals_mark_achieved` | `after insert or delete` on `goal_contributions` | Sets `goals.achieved_at` the first time contributions reach the target. Only ever sets it; a later deletion does not clear it — the goal *was* reached |
 
 ```sql
@@ -837,7 +851,7 @@ M8's, and `profiles_timezone_known`, the trigger that keeps the view's timezone
 lookup from raising. M3-B02 landed `seed_default_categories` (`0007`): the seed function, the
 re-created sign-up function that calls it, and a backfill for existing users. M3-B08 landed
 `categories_type_locked_when_used`: the categories trigger, and the transactions guard re-created to
-read the category `for share`. `pgcrypto` needs no migration
+read the category `for share`. M3-B09 landed `transactions_transfer_group_balanced`. `pgcrypto` needs no migration
 (`gen_random_uuid()` is core since Postgres 13), and the enums of `0002` arrive
 with the tables that use them (M2-B01 onwards) — `profiles` uses none. Each row below names what a milestone's `type:contract` task
 lands, so a backend task is unambiguous about which file it creates. Protocol:
