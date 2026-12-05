@@ -18,7 +18,7 @@ install, start local Supabase, configure `.env.local`, and run.**
 |---|---|---|
 | Node.js | Active LTS — pinned in `.nvmrc` **[added in M0]** | CI reads `.nvmrc` via `node-version-file`, so the pin is the single source of truth for local and CI alike. Until it exists, [the composite action](../.github/actions/setup-node-project/action.yml) falls back to Node 22. Vercel ignores `.nvmrc` and reads the major from `package.json` `engines` (`22.x`) — bump both together ([deployment.md](../docs/ops/deployment.md#vercel-configuration)). |
 | npm | Ships with Node | See [Why npm](#why-npm-and-not-pnpm) below. |
-| Docker Desktop | Current stable | Local Supabase is a set of containers — Postgres, Auth (GoTrue), Storage, Realtime, Kong, Studio. No Docker, no local database. |
+| Docker Desktop | Current stable | Local Supabase is a set of containers — Postgres, Auth (GoTrue), PostgREST, Kong, and Mailpit. No Docker, no local database. The services this app does not use are switched off in `config.toml` ([why](#a-lighter-local-stack)). |
 | Supabase CLI | **Pinned in `package.json`** — installed by `npm ci`, run as `npx supabase` | Owns migrations, type generation, and the local stack. It is the schema source of truth ([ADR-0002](../docs/adr/0002-supabase-cli-migrations-as-schema-source-of-truth.md)). Do not install it globally: CI reads the same pin, and config, diffs, and generated types differ between CLI versions. |
 | GitHub CLI (`gh`) | Current stable | Issues, PRs, and re-running CI jobs from the terminal. Optional but the task lifecycle assumes it. |
 
@@ -260,7 +260,7 @@ port conflict is the most common first-run failure:
 |---|---|---|
 | 54321 | API gateway (Kong) | This is your `NEXT_PUBLIC_SUPABASE_URL` — `http://127.0.0.1:54321` |
 | 54322 | Postgres | `SUPABASE_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres` |
-| 54323 | Studio | Browser UI at <http://127.0.0.1:54323> — table editor, SQL editor, auth users |
+| 54323 | Studio | **Off by default** — see [Studio](#studio). When on: browser UI at <http://127.0.0.1:54323> |
 | 54324 | Mailpit (mail catcher) | Where local signup-confirmation and password-reset emails land. Older CLIs called this Inbucket; `config.toml` now names the section `[local_smtp]` |
 
 The local keys are not ports, but you will want them alongside:
@@ -273,6 +273,34 @@ Use `127.0.0.1`, not `localhost`. On Windows and on some Node versions
 `localhost` resolves to `::1` first, and the containers bind IPv4 only — which
 surfaces as an `ECONNREFUSED` that looks like the database is down when it
 isn't.
+
+### A lighter local stack
+
+`config.toml` turns off the services nothing in this app uses: Studio,
+realtime, storage, edge functions, and log analytics. That leaves five
+containers — Postgres, Auth, PostgREST, Kong, Mailpit — at about 300 MB after
+a full test run, down from twelve at about 1.8 GB (measured 2026-12-05). Every
+suite, `db:reset`, `db:types`, and E2E run the same; CI uses the same file.
+
+If a feature needs one back (file uploads → `[storage]`, live updates →
+`[realtime]`), re-enable it in the same PR as the feature.
+
+Between test sessions, `npx supabase stop` frees the rest. It keeps the data
+volume, so the next `start` takes seconds. Unit tests, lint, typecheck, and
+build need no Supabase at all.
+
+### Studio
+
+Studio (the table and SQL editor) is off by default because it and its
+`pg_meta` helper cost about 340 MB. To browse local data, set
+`[studio] enabled = true` in `supabase/config.toml`, run
+`npx supabase stop && npx supabase start`, and **set it back before
+committing**. For a quick query, `psql` through the database container needs
+nothing extra:
+
+```bash
+docker exec -it supabase_db_whered-my-money-go psql -U postgres
+```
 
 ## Troubleshooting
 
