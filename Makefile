@@ -14,11 +14,15 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-SUPABASE := npx supabase
+# The same wrapper the npm db scripts use: it runs the pinned CLI and, if that
+# is not installed, says `npm ci` (where bare `npx supabase` would download
+# whatever version is latest). On a failure it points at Docker and the docs.
+SUPABASE := node scripts/require-supabase.mjs
 # The id goes into the docker commands below unquoted, so only a plain id is
 # read at all: anything else (a quote, a semicolon) matches nothing, and make
-# stops here instead of passing it to a shell.
-PROJECT_ID := $(shell sed -n 's/^project_id = "\([A-Za-z0-9_-]*\)"$$/\1/p' supabase/config.toml)
+# stops here instead of passing it to a shell. `tr` drops a CRLF's \r, which
+# would otherwise make a valid id look invalid.
+PROJECT_ID := $(shell tr -d '\r' < supabase/config.toml | sed -n 's/^project_id = "\([A-Za-z0-9_-]*\)"$$/\1/p')
 ifeq ($(PROJECT_ID),)
 $(error supabase/config.toml needs project_id = "<letters, digits, - or _>"; run make from the repository root)
 endif
@@ -51,12 +55,18 @@ db-down: ## Stop and delete this project's containers, volumes, and network
 
 # Images are not per-project: another local Supabase project would re-pull
 # them too. One still used by a running container is kept, not forced.
+# Matched by repository, with or without a registry host in front:
+# public.ecr.aws/supabase/postgres, ghcr.io/supabase/…, or Docker Hub's
+# supabase/postgres. Removed by image ID, so an untagged (<none>) image goes too.
+SUPABASE_IMAGES = docker images --format '{{.ID}} {{.Repository}}' \
+	  | awk '$$2 ~ /(^|\/)supabase\//' | cut -d' ' -f1 | sort -u
+
 db-purge: db-down ## db-down, then delete the Supabase images too (GBs; re-pulled on next start)
-	@imgs=$$(docker images --format '{{.Repository}}:{{.Tag}}' | grep '/supabase/' || true); \
-	  if [ -z "$$imgs" ]; then echo "No Supabase images to remove."; exit 0; fi; \
-	  docker rmi $$imgs >/dev/null 2>&1 \
-	    || echo "Some images are in use by another project's containers; kept those."; \
-	  echo "Supabase images left: $$(docker images --format '{{.Repository}}' | grep -c '/supabase/' || true)"
+	@ids=$$($(SUPABASE_IMAGES)); \
+	  if [ -z "$$ids" ]; then echo "No Supabase images to remove."; exit 0; fi; \
+	  docker rmi $$ids >/dev/null \
+	    || echo "Some images could not be removed; docker's reason is above."; \
+	  echo "Supabase images left: $$($(SUPABASE_IMAGES) | wc -l)"
 
 db-reset: ## Rebuild the database from the migrations and seed
 	npm run db:reset

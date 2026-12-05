@@ -129,8 +129,8 @@ make db-reset                 # without make: npm run db:reset
 npm run dev                   # http://localhost:3000
 ```
 
-Before pushing, `npm run verify` runs lint, boundaries, format, types, and the
-unit tests; `npm run test:integration` adds the integration and RLS suites
+Before pushing, `npm run verify` runs lint, import boundaries, markdown lint,
+format, types, and the unit tests with coverage; `npm run test:integration` adds the integration and RLS suites
 against the local database.
 
 **The local database, day to day:**

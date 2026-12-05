@@ -256,7 +256,9 @@ list them:
 
 It is a thin wrapper on purpose. `package.json` and the pinned CLI stay the
 only place the real commands live, CI never calls `make`, and everything works
-without it.
+without it. The CLI targets go through `scripts/require-supabase.mjs`, the same
+check the npm db scripts use: no pinned CLI means a message saying `npm ci`,
+not a download of whatever version is latest.
 
 **Clean-up is scoped to this project.** `db-down` removes only what carries
 the label `com.supabase.cli.project=whered-my-money-go`: after
