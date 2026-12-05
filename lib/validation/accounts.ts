@@ -23,8 +23,7 @@ import {
 import { ACCOUNT_TYPES, type AccountType } from '@/lib/core/types';
 import type { Database } from '@/types/database';
 
-/** True only when A and B are the same set of literals. */
-type SameSet<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+import type { SameSet } from '@/lib/validation/same-set';
 
 /**
  * `ACCOUNT_TYPES`, typed so this file stops compiling when the domain union
