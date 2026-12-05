@@ -125,7 +125,7 @@ expiry date, and review):
 
 | Convention | Why |
 |---|---|
-| **Actions SHA-pinned** with a version comment | A tag is mutable; CI has repository write potential. Dependabot bumps them weekly. |
+| **Actions SHA-pinned** with a version comment | A tag is mutable; CI has repository write potential. Dependabot bumps them monthly (security fixes immediately). |
 | `permissions: contents: read` at top level | Least privilege; jobs escalate individually. |
 | `cancel-in-progress` **on PRs only** | Never cancel a `main` run — those gate deploys and feed the Security tab. |
 | `timeout-minutes` on every job | A hung job cannot burn the budget. |
