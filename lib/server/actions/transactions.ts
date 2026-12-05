@@ -186,9 +186,11 @@ async function checkPlacement(
       TRANSACTION_MESSAGES.categoryWrongType(next.type),
     );
   }
+  // Case-insensitive: z.uuid() accepts either case, and Postgres returns the
+  // stored id in lowercase — the same category either way.
   if (
     category.value.archived_at !== null &&
-    next.categoryId !== keptCategoryId
+    next.categoryId.toLowerCase() !== keptCategoryId?.toLowerCase()
   ) {
     return fieldError('categoryId', TRANSACTION_MESSAGES.categoryArchived);
   }
@@ -197,27 +199,34 @@ async function checkPlacement(
 
 /**
  * A write the database refused after the re-checks passed: something changed
- * in between. A vanished account or category is `not_found`; a category whose
- * type changed is the same field error the re-check gives. Anything else is
- * `unexpected` — the driver's message never reaches the caller.
+ * in between.
+ *
+ * A reference that vanished arrives as 42501, not 23503: the cross-table
+ * insert/update policies check that the account and category exist BEFORE
+ * any foreign key fires (rls-policies.md#cross-table-ownership). The error
+ * cannot say which one, so the re-checks run again and name it. A category
+ * whose type changed trips transactions_category_type_matches, identified by
+ * the trigger's message — the constraint name is a separate field PostgREST
+ * does not return. Anything else, or a refusal the re-checks cannot explain,
+ * is `unexpected`: the driver's message never reaches the caller.
  */
-function writeFailure(
+async function writeFailure(
   ctx: Context,
   error: { code: string; message: string },
-  type: 'income' | 'expense',
-): ActionResult<never> {
-  if (error.code === '23503') {
-    return error.message.includes('category')
-      ? CATEGORY_NOT_FOUND
-      : ACCOUNT_NOT_FOUND;
+  next: Placement,
+  keptCategoryId: string | null = null,
+): Promise<ActionResult<never>> {
+  if (error.code === '42501' || error.code === '23503') {
+    const explained = await checkPlacement(ctx, next, keptCategoryId);
+    if (explained) return explained;
   }
   if (
     error.code === '23514' &&
-    error.message.includes('transactions_category_type_matches')
+    error.message.includes('does not match category type')
   ) {
     return fieldError(
       'categoryId',
-      TRANSACTION_MESSAGES.categoryWrongType(type),
+      TRANSACTION_MESSAGES.categoryWrongType(next.type),
     );
   }
   return unexpected(ctx, 'transaction.write_failed', error.code);
@@ -262,7 +271,7 @@ export async function createTransaction(
     })
     .select('id')
     .single();
-  if (error) return writeFailure(ctx, error, t.type);
+  if (error) return writeFailure(ctx, error, t);
   return succeeded(ctx, 'transaction.created', data.id);
 }
 
@@ -348,7 +357,9 @@ export async function updateTransaction(
     // Turned into a transfer leg between the read and here: refuse, as above.
     .is('transfer_group_id', null)
     .select('id');
-  if (error) return writeFailure(ctx, error, t.type);
+  if (error) {
+    return writeFailure(ctx, error, t, current.value.category_id);
+  }
   if (data.length === 0) return TRANSACTION_NOT_FOUND;
   return succeeded(ctx, 'transaction.updated', t.id);
 }

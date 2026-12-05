@@ -445,7 +445,9 @@ describe('updateTransaction', () => {
         await actions.updateTransaction({
           id,
           ...expense(),
-          categoryId: transport,
+          // Uppercase: z.uuid() accepts it, Postgres stores lowercase, and
+          // it is still the category the row already has.
+          categoryId: transport.toUpperCase(),
           description: 'still fine',
         }),
       ).toEqual({ ok: true, data: { id } });

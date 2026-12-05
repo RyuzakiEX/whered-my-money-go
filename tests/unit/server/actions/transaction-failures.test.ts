@@ -140,37 +140,25 @@ describe('the action checks before it writes', () => {
 });
 
 describe('when the database changes between the re-check and the write', () => {
-  it('a vanished account answers not_found', async () => {
-    results = [
-      activeAccount,
-      expenseCategory,
-      {
-        data: null,
-        error: {
-          code: '23503',
-          message:
-            'insert or update on table "transactions" violates foreign key constraint "transactions_account_id_fkey"',
-        },
-      },
-    ];
-    expect(await actions.createTransaction(input)).toEqual({
-      ok: false,
-      error: { kind: 'not_found', entity: 'account' },
-    });
-  });
+  // The real error Postgres returns (captured from the local stack, M3-B07
+  // review): the cross-table insert policy fails BEFORE any foreign key can,
+  // so a reference that vanished arrives as 42501, not 23503.
+  const rlsRefused = {
+    data: null,
+    error: {
+      code: '42501',
+      message:
+        'new row violates row-level security policy for table "transactions"',
+    },
+  };
 
-  it('a vanished category answers not_found', async () => {
+  it('a category that vanished answers not_found for the category', async () => {
     results = [
       activeAccount,
       expenseCategory,
-      {
-        data: null,
-        error: {
-          code: '23503',
-          message:
-            'insert or update on table "transactions" violates foreign key constraint "transactions_category_id_fkey"',
-        },
-      },
+      rlsRefused,
+      activeAccount, // the re-check after the refusal: account still there
+      { data: null, error: null }, // ...but the category is gone
     ];
     expect(await actions.createTransaction(input)).toEqual({
       ok: false,
@@ -178,6 +166,32 @@ describe('when the database changes between the re-check and the write', () => {
     });
   });
 
+  it('an account that vanished answers not_found for the account', async () => {
+    results = [
+      activeAccount,
+      expenseCategory,
+      rlsRefused,
+      { data: null, error: null }, // the re-check: the account is gone
+    ];
+    expect(await actions.createTransaction(input)).toEqual({
+      ok: false,
+      error: { kind: 'not_found', entity: 'account' },
+    });
+  });
+
+  it('a refusal the re-check cannot explain is unexpected, not a guess', async () => {
+    results = [
+      activeAccount,
+      expenseCategory,
+      rlsRefused,
+      activeAccount,
+      expenseCategory,
+    ];
+    expect(await actions.createTransaction(input)).toEqual(UNEXPECTED);
+  });
+
+  // The trigger's real message: the constraint name travels in a separate
+  // field PostgREST does not return, so the message text is what identifies it.
   it("a category whose type changed gets the re-check's own field error", async () => {
     results = [
       activeAccount,
@@ -187,7 +201,7 @@ describe('when the database changes between the re-check and the write', () => {
         error: {
           code: '23514',
           message:
-            'transaction type expense does not match category type income (category x) transactions_category_type_matches',
+            'transaction type expense does not match category type income (category 305a3798-0d87-4757-ae0e-bd8c2a0e3119)',
         },
       },
     ];
