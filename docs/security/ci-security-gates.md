@@ -89,7 +89,7 @@ this tag points at today" is a supply-chain vulnerability, not a convenience.
 
 The trade-off is that pins rot. That is exactly why `dependabot.yml` includes
 the `github-actions` ecosystem from day one: Dependabot proposes SHA bumps
-weekly with the version comment updated, so pinning stays sustainable rather
+monthly with the version comment updated, so pinning stays sustainable rather
 than becoming a chore people abandon.
 
 `actions/*` (first-party GitHub) are pinned too — consistency means the rule has
