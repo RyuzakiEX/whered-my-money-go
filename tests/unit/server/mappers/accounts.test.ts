@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   ACCOUNT_COLUMNS,
+  ACCOUNT_WITH_BALANCE_COLUMNS,
+  balanceFromView,
   toDomainAccount,
 } from '@/lib/server/mappers/accounts';
 
@@ -55,5 +57,28 @@ describe('toDomainAccount', () => {
         .map((c) => c.trim())
         .sort(),
     ).toEqual(Object.keys(row).sort());
+  });
+});
+
+describe('balanceFromView (M2-B02)', () => {
+  it('reads the derived balance from the embedded account_balances row', () => {
+    expect(balanceFromView({ current_balance_minor: -12_345 })).toBe(-12_345);
+    expect(balanceFromView({ current_balance_minor: 0 })).toBe(0);
+  });
+
+  // A missing balance for an account the caller can read is a schema bug.
+  // Falling back to the opening balance would show a wrong figure that looks
+  // like an answer; failing loudly is the safer of the two.
+  it('throws rather than inventing a balance when the view row is missing', () => {
+    expect(() => balanceFromView(null)).toThrow(/balance/);
+    expect(() => balanceFromView({ current_balance_minor: null })).toThrow(
+      /balance/,
+    );
+  });
+
+  it('selects the account columns plus the embedded balance, and nothing else', () => {
+    expect(ACCOUNT_WITH_BALANCE_COLUMNS).toBe(
+      `${ACCOUNT_COLUMNS}, account_balance(current_balance_minor)`,
+    );
   });
 });

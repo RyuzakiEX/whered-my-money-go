@@ -8,9 +8,9 @@
 // reads do not return an envelope (docs/architecture/api-and-data-access.md).
 //
 // Balances: derived, never stored (docs/adr/0007-derived-account-balances.md).
-// Until the account_balances view lands with transactions in M3 (M2-B02), an
-// account's balance is its opening balance — correct, because no transaction
-// can exist yet. The view will replace `balanceOf` below and nothing else.
+// Every balance comes from the account_balances view (M2-B02): the opening
+// balance plus the account's actual transactions. Account reads embed it, so
+// an account and its balance are still one round trip.
 
 import { cache } from 'react';
 import { z } from 'zod';
@@ -19,16 +19,11 @@ import type { Minor } from '@/lib/core/money/parse';
 import type { Account } from '@/lib/core/types';
 import { sessionUserId } from '@/lib/server/auth/session';
 import {
-  ACCOUNT_COLUMNS,
+  ACCOUNT_WITH_BALANCE_COLUMNS,
+  balanceFromView,
   toDomainAccount,
-  type AccountRow,
 } from '@/lib/server/mappers/accounts';
 import { createServerSupabaseClient } from '@/lib/server/supabase/server';
-
-/** M2-B02 (in M3) swaps this for the account_balances view. */
-function balanceOf(row: Pick<AccountRow, 'opening_balance_minor'>): Minor {
-  return row.opening_balance_minor;
-}
 
 /** A malformed id names no account; asking Postgres would raise 22P02. */
 const isUuid = (id: string) => z.uuid().safeParse(id).success;
@@ -51,7 +46,7 @@ export async function listAccounts(
 
   let query = supabase
     .from('accounts')
-    .select(ACCOUNT_COLUMNS)
+    .select(ACCOUNT_WITH_BALANCE_COLUMNS)
     .eq('user_id', userId);
   if (!options.includeArchived) query = query.is('archived_at', null);
 
@@ -60,7 +55,9 @@ export async function listAccounts(
     .order('name', { ascending: true });
   if (error) throw new Error(`accounts read failed: ${error.code}`);
 
-  return data.map((row) => toDomainAccount(row, balanceOf(row)));
+  return data.map((row) =>
+    toDomainAccount(row, balanceFromView(row.account_balance)),
+  );
 }
 
 /**
@@ -81,13 +78,15 @@ export const getAccount = cache(async function getAccount(
 
   const { data, error } = await supabase
     .from('accounts')
-    .select(ACCOUNT_COLUMNS)
+    .select(ACCOUNT_WITH_BALANCE_COLUMNS)
     .eq('user_id', userId)
     .eq('id', id)
     .maybeSingle();
   if (error) throw new Error(`account read failed: ${error.code}`);
 
-  return data ? toDomainAccount(data, balanceOf(data)) : null;
+  return data
+    ? toDomainAccount(data, balanceFromView(data.account_balance))
+    : null;
 });
 
 /**
@@ -107,11 +106,11 @@ export async function getAccountBalances(
   if (!userId) return new Map();
 
   const { data, error } = await supabase
-    .from('accounts')
-    .select('id, opening_balance_minor')
+    .from('account_balances')
+    .select('account_id, current_balance_minor')
     .eq('user_id', userId)
-    .in('id', wanted);
+    .in('account_id', wanted);
   if (error) throw new Error(`account balances read failed: ${error.code}`);
 
-  return new Map(data.map((row) => [row.id, balanceOf(row)]));
+  return new Map(data.map((row) => [row.account_id, balanceFromView(row)]));
 }

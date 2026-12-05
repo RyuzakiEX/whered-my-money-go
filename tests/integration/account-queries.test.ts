@@ -146,7 +146,7 @@ describe('listAccounts', () => {
       ['ewallet', 'Maya'],
       ['credit_card', 'Visa'],
     ]);
-    // No transactions exist before M3, so a balance is its opening balance.
+    // This user has no transactions, so each balance is its opening balance.
     expect(accounts.map((a) => a.balanceMinor)).toEqual([
       50_000, 1_250_050, 300_000, 0, -1_500_000,
     ]);
@@ -275,5 +275,148 @@ describe('getAccountBalances', () => {
   it('makes no round trip for an empty request', async () => {
     await signInAs(owner.email);
     expect(await restCalls(() => getAccountBalances([]))).toBe(0);
+  });
+});
+
+/**
+ * M2-B02: balances come from the account_balances view, i.e. from the ledger.
+ * A user of their own, so the fixtures above keep their opening balances.
+ */
+describe('balances derived from the ledger (account_balances)', () => {
+  let ledger: { id: string; email: string };
+  let acct: Record<string, string>;
+
+  async function insertTransactions(rows: TablesInsert<'transactions'>[]) {
+    const { error } = await admin.from('transactions').insert(rows);
+    if (error) throw error;
+  }
+
+  /** Both legs of one transfer, as M3-B09's createTransfer will write them. */
+  function transfer(from: string, to: string, amountMinor: number) {
+    const group = randomUUID();
+    const leg = {
+      user_id: ledger.id,
+      amount_minor: amountMinor,
+      currency: 'PHP',
+      type: 'transfer' as const,
+      occurred_on: '2026-11-20',
+      transfer_group_id: group,
+    };
+    return [
+      { ...leg, account_id: from, transfer_direction: 'out' as const },
+      { ...leg, account_id: to, transfer_direction: 'in' as const },
+    ];
+  }
+
+  const total = (balances: Map<string, number>) =>
+    [...balances.values()].reduce((sum, b) => sum + b, 0);
+
+  beforeAll(async () => {
+    ledger = await createUser();
+    acct = await seed(ledger.id, [
+      { name: 'Wallet', type: 'cash', opening_balance_minor: 100_000 },
+      { name: 'Bank', type: 'bank', opening_balance_minor: 50_000 },
+      { name: 'Untouched', type: 'ewallet', opening_balance_minor: 7_700 },
+      { name: 'Card', type: 'credit_card', opening_balance_minor: 0 },
+    ]);
+    const base = {
+      user_id: ledger.id,
+      currency: 'PHP',
+      occurred_on: '2026-11-15',
+    };
+    await insertTransactions([
+      {
+        ...base,
+        account_id: acct['Wallet'] ?? '',
+        type: 'income',
+        amount_minor: 20_000,
+      },
+      {
+        ...base,
+        account_id: acct['Wallet'] ?? '',
+        type: 'expense',
+        amount_minor: 5_000,
+      },
+      {
+        ...base,
+        account_id: acct['Card'] ?? '',
+        type: 'expense',
+        amount_minor: 12_345,
+      },
+      // Scheduled, not actual: must not move the balance yet.
+      {
+        ...base,
+        account_id: acct['Wallet'] ?? '',
+        type: 'expense',
+        amount_minor: 99_999,
+        occurred_on: '2999-12-31',
+      },
+    ]);
+  });
+
+  it('signs income +, expense −, and ignores a future-dated transaction', async () => {
+    await signInAs(ledger.email);
+    const byName = Object.fromEntries(
+      (await listAccounts()).map((a) => [a.name, a.balanceMinor]),
+    );
+    expect(byName).toEqual({
+      Wallet: 115_000,
+      Bank: 50_000,
+      Untouched: 7_700,
+      Card: -12_345,
+    });
+  });
+
+  it('returns the opening balance, not null, for an account with no transactions', async () => {
+    await signInAs(ledger.email);
+    const account = await getAccount(acct['Untouched'] ?? '');
+    expect(account?.balanceMinor).toBe(7_700);
+  });
+
+  it('agrees across listAccounts, getAccount, and getAccountBalances', async () => {
+    await signInAs(ledger.email);
+    const listed = await listAccounts();
+    const balances = await getAccountBalances(listed.map((a) => a.id));
+    for (const account of listed) {
+      expect(balances.get(account.id)).toBe(account.balanceMinor);
+      expect((await getAccount(account.id))?.balanceMinor).toBe(
+        account.balanceMinor,
+      );
+    }
+  });
+
+  it('moves money between accounts with a transfer without changing the total', async () => {
+    await signInAs(ledger.email);
+    const ids = Object.values(acct);
+    const before = await getAccountBalances(ids);
+
+    await insertTransactions(
+      transfer(acct['Wallet'] ?? '', acct['Bank'] ?? '', 30_000),
+    );
+    const after = await getAccountBalances(ids);
+
+    expect(total(after)).toBe(total(before));
+    expect(after.get(acct['Wallet'] ?? '')).toBe(
+      (before.get(acct['Wallet'] ?? '') ?? 0) - 30_000,
+    );
+    expect(after.get(acct['Bank'] ?? '')).toBe(
+      (before.get(acct['Bank'] ?? '') ?? 0) + 30_000,
+    );
+  });
+
+  it('still reads accounts and balances in one round trip', async () => {
+    await signInAs(ledger.email);
+    expect(await restCalls(() => listAccounts())).toBe(1);
+    expect(await restCalls(() => getAccount(acct['Wallet'] ?? ''))).toBe(1);
+    expect(await restCalls(() => getAccountBalances(Object.values(acct)))).toBe(
+      1,
+    );
+  });
+
+  it("never counts another user's transactions or shows their balance", async () => {
+    await signInAs(owner.email);
+    const balances = await getAccountBalances([acct['Wallet'] ?? '']);
+    expect(balances.size).toBe(0);
+    expect(await getAccount(acct['Wallet'] ?? '')).toBeNull();
   });
 });

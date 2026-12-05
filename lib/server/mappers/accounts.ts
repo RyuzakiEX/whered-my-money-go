@@ -15,6 +15,13 @@ import type { Tables } from '@/types/database';
 export const ACCOUNT_COLUMNS =
   'id, name, type, currency, opening_balance_minor, exclude_from_safe_to_spend, archived_at, created_at';
 
+/**
+ * The account columns plus its derived balance, embedded from the
+ * account_balances view through the `account_balance` computed relationship
+ * (M2-B02), so an account and its balance arrive in one round trip.
+ */
+export const ACCOUNT_WITH_BALANCE_COLUMNS = `${ACCOUNT_COLUMNS}, account_balance(current_balance_minor)`;
+
 export type AccountRow = Pick<
   Tables<'accounts'>,
   | 'id'
@@ -48,4 +55,21 @@ export function toDomainAccount(row: AccountRow, balanceMinor: Minor): Account {
     archivedAt: row.archived_at,
     createdAt: row.created_at,
   };
+}
+
+/**
+ * The balance from an account_balances row (docs/adr/0007-derived-account-balances.md).
+ *
+ * The view returns a row for every account the caller can read, and coalesces
+ * an empty ledger to the opening balance, so neither null can happen. If one
+ * does, it is a schema bug: throw, rather than fall back to the opening
+ * balance and show a wrong figure that looks like an answer.
+ */
+export function balanceFromView(
+  view: Pick<Tables<'account_balances'>, 'current_balance_minor'> | null,
+): Minor {
+  if (view?.current_balance_minor == null) {
+    throw new Error('account balance missing from account_balances');
+  }
+  return view.current_balance_minor;
 }

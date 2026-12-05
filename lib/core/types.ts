@@ -35,8 +35,9 @@ export interface Account {
   /** The balance when the account was added. Negative for a card in debt. */
   readonly openingBalanceMinor: Minor;
   /**
-   * The current balance: the opening balance plus the signed transaction
-   * ledger. Derived, never stored (docs/adr/0007-derived-account-balances.md).
+   * The current balance: the opening balance plus the signed ledger of actual
+   * transactions — a future-dated one counts from its date. Derived, never
+   * stored (docs/adr/0007-derived-account-balances.md).
    */
   readonly balanceMinor: Minor;
   /** Kept out of Safe to Spend — money set aside is not spendable. */
