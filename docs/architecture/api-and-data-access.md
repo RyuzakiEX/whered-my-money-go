@@ -371,6 +371,14 @@ them, rather than shipped unused. **M2-B06** added `not_found` (with
 `validation` error on the `name` field, naming the existing account, because
 the form renders it inline. It also added `conflict`, with the one reason
 `account_archived`: an archived account is read-only until restored.
+**M3-B07** added `EntityName` `'category'` and `'transaction'` (a missing or
+another user's category or transaction answers `not_found`, exactly like an
+account), and the conflict reason `transfer_leg`: `updateTransaction` refuses
+a transfer leg, which is edited as a pair. A transaction write touching an
+archived account answers `account_archived`, because a change there would move
+the balance of an account that is read-only. A category of the wrong type, a
+currency that is not the account's, and newly choosing an archived category
+are `validation` errors on the field, rendered inline.
 **M3-B03** added `{ kind: 'blocked'; reason: 'account_has_transactions';
 transactionCount; suggestion: 'archive' }`. `deleteAccount` returns it when the
 `on delete restrict` foreign key refuses the delete (`23503`). The refusal wrote

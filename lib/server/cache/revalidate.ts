@@ -18,7 +18,7 @@ import { tags, type TagName } from './tags';
 /** Which tags each mutation invalidates — the matrix, as data. */
 export const INVALIDATES: Readonly<
   Record<
-    'profileChange' | 'accountChange' | 'accountRemoval',
+    'profileChange' | 'accountChange' | 'accountRemoval' | 'transactionChange',
     readonly TagName[]
   >
 > = {
@@ -49,6 +49,17 @@ export const INVALIDATES: Readonly<
     'sts',
     'timeline',
   ],
+  // "Create / update / delete transaction": the list, every balance, budget
+  // usage (spent is derived from transactions), the dashboard totals, Safe to
+  // Spend, and the Timeline.
+  transactionChange: [
+    'accounts',
+    'transactions',
+    'budgets',
+    'dashboard',
+    'sts',
+    'timeline',
+  ],
 };
 
 function invalidate(row: keyof typeof INVALIDATES, userId: string): void {
@@ -68,4 +79,9 @@ export function revalidateForAccountChange(userId: string): void {
 /** Archive, restore, and delete: restoring undoes an archive, same row. */
 export function revalidateForAccountRemoval(userId: string): void {
   invalidate('accountRemoval', userId);
+}
+
+/** Create, update, and delete transaction (M3-B07). */
+export function revalidateForTransactionChange(userId: string): void {
+  invalidate('transactionChange', userId);
 }

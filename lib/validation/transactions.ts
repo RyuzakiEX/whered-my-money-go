@@ -70,6 +70,18 @@ export const TRANSACTION_MESSAGES = {
   dateInvalid: 'Enter a real date between 2000 and 2099.',
   descriptionTooLong: "That note's a bit long. 200 characters max, please.",
   idInvalid: "We couldn't find that transaction.",
+  // Server-side checks (M3-B07): they need the account or category row.
+  categoryWrongType: (type: 'income' | 'expense') =>
+    type === 'income'
+      ? 'That category is for spending. Pick an income category.'
+      : 'That category is for income. Pick a spending category.',
+  categoryArchived: 'That category is archived. Pick another one.',
+  currencyMismatch: (currency: string) =>
+    `This account records ${currency}. Enter the amount in ${currency}.`,
+  accountArchived:
+    'That account is archived. Restore it to add or change its transactions.',
+  transferLeg:
+    'This is one side of a transfer. Delete the transfer and record it again to change it.',
 } as const;
 
 /** Every transaction type, for filters (M3-B06) rather than for writes. */
