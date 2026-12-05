@@ -394,6 +394,15 @@ describe('listTransactions: filters', () => {
     expect(await descriptions({ search: '5*star' })).toEqual(['5*star hotel']);
   });
 
+  // Postgres must accept every pattern the escaping produces: these used to
+  // be candidates for "invalid escape" (marks) or regex syntax errors.
+  it('a search in any script, or full of regex syntax, never throws', async () => {
+    await signInAs(owner.email);
+    for (const search of ['किताब', 'cafe\u0301', '(.+)?[x]|^$\\{2}', '***=']) {
+      expect(await descriptions({ search }), search).toEqual([]);
+    }
+  });
+
   it('two filters in combination', async () => {
     await signInAs(owner.email);
     expect(
@@ -509,6 +518,17 @@ describe('listTransactions: keyset pagination', () => {
     await signInAs(owner.email);
     const pages = await allPages({ accountId: wallet, limit: 2 });
     expect(pages.map((p) => p.length)).toEqual([2, 2, 1]);
+  });
+
+  it('a cursor naming an impossible date restarts from the first page, not a 500', async () => {
+    await signInAs(owner.email);
+    const id = rows[0]!.id;
+    const cursor = Buffer.from(
+      JSON.stringify(['date_desc', '2026-02-30', id]),
+    ).toString('base64url');
+    const first = await listTransactions({ limit: 3 });
+    const page = await listTransactions({ limit: 3, cursor });
+    expect(page.items.map((t) => t.id)).toEqual(first.items.map((t) => t.id));
   });
 
   it('an unusable cursor restarts from the first page', async () => {

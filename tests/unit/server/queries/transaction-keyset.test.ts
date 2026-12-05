@@ -58,6 +58,9 @@ describe('encodeCursor / decodeCursor', () => {
       ['date_desc', '2026-11-20,user_id.neq.x', ID],
       ['date_desc', '2026-11-20', `${ID},user_id.neq.x`],
       ['date_desc', 20261120, ID],
+      // The right digits but no such day: Postgres would raise 22008.
+      ['date_desc', '2026-02-30', ID],
+      ['date_desc', '2026-13-45', ID],
       ['amount_desc', '100', ID],
       ['amount_desc', 1.5, ID],
       ['amount_desc', -5, ID],
@@ -113,18 +116,26 @@ describe('descriptionPattern', () => {
     expect(descriptionPattern('   ')).toBeNull();
   });
 
-  it('trims, and leaves letters and digits as they are', () => {
-    expect(descriptionPattern('  Jollibee 2  ')).toBe('Jollibee\\ 2');
+  it('trims, and leaves ordinary text as it is', () => {
+    expect(descriptionPattern('  Jollibee 2  ')).toBe('Jollibee 2');
+    expect(descriptionPattern('100% a_b ₱500 #1 - ok, "q"')).toBe(
+      '100% a_b ₱500 #1 - ok, "q"',
+    );
+  });
+
+  // Whether Postgres reads backslash + character as an escape depends on the
+  // locale's ctype, so nothing outside the ASCII metacharacters is escaped:
+  // a vowel sign or combining accent stays exactly as typed.
+  it('never escapes letters, marks, or other non-ASCII text', () => {
+    expect(descriptionPattern('किताब')).toBe('किताब');
+    expect(descriptionPattern('cafe\u0301')).toBe('cafe\u0301');
     expect(descriptionPattern('Café')).toBe('Café');
   });
 
-  it('makes every other character literal, regex metacharacters included', () => {
-    expect(descriptionPattern('100%')).toBe('100\\%');
-    expect(descriptionPattern('a_b')).toBe('a\\_b');
+  it('escapes every regex metacharacter', () => {
     expect(descriptionPattern('5*star')).toBe('5\\*star');
-    expect(descriptionPattern('(.+)?[x]|^$\\')).toBe(
-      '\\(\\.\\+\\)\\?\\[x\\]\\|\\^\\$\\\\',
+    expect(descriptionPattern('(.+)?[x]|^$\\{2}')).toBe(
+      '\\(\\.\\+\\)\\?\\[x\\]\\|\\^\\$\\\\\\{2\\}',
     );
-    expect(descriptionPattern('₱500')).toBe('\\₱500');
   });
 });

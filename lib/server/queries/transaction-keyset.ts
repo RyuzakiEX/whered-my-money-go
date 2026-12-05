@@ -12,6 +12,13 @@
 
 import { z } from 'zod';
 
+/**
+ * The orderings. The amount sorts compare raw `amount_minor`, which is only a
+ * comparison of money within ONE currency: ₱100.00 (10000) outranks ¥5,000
+ * (5000). There is no exchange rate in the MVP, so a list mixing currencies is
+ * ordered by minor units, not value; the list page should offer amount sorting
+ * within one currency (an account filter, or a single-currency user).
+ */
 export const TRANSACTION_SORTS = [
   'date_desc',
   'date_asc',
@@ -46,7 +53,9 @@ export interface KeysetPosition {
 
 // Each value is checked to its exact shape before it is ever placed in a
 // PostgREST filter string, so a crafted cursor cannot add a filter of its own.
-const dateKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+// A real calendar date, not just the digit pattern: '2026-02-30' would pass a
+// regex and then make Postgres raise 22008 — a 500, not a first page.
+const dateKey = z.iso.date();
 const amountKey = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const cursorSchema = z.tuple([
   z.enum(TRANSACTION_SORTS),
@@ -134,13 +143,18 @@ export const SEARCH_MAX_LENGTH = 200;
  *
  * A regex rather than `ilike` because PostgREST rewrites every `*` in an
  * `ilike` pattern to `%`, escaped or not, so a search for "5*star" would also
- * match "5 good star". In a Postgres regex a backslash before any character
- * that is not a letter or digit makes it literal, so escaping every such
- * character leaves no metacharacter alive — `%` and `_` included, which are
- * plain text here anyway.
+ * match "5 good star".
+ *
+ * Only the regex metacharacters are escaped, all ASCII punctuation, where a
+ * backslash always means "literal". Nothing else is touched: whether Postgres
+ * reads backslash + some other character as an escape sequence depends on the
+ * locale's character classes, so escaping, say, a Devanagari vowel sign could
+ * raise "invalid escape" on one database and work on another. `%` and `_` are
+ * plain text in a regex, and the `x` flag (where `#` and spaces matter) is
+ * never set.
  */
 export function descriptionPattern(search: string): string | null {
   const term = search.trim();
   if (term === '') return null;
-  return term.replace(/[^\p{L}\p{N}]/gu, '\\$&');
+  return term.replace(/[\\.^$*+?()[\]{}|]/g, '\\$&');
 }
