@@ -196,6 +196,24 @@ describe('createTransactionSchema', () => {
     ).toBe(TRANSACTION_MESSAGES.descriptionTooLong);
   });
 
+  it('counts description length in characters, as char_length does', () => {
+    expect(
+      createTransactionSchema.safeParse({
+        ...valid,
+        description: '🍜'.repeat(200),
+      }).success,
+    ).toBe(true);
+    expect(
+      messageFor(
+        createTransactionSchema.safeParse({
+          ...valid,
+          description: '🍜'.repeat(201),
+        }),
+        'description',
+      ),
+    ).toBe(TRANSACTION_MESSAGES.descriptionTooLong);
+  });
+
   // Transfers go through createTransferSchema, as two legs (M3-B09). A lone
   // `transfer` row submitted here would be an orphan leg.
   it('rejects type "transfer": a transfer is created by createTransferSchema', () => {
@@ -308,4 +326,24 @@ describe('createTransferSchema', () => {
       createTransferSchema.safeParse({ ...transfer, user_id: ACCOUNT }).success,
     ).toBe(false);
   });
+});
+
+// A Server Action receives `unknown`: a missing or non-object body must come
+// back as a failed parse, never a throw (which would surface as a 500), and
+// must not invent field errors about input that was never an object.
+describe.each([
+  ['createTransactionSchema', createTransactionSchema],
+  ['updateTransactionSchema', updateTransactionSchema],
+  ['createTransferSchema', createTransferSchema],
+])('%s with a non-object input', (_name, schema) => {
+  it.each([[null], [undefined], ['x'], [5], [[]]])(
+    'fails, without throwing or inventing field errors, for %j',
+    (input) => {
+      const result = schema.safeParse(input);
+      expect(result.success).toBe(false);
+      expect(
+        result.error?.issues.filter((issue) => issue.path.length > 0),
+      ).toEqual([]);
+    },
+  );
 });

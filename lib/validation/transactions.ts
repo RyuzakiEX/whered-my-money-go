@@ -26,7 +26,12 @@ import {
   SUPPORTED_CURRENCIES,
   isSupportedCurrency,
 } from '@/lib/core/money/currency';
-import { TRANSACTION_TYPES, type TransactionType } from '@/lib/core/types';
+import {
+  TRANSACTION_TYPES,
+  TRANSFER_DIRECTIONS,
+  type TransactionType,
+  type TransferDirection,
+} from '@/lib/core/types';
 import { calendarDate } from '@/lib/validation/calendar-date';
 import { parsePositiveAmount } from '@/lib/validation/money';
 import type { SameSet } from '@/lib/validation/same-set';
@@ -42,6 +47,17 @@ const transactionTypes: SameSet<
 > extends true
   ? typeof TRANSACTION_TYPES
   : never = TRANSACTION_TYPES;
+
+/**
+ * `TRANSFER_DIRECTIONS`, under the same guard: account_balances signs a
+ * transfer leg by this enum, so a value on one side only would mis-sign money.
+ */
+const transferDirections: SameSet<
+  TransferDirection,
+  Database['public']['Enums']['transfer_direction']
+> extends true
+  ? typeof TRANSFER_DIRECTIONS
+  : never = TRANSFER_DIRECTIONS;
 
 export const TRANSACTION_MESSAGES = {
   accountRequired: 'Pick an account.',
@@ -60,6 +76,9 @@ export const TRANSACTION_MESSAGES = {
 export const transactionTypeSchema = z.enum(transactionTypes, {
   error: TRANSACTION_MESSAGES.typeUnknown,
 });
+
+/** A transfer leg's direction, for the transaction mapper (M3-B06/B07). */
+export const transferDirectionSchema = z.enum(transferDirections);
 
 /** What createTransactionSchema accepts: a transfer goes through its own. */
 const INCOME_OR_EXPENSE = [
@@ -96,12 +115,34 @@ const incomeOrExpenseFields = {
     .transform((id) => id ?? null),
 };
 
-/** True when an earlier issue already sits on one of `fields`. */
-function hasIssueOn(
-  issues: readonly { path?: readonly PropertyKey[] | undefined }[],
+interface RefinementPayload {
+  readonly value: unknown;
+  readonly issues: readonly { path?: readonly PropertyKey[] | undefined }[];
+}
+
+/**
+ * Whether a cross-field refinement may run: the input parsed as an object, and
+ * none of `fields` has already failed.
+ *
+ * Zod 4 runs a refinement that has a custom `when` even after the object
+ * itself failed, so `when` must rule that out itself. Otherwise a Server Action
+ * called with no body (`undefined`) would throw on `value.currency` — a 500,
+ * not a validation error — and a string body would collect invented field
+ * errors.
+ */
+function readyToRefine(
+  payload: RefinementPayload,
   fields: readonly string[],
 ): boolean {
-  return issues.some((issue) => fields.includes(String(issue.path?.[0])));
+  const { value, issues } = payload;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  return !issues.some((issue) => {
+    const head = issue.path?.[0];
+    // An issue with no path is about the whole input.
+    return head === undefined || fields.includes(String(head));
+  });
 }
 
 /**
@@ -135,7 +176,7 @@ function withAmountMinor<
         }
       },
       {
-        when: (payload) => !hasIssueOn(payload.issues, ['amount', 'currency']),
+        when: (payload) => readyToRefine(payload, ['amount', 'currency']),
       },
     )
     .transform(({ amount, ...rest }, ctx) => {
@@ -189,7 +230,7 @@ export const createTransferSchema = withAmountMinor(
       path: ['toAccountId'],
       error: TRANSACTION_MESSAGES.transferSameAccount,
       when: (payload) =>
-        !hasIssueOn(payload.issues, ['fromAccountId', 'toAccountId']),
+        readyToRefine(payload, ['fromAccountId', 'toAccountId']),
     }),
 );
 

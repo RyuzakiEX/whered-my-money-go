@@ -51,6 +51,21 @@ describe('categoryCreateSchema', () => {
     ).toBe(message);
   });
 
+  // Length is counted in characters (code points), as categories_name_length's
+  // char_length does — not UTF-16 units, where each emoji counts twice.
+  it('counts an emoji as one character, as the database does', () => {
+    expect(
+      categoryCreateSchema.safeParse({ ...valid, name: '🍜'.repeat(40) })
+        .success,
+    ).toBe(true);
+    expect(
+      messageFor(
+        categoryCreateSchema.safeParse({ ...valid, name: '🍜'.repeat(41) }),
+        'name',
+      ),
+    ).toBe(CATEGORY_MESSAGES.nameTooLong);
+  });
+
   it('accepts a 40-character name', () => {
     expect(
       categoryCreateSchema.safeParse({ ...valid, name: 'x'.repeat(40) })

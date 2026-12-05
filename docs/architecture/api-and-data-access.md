@@ -287,17 +287,18 @@ Zod objects are strict by default in the sense that unknown keys are *stripped* 
 which is safe, but silent. We go further and **reject**:
 
 ```ts
-export const createTransactionSchema = z
-  .object({
-    accountId:   z.string().uuid(),
-    categoryId:  z.string().uuid().nullish(),
-    amountMinor: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-    currency:    z.string().length(3).regex(/^[A-Z]{3}$/),
-    type:        z.enum(['income', 'expense', 'transfer']),
+// lib/validation/transactions.ts (M3-B05), abridged
+export const createTransactionSchema = withAmountMinor(
+  z.strictObject({              // ← unknown keys are an ERROR, not stripped
+    accountId:   z.uuid(),
+    type:        z.enum(['income', 'expense']),   // a transfer has its own schema
+    categoryId:  z.uuid().nullish(),
+    amount:      z.string(),    // decimal text, parsed to amountMinor in `currency`
+    currency:    z.enum(SUPPORTED_CURRENCIES),
+    occurredOn:  calendarDate(),                  // 2000-01-01..2099-12-31
     description: z.string().trim().max(200).nullish(),
-    occurredOn:  z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  })
-  .strict();                    // ← unknown keys are an ERROR, not stripped
+  }),
+);
 ```
 
 `.strict()` on every schema, without exception. Two reasons:
@@ -317,23 +318,27 @@ from being gone.
 ### Cross-field rules belong in the schema
 
 ```ts
-export const createTransactionSchema = z.object({ /* … */ })
-  .strict()
-  .refine((v) => v.type !== 'transfer' || v.categoryId == null, {
-    path: ['categoryId'],
-    message: 'Transfers are not categorised.',
-  })
-  .refine((v) => v.occurredOn <= todayInUserTz, {
-    path: ['occurredOn'],
-    message: "That's in the future. Use a recurring transaction instead.",
-  });
+export const createTransferSchema = withAmountMinor(
+  z.strictObject({ fromAccountId: z.uuid(), toAccountId: z.uuid(), /* … */ })
+    .refine((v) => v.fromAccountId !== v.toAccountId, {
+      path: ['toAccountId'],
+      error: 'Pick two different accounts.',
+    }),
+);
 ```
 
-The first `refine` duplicates the `transactions_transfer_no_category` check
-constraint. That is intentional: the constraint guarantees the invariant, the
-`refine` produces a message attached to the right form field. A constraint
-violation surfacing as a toast is a worse product than a field error, and the
-constraint is what makes the invariant true.
+Where the database also holds an invariant, the schema restating it is
+intentional: the constraint guarantees it, the schema attaches the message to
+the right form field. A constraint violation surfacing as a toast is a worse
+product than a field error. Sometimes the shape alone says it: a transfer has
+no `categoryId` field at all, so `strictObject` refuses one — the schema's
+form of `transactions_transfer_no_category`.
+
+A future `occurredOn` is **accepted**: it is a scheduled transaction, which
+counts in no actual total until its date
+([safe-to-spend.md](../domain/safe-to-spend.md#the-mvp-degradation-path)). The
+schema reads no clock — "today" belongs to the user's timezone, and client and
+server must not disagree about it.
 
 ## The result envelope
 
