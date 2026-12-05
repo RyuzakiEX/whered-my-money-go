@@ -71,11 +71,18 @@ jobs:
         run: supabase db reset
 
       # --- Gate 2: no schema drift -----------------------------------------
+      # `db diff` exits 0 whether or not it finds drift, so a non-zero exit is
+      # a failed diff — which must fail here, never read as "No drift.".
+      # --output-format text is explicit because the CLI switches to JSON on
+      # stdout when it detects an agent environment, and JSON is never empty.
       - name: No uncommitted schema drift
         shell: bash
         run: |
           set -euo pipefail
-          supabase db diff --schema public > drift.sql 2>/dev/null || true
+          if ! supabase db diff --schema public --output-format text > drift.sql; then
+            echo "::error::supabase db diff failed, so drift is unknown. This is not a pass — see the output above."
+            exit 1
+          fi
           if [ -s drift.sql ]; then
             echo "::error::Schema drift detected. The live schema does not match the migrations."
             {

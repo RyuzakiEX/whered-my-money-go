@@ -47,3 +47,88 @@ export interface Account {
   /** When the account was added (an ISO instant). */
   readonly createdAt: string;
 }
+
+/**
+ * Spec §7: a category files income or expense. There is no transfer category —
+ * a transfer is neither. Must match the database enum `category_type` exactly;
+ * lib/validation/categories.ts fails to compile if they differ.
+ */
+export const CATEGORY_TYPES = ['income', 'expense'] as const;
+
+export type CategoryType = (typeof CATEGORY_TYPES)[number];
+
+export interface Category {
+  readonly id: string;
+  readonly name: string;
+  readonly type: CategoryType;
+  /** `#RRGGBB`. */
+  readonly color: string;
+  /** A lucide icon name, kebab-case. */
+  readonly icon: string;
+  /** Seeded from spec §7 on sign-up. A default category cannot be deleted. */
+  readonly isDefault: boolean;
+  /** When the category was archived (an ISO instant), or null while active. */
+  readonly archivedAt: string | null;
+  readonly createdAt: string;
+}
+
+/**
+ * Spec §6's transaction types. Must match the database enum
+ * `transaction_type` exactly; lib/validation/transactions.ts fails to compile
+ * if they differ.
+ */
+export const TRANSACTION_TYPES = ['income', 'expense', 'transfer'] as const;
+
+export type TransactionType = (typeof TRANSACTION_TYPES)[number];
+
+/** Which leg of a transfer a row is: leaving the source, or arriving. */
+export const TRANSFER_DIRECTIONS = ['out', 'in'] as const;
+
+export type TransferDirection = (typeof TRANSFER_DIRECTIONS)[number];
+
+interface TransactionBase {
+  readonly id: string;
+  readonly accountId: string;
+  /**
+   * Always positive, in integer minor units of `currency`. The sign comes from
+   * `type`, and from `transferDirection` for a transfer leg
+   * (docs/architecture/data-model.md).
+   */
+  readonly amountMinor: Minor;
+  /** Recorded when the row was written; never rewritten afterwards. */
+  readonly currency: SupportedCurrency;
+  readonly description: string | null;
+  /**
+   * A calendar date, `YYYY-MM-DD`, in the user's timezone — never an instant
+   * (docs/domain/recurrence.md#the-timezone-rule). A date after the user's
+   * today is scheduled, not actual, and counts in no total yet.
+   */
+  readonly occurredOn: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+/** Money earned or spent, optionally filed under a category of the same type. */
+export interface IncomeOrExpense extends TransactionBase {
+  readonly type: 'income' | 'expense';
+  readonly categoryId: string | null;
+  readonly transferGroupId: null;
+  readonly transferDirection: null;
+}
+
+/**
+ * One leg of a transfer. Its sibling shares `transferGroupId`; together they
+ * move money between the user's accounts and net to zero. Never categorised.
+ */
+export interface TransferLeg extends TransactionBase {
+  readonly type: 'transfer';
+  readonly categoryId: null;
+  readonly transferGroupId: string;
+  readonly transferDirection: TransferDirection;
+}
+
+/**
+ * A ledger row. Discriminated on `type`, mirroring the database checks: only a
+ * transfer has a group and a direction, and a transfer has no category.
+ */
+export type Transaction = IncomeOrExpense | TransferLeg;
