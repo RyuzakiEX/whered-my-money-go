@@ -139,9 +139,9 @@ table and key commands in
 
 | Port | Service |
 |---|---|
-| 54321 | API gateway (PostgREST, Auth, Storage) |
+| 54321 | API gateway (PostgREST, Auth) |
 | 54322 | Postgres |
-| 54323 | Studio (web UI) |
+| 54323 | Studio (web UI) — off by default, see [local setup](../../workflow/01-local-setup.md#studio) |
 | 54324 | Mailpit — catches outbound email, so password-reset flows are testable |
 
 Mailpit (formerly Inbucket in older Supabase CLIs) is how you test the spec
