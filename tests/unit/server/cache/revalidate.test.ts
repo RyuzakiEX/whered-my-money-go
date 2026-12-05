@@ -6,6 +6,7 @@ vi.mock('next/cache', () => ({ updateTag }));
 const {
   revalidateForAccountChange,
   revalidateForAccountRemoval,
+  revalidateForCategoryChange,
   revalidateForProfileChange,
   revalidateForTransactionChange,
 } = await import('@/lib/server/cache/revalidate');
@@ -101,7 +102,24 @@ const TRANSACTION_CHANGE_ROW = [
   'timeline',
 ] as const;
 
+/**
+ * "Create / update / delete category" (M3-B08), written out. Not `accounts`,
+ * `sts`, or `timeline`: no balance or projection depends on how a transaction
+ * is labelled.
+ */
+const CATEGORY_CHANGE_ROW = [
+  'transactions',
+  'categories',
+  'budgets',
+  'dashboard',
+] as const;
+
 describe.each([
+  [
+    'revalidateForCategoryChange',
+    revalidateForCategoryChange,
+    CATEGORY_CHANGE_ROW,
+  ],
   [
     'revalidateForTransactionChange',
     revalidateForTransactionChange,

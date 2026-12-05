@@ -73,6 +73,16 @@ export interface Category {
 }
 
 /**
+ * A category as Settings > Categories lists it (M3-B08): with how many of the
+ * user's transactions are filed under it, so deleting one can say beforehand
+ * how many will become uncategorised, and changing its type can be offered
+ * only while nothing uses it.
+ */
+export interface CategoryListItem extends Category {
+  readonly transactionCount: number;
+}
+
+/**
  * Spec §6's transaction types. Must match the database enum
  * `transaction_type` exactly; lib/validation/transactions.ts fails to compile
  * if they differ.

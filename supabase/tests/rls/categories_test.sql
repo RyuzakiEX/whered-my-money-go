@@ -1,4 +1,5 @@
--- categories: user isolation plus the category-specific rules (M3-B01, M3-B04).
+-- categories: user isolation plus the category-specific rules (M3-B01, M3-B04,
+-- M3-B08).
 begin;
 \ir helpers.psql
 
@@ -9,7 +10,7 @@ values
   (tests.user_a(), 'A groceries', 'expense', 'shopping-cart'),
   (tests.user_b(), 'B groceries', 'expense', 'shopping-cart');
 
-select plan(27);
+select plan(33);
 
 -- The reusable assertion: 9 tests.
 select tests.assert_user_isolated(
@@ -104,6 +105,57 @@ select throws_ok(
      values (tests.user_a(), 'Bad icon', 'expense', '<svg onload=x>') $$,
   '23514', null,
   'categories: an icon that is not an icon name is refused'
+);
+
+-- The type lock (M3-B08): a category in use keeps its type, because changing
+-- it would move every transaction under it to the other side of the ledger.
+-- Run as the user, not the runner: the trigger counts what the caller sees.
+insert into public.accounts (id, user_id, name, type, currency)
+values ('a0000000-0000-4000-8000-0000000000c1', tests.user_a(), 'A lock wallet', 'cash', 'PHP');
+insert into public.categories (id, user_id, name, type, icon)
+values
+  ('a0000000-0000-4000-8000-0000000000c2', tests.user_a(), 'A used', 'expense', 'tag'),
+  ('a0000000-0000-4000-8000-0000000000c3', tests.user_a(), 'A unused', 'expense', 'tag');
+insert into public.transactions
+  (user_id, account_id, category_id, amount_minor, currency, type, occurred_on)
+values (tests.user_a(), 'a0000000-0000-4000-8000-0000000000c1',
+        'a0000000-0000-4000-8000-0000000000c2', 45000, 'PHP', 'expense', '2026-11-16');
+
+select tests.authenticate_as(tests.user_a());
+select throws_ok(
+  $$ update public.categories set type = 'income'
+     where id = 'a0000000-0000-4000-8000-0000000000c2' $$,
+  '23514',
+  'category type cannot change while transactions use it (category a0000000-0000-4000-8000-0000000000c2)',
+  'categories: the type of a category in use cannot change'
+);
+select lives_ok(
+  $$ update public.categories set name = 'A used, renamed', color = '#0F766E'
+     where id = 'a0000000-0000-4000-8000-0000000000c2' $$,
+  'categories: a category in use can still be renamed and recoloured'
+);
+select lives_ok(
+  $$ update public.categories set type = 'income'
+     where id = 'a0000000-0000-4000-8000-0000000000c3' $$,
+  'categories: the type of an unused category can change'
+);
+-- Deleting the category is the documented way out: its transactions become
+-- uncategorised (on delete set null), and the ledger itself is unchanged.
+delete from public.categories where id = 'a0000000-0000-4000-8000-0000000000c2';
+select is(
+  (select count(*) from public.transactions
+   where account_id = 'a0000000-0000-4000-8000-0000000000c1' and category_id is null),
+  1::bigint,
+  'categories: deleting a category in use leaves its transactions, uncategorised'
+);
+select tests.reset_role();
+select has_trigger('public', 'categories', 'categories_type_locked_when_used',
+  'categories: the type-lock trigger exists');
+select is(
+  (select prosecdef from pg_proc
+   where oid = 'public.categories_type_locked_when_used()'::regprocedure),
+  false,
+  'categories: the type-lock function is not security definer'
 );
 
 -- Structure: forced RLS, exactly the four documented policies.
