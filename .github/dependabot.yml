@@ -62,10 +62,11 @@ updates:
           - "@types/react"
           - "@types/react-dom"
           - "eslint-config-next"
-      # Every other minor/patch bump, prod and dev, in one PR. Dependabot puts
-      # a dependency in the FIRST group it matches, so this must stay above
-      # the family groups below: they then only collect majors, where moving
-      # related packages together actually matters.
+      # Every other minor/patch bump, prod and dev, in one PR. Group ORDER does
+      # not decide membership: the first run under this config (2026-12-05)
+      # still put supabase-js and prettier minors in their family groups. So
+      # each family group below is restricted to majors explicitly; that is
+      # where moving related packages together actually matters.
       npm-minor-patch:
         applies-to: version-updates
         patterns:
@@ -77,6 +78,8 @@ updates:
         patterns:
           - "@supabase/*"
           - "supabase"
+        update-types:
+          - major
       test-tooling:
         patterns:
           - "vitest"
@@ -85,6 +88,8 @@ updates:
           - "playwright"
           - "happy-dom"
           - "jsdom"
+        update-types:
+          - major
       lint-tooling:
         patterns:
           - "eslint"
@@ -93,6 +98,8 @@ updates:
           - "typescript-eslint"
           - "prettier"
           - "prettier-*"
+        update-types:
+          - major
     ignore:
       # Major upgrades of the framework or the language are deliberate,
       # planned work with a migration guide — not a Monday-morning PR.
