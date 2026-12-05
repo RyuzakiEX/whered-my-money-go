@@ -18,7 +18,11 @@ import { tags, type TagName } from './tags';
 /** Which tags each mutation invalidates — the matrix, as data. */
 export const INVALIDATES: Readonly<
   Record<
-    'profileChange' | 'accountChange' | 'accountRemoval' | 'transactionChange',
+    | 'profileChange'
+    | 'accountChange'
+    | 'accountRemoval'
+    | 'transactionChange'
+    | 'categoryChange',
     readonly TagName[]
   >
 > = {
@@ -60,6 +64,11 @@ export const INVALIDATES: Readonly<
     'sts',
     'timeline',
   ],
+  // "Create / update / delete category": the settings list and every picker,
+  // the transaction list (which shows each row's category, and loses it when
+  // the category is deleted), budgets (which hang off a category), and the
+  // dashboard's spending-by-category breakdown.
+  categoryChange: ['transactions', 'categories', 'budgets', 'dashboard'],
 };
 
 function invalidate(row: keyof typeof INVALIDATES, userId: string): void {
@@ -84,4 +93,9 @@ export function revalidateForAccountRemoval(userId: string): void {
 /** Create, update, and delete transaction (M3-B07). */
 export function revalidateForTransactionChange(userId: string): void {
   invalidate('transactionChange', userId);
+}
+
+/** Create, update, and delete category (M3-B08). */
+export function revalidateForCategoryChange(userId: string): void {
+  invalidate('categoryChange', userId);
 }

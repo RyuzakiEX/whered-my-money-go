@@ -453,13 +453,48 @@ creates the profile.
 | `id` | `uuid` | no | `gen_random_uuid()` | PK |
 | `user_id` | `uuid` | no | — | FK → `auth.users(id) on delete cascade`. Categories are per-user copies, not shared rows — a user renaming "Food" must not rename it for everyone, and RLS on a shared table would be far more delicate |
 | `name` | `text` | no | — | `categories_name_length`: trimmed length 1–40. **Unique per user and type, ignoring case** (`categories_unique_name`) |
-| `type` | `category_type` | no | — | `income` or `expense`. Determines which transaction types may reference it |
+| `type` | `category_type` | no | — | `income` or `expense`. Determines which transaction types may reference it. **Locked once a transaction references the category** (`categories_type_locked_when_used`, M3-B08): see [Changing and deleting a category](#changing-and-deleting-a-category) |
 | `color` | `text` | no | `'#64748B'` | Spec §7 "choose category color". `categories_color_hex`: `^#[0-9A-Fa-f]{6}$` — an unvalidated color string reaches a chart and a CSS context |
 | `icon` | `text` | no | — | Spec §7 "choose category icon". A name from the app's icon set (lucide, kebab-case), not a URL or markup — `categories_icon_format`: `^[a-z0-9]+(-[a-z0-9]+)*$`, at most 40 characters. **Not null** (M3-B01, 2026-11-16): every seeded default has an icon and the form always picks one, so a null would only be a rendering branch nobody tests |
-| `is_default` | `boolean` | no | `false` | **Additive infrastructure, not a product change.** Marks a seeded category, so onboarding can offer "reset to defaults" and so analytics can tell customised users from default ones |
+| `is_default` | `boolean` | no | `false` | **Additive infrastructure, not a product change.** Marks a seeded category, so onboarding can offer "reset to defaults" and so analytics can tell customised users from default ones. A default category **cannot be deleted** (M3-B08) but can be renamed, recoloured, and re-iconed like any other |
 | `archived_at` | `timestamptz` | yes | `null` | **Additive infrastructure, not a product change.** Same reasoning as `accounts.archived_at` — deleting a category orphans historical transactions |
 | `created_at` | `timestamptz` | no | `now()` | |
 | `updated_at` | `timestamptz` | no | `now()` | Trigger |
+
+#### Changing and deleting a category
+
+Decided in M3-B08. The category actions enforce all three rules with an
+explanation the UI shows; the database enforces only the one that protects a
+figure.
+
+- **Deleting a user-created category uncategorises its transactions.** The
+  foreign key `transactions.category_id → categories(id) on delete set null`
+  clears their `category_id` in the same statement. Their amounts, dates,
+  types, and accounts are unchanged, so no balance moves; they simply leave the
+  category's line in every breakdown and show as uncategorised. Settings >
+  Categories shows how many transactions will be affected **before** the user
+  confirms: `listCategories` returns each category's `transactionCount`, and
+  the confirmation is built from it (M3-F05). A budget on the category goes
+  with it (`budgets.category_id … on delete cascade`, M5).
+- **A default category cannot be deleted.** `deleteCategory` answers a
+  `conflict` (`default_category`) with the way out, renaming. Not enforced in
+  the database: it protects the user's starting set, not a figure. A user
+  deleting their own default through the API only uncategorises their own
+  transactions, which is the same outcome as deleting any other category. A
+  delete policy excluding defaults would not be enough on its own: the update
+  policy lets the user change `is_default` itself, so it would also need
+  column-level privileges.
+- **A category's type cannot change once a transaction references it.**
+  Turning "Freelance" from income into expense would move every transaction
+  filed under it to the other side of the ledger, rewriting past months' income
+  and spending with nothing in the history to show why. `updateCategory`
+  answers a `conflict` (`category_in_use`). The
+  `categories_type_locked_when_used` trigger refuses it for every other writer.
+  The `transactions_category_type_guard` reads the category `for share`, so a
+  type change and a transaction insert at the same moment cannot both pass.
+  The way out is a new category of the other type. Deleting the old category is
+  also possible, which uncategorises its transactions as above. While no
+  transaction uses a category, its type is free to change.
 
 ### `transactions`
 
@@ -706,6 +741,7 @@ names to translate a violation into a user-facing message
 | `transactions_transfer_direction_shape` | `transactions` | `check ((type = 'transfer') = (transfer_direction is not null))` | Required for `account_balances` to sign a leg |
 | `budgets_expense_categories_only` | `budgets` | Trigger-enforced: the referenced category must have `type = 'expense'` | Spec §11 budgets are spending limits. A budget on "Salary" is meaningless, and every progress calculation would need a guard. Implemented as a `before insert or update` trigger rather than a check constraint, because a check constraint cannot reference another table |
 | `transactions_category_type_matches` | `transactions` | Trigger-enforced: an `income` transaction requires an `income` category (or none); `expense` requires `expense` | Prevents "Salary" appearing in the expense breakdown. Same cross-table limitation, same trigger mechanism |
+| `categories_type_locked_when_used` | `categories` | Trigger-enforced: `type` cannot change while any transaction references the category (M3-B08) | The other half of `transactions_category_type_matches`. Checked only on insert, that rule is defeated by changing the category afterwards, which reclassifies history. See [Changing and deleting a category](#changing-and-deleting-a-category) |
 | `budgets_period_start_is_month_start` | `budgets` | `check (period <> 'monthly' or date_trunc('month', period_start) = period_start)` | Makes `budgets_unique_period` meaningful. Without it, `2026-09-01` and `2026-09-15` are two distinct September budgets |
 | `profiles_currency_allowed` | `profiles` | `check (currency in ('PHP', 'USD', 'EUR', 'JPY'))` | The MVP allowlist (M1-B01). Rejects `php`, unknown codes, and a two-letter code padded by `char(3)`. Other `currency` columns (`accounts`, `transactions`) take the same allowlist when their milestones land, so no row can hold a currency the profile could not |
 | `recurring_no_transfers` | `recurring_transactions` | `check (type <> 'transfer')` | See the table note |
@@ -762,7 +798,8 @@ Not created, deliberately:
 | `set_updated_at` | `before update` on every table with `updated_at` | One shared `public.set_updated_at()` function. **Trigger, not application code**: `updated_at` set in the Server Action is wrong the first time anyone writes from a migration, a seed script, or the SQL editor — and it is exactly the column you need to trust while debugging |
 | `on_auth_user_created` | `after insert` on `auth.users` | Creates the `profiles` row (currency `PHP`, timezone `Asia/Manila`) and seeds spec §7's default categories. See [rls-policies.md](rls-policies.md#profile-creation) — this is the one place a `security definer` function is justified, and it must `set search_path = ''` |
 | `budgets_category_must_be_expense` | `before insert or update` on `budgets` | Enforces `budgets_expense_categories_only` |
-| `transactions_category_type_guard` | `before insert or update` on `transactions` | Enforces `transactions_category_type_matches` |
+| `transactions_category_type_guard` | `before insert or update` on `transactions` | Enforces `transactions_category_type_matches`. Reads the category `for share` (M3-B08), so the category's type cannot change until the transaction commits |
+| `categories_type_locked_when_used` | `before update of type` on `categories` | Enforces `categories_type_locked_when_used` |
 | `goals_mark_achieved` | `after insert or delete` on `goal_contributions` | Sets `goals.achieved_at` the first time contributions reach the target. Only ever sets it; a later deletion does not clear it — the goal *was* reached |
 
 ```sql
@@ -798,7 +835,9 @@ M3-B03 landed `create_transactions` (with the `transaction_type` and
 M2-B02 landed `create_account_balances_view` (`0011`), ahead of `0010`, which is
 M8's, and `profiles_timezone_known`, the trigger that keeps the view's timezone
 lookup from raising. M3-B02 landed `seed_default_categories` (`0007`): the seed function, the
-re-created sign-up function that calls it, and a backfill for existing users. `pgcrypto` needs no migration
+re-created sign-up function that calls it, and a backfill for existing users. M3-B08 landed
+`categories_type_locked_when_used`: the categories trigger, and the transactions guard re-created to
+read the category `for share`. `pgcrypto` needs no migration
 (`gen_random_uuid()` is core since Postgres 13), and the enums of `0002` arrive
 with the tables that use them (M2-B01 onwards) — `profiles` uses none. Each row below names what a milestone's `type:contract` task
 lands, so a backend task is unambiguous about which file it creates. Protocol:

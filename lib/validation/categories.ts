@@ -35,6 +35,13 @@ export const CATEGORY_MESSAGES = {
   colorInvalid: 'Pick a color from the list.',
   iconInvalid: 'Pick an icon from the list.',
   idInvalid: "We couldn't find that category.",
+  /** `existing` as the user wrote it, so "food" is told about their "Food". */
+  nameTaken: (existing: string, type: CategoryType) =>
+    `You already have an ${type} category called “${existing}”.`,
+  defaultUndeletable:
+    "This is one of the starter categories, so it can't be deleted. You can rename it instead.",
+  typeLocked: (type: CategoryType) =>
+    `This category already has transactions, so it has to stay ${type}. Create a new category for the other type instead.`,
 } as const;
 
 const categoryFields = {

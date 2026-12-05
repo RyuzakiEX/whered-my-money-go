@@ -379,6 +379,16 @@ archived account answers `account_archived`, because a change there would move
 the balance of an account that is read-only. A category of the wrong type, a
 currency that is not the account's, and newly choosing an archived category
 are `validation` errors on the field, rendered inline.
+**M3-B08** added two conflict reasons. `default_category`: `deleteCategory`
+refuses a seeded default. `category_in_use`: `updateCategory` refuses to change
+the type of a category a transaction references. Each `message` names the way
+out (rename; a new category of the other type). A duplicate category name is a
+`validation` error on `name`, naming the existing category, as for accounts. A
+type change refused by the `categories_type_locked_when_used` trigger (a
+transaction filed in between the action's count and its write) arrives as a
+`23514`. It is matched by the trigger's message text, because PostgREST does
+not return the constraint name, and answered with the same `category_in_use`
+([data-model.md](data-model.md#changing-and-deleting-a-category)).
 **M3-B03** added `{ kind: 'blocked'; reason: 'account_has_transactions';
 transactionCount; suggestion: 'archive' }`. `deleteAccount` returns it when the
 `on delete restrict` foreign key refuses the delete (`23503`). The refusal wrote
