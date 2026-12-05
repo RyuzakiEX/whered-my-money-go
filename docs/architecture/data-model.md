@@ -420,7 +420,7 @@ Conventions applied throughout, stated once:
 | `id` | `uuid` | no | — | PK and FK → `auth.users(id) on delete cascade`. Not a separate surrogate key: one profile per user, and sharing the id makes every RLS policy `id = auth.uid()` |
 | `display_name` | `text` | yes | `null` | Spec §22 `name`. Nullable — sign-up asks for email and password only; a required name is friction on the critical path. `profiles_display_name_length`: trimmed length 1–80 when present |
 | `currency` | `char(3)` | no | `'PHP'` | Spec §4.1 currency preference. `profiles_currency_allowed`: one of the MVP allowlist `PHP`, `USD`, `EUR`, `JPY` (decided 2026-10-30). PHP default per spec's ₱ examples. A new currency needs a migration **and** minor-unit support in `lib/core/money` |
-| `timezone` | `text` | no | `'Asia/Manila'` | Spec §4.1. IANA name, not an offset — offsets do not survive DST or legislative change. The database refuses blanks (`profiles_timezone_not_blank`); validity as a real zone is checked by the app (M1-B07), because a check constraint cannot consult `pg_timezone_names` |
+| `timezone` | `text` | no | `'Asia/Manila'` | Spec §4.1. IANA name, not an offset — offsets do not survive DST or legislative change. The database refuses blanks (`profiles_timezone_not_blank`) and, since M2-B02, any zone `at time zone` does not accept (trigger `profiles_timezone_known`): `account_balances` computes the owner's today from this column, so one unknown zone would fail every balance read. The app validates too (M1-B07), for a field-level message |
 | `onboarding_completed_at` | `timestamptz` | yes | `null` | **Additive infrastructure, not a product change.** Drives the spec §30 first-run journey without a client-side flag that resets on a new device |
 | `created_at` | `timestamptz` | no | `now()` | |
 | `updated_at` | `timestamptz` | no | `now()` | Maintained by trigger |
@@ -793,7 +793,8 @@ M3-B03 landed `create_transactions` (with the `transaction_type` and
 `transfer_direction` enums), `transactions_category_type_guard` (`0009`), and
 `enable_transactions_rls` (the transactions half of M3-B04).
 M2-B02 landed `create_account_balances_view` (`0011`), ahead of `0010`, which is
-M8's. M3-B02 landed `seed_default_categories` (`0007`): the seed function, the
+M8's, and `profiles_timezone_known`, the trigger that keeps the view's timezone
+lookup from raising. M3-B02 landed `seed_default_categories` (`0007`): the seed function, the
 re-created sign-up function that calls it, and a backfill for existing users. `pgcrypto` needs no migration
 (`gen_random_uuid()` is core since Postgres 13), and the enums of `0002` arrive
 with the tables that use them (M2-B01 onwards) — `profiles` uses none. Each row below names what a milestone's `type:contract` task

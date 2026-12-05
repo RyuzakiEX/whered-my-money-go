@@ -186,6 +186,47 @@ jobs:
             echo "$policyless"
           fi
 
+      # --- Gate 4b2: views run as the caller -------------------------------
+      # A view runs with its OWNER's privileges unless security_invoker is
+      # set, which bypasses RLS on every table it reads: a one-line omission
+      # that leaks every user's rows (docs/architecture/rls-policies.md#views-and-rls).
+      # Materialized views cannot be security_invoker at all, so none may live
+      # in the API-exposed schema.
+      - name: Every public view is security_invoker
+        shell: bash
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          leaky=$(psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -At -c "
+            select c.relname || case c.relkind when 'm' then ' (materialized)' else '' end
+            from pg_class c
+            join pg_namespace n on n.oid = c.relnamespace
+            where n.nspname = 'public'
+              and c.relkind in ('v', 'm')
+              and not exists (
+                select 1 from unnest(coalesce(c.reloptions, '{}')) opt
+                where opt ~* '^security_invoker=(true|on|yes|1)$'
+              )
+            order by 1;
+          ")
+          if [ -n "$leaky" ]; then
+            echo "::error::These public views bypass RLS (no security_invoker):"
+            echo "$leaky"
+            {
+              echo "### Views without security_invoker"
+              echo ""
+              echo '```text'
+              echo "$leaky"
+              echo '```'
+              echo ""
+              echo "Create every view with (security_invoker = true)."
+              echo "See docs/architecture/rls-policies.md#views-and-rls."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "All public views are security_invoker."
+
       # --- Gate 4c: pgTAP isolation tests ----------------------------------
       # Unconditional since M1-B03. The old "skip when there are no tests"
       # would let deleting every RLS test pass silently. --local is explicit:

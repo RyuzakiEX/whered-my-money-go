@@ -670,7 +670,9 @@ asserts the leak appears, so the isolation tests are seen to fail when they
 should.
 
 This is checked in CI alongside the RLS check — a view without
-`security_invoker` fails the build. It is a one-line omission with total
+`security_invoker` fails the build (`schema-drift` › "Every public view is
+security_invoker", added in M2-B02; a materialized view in `public` fails it
+too, since one cannot run as the caller). It is a one-line omission with total
 blast radius, which makes it exactly the kind of thing to automate rather than
 remember.
 

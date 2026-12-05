@@ -39,7 +39,7 @@ values
   -- B: one expense.
   (tests.user_b(), tests.wallet_b(),  1234, 'PHP', 'expense', '2026-11-01', null, null);
 
-select plan(13);
+select plan(15);
 
 select has_view('public', 'account_balances', 'account_balances exists');
 
@@ -159,5 +159,20 @@ select is(
   'the same date is still the future for an owner behind it, and is not counted'
 );
 
+-- ---------------------------------------------------------------------------
+-- profiles_timezone_known: an unknown zone would make every balance read
+-- raise 22023, so it is refused at write time — including a user's own direct
+-- PATCH through PostgREST, which skips the app's validation.
+-- ---------------------------------------------------------------------------
+select tests.authenticate_as(tests.user_a());
+select throws_ok(
+  $$ update public.profiles set timezone = 'Mars/Olympus_Mons' where id = tests.user_a() $$,
+  '23514', null,
+  'a user cannot store a time zone the database does not know'
+);
+select lives_ok(
+  $$ update public.profiles set timezone = 'Asia/Tokyo' where id = tests.user_a() $$,
+  'a real IANA zone is accepted'
+);
 select * from finish();
 rollback;

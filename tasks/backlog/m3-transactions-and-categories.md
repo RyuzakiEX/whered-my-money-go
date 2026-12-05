@@ -23,7 +23,7 @@ answerable: add income, add an expense, categorise, search, edit, delete.
 - [ ] Spec §31 Q2, Q3, Q4 are answerable in the UI
 - [ ] Future-dated transactions are excluded from spending totals and from balances
 - [x] Deleting an account that has transactions is **blocked** and the UI offers archive instead *(moved from M2 on 2026-11-01)*
-- [x] Balances are derived through `account_balances`, correct for both legs of a transfer, and index-backed *(moved from M2 with M2-B02)*
+- [ ] Balances are derived through `account_balances`, correct for both legs of a transfer, and index-backed *(moved from M2 with M2-B02; derived and transfer-correct since M2-B02, index use shown per account and on a multi-user table — the plan against M4-B04's shared 5,000-row seed is still owed)*
 
 ## Progress
 

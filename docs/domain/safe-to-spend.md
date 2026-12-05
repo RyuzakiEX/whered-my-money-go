@@ -166,7 +166,7 @@ that counts a ₱50,000 credit limit as ₱50,000 of spendable money is not a
 budgeting app, it is a trap. So:
 
 ```text
-currentBalanceMinor = Σ balance_minor
+currentBalanceMinor = Σ current_balance_minor
                       over accounts where exclude_from_safe_to_spend = false
 ```
 
@@ -199,10 +199,12 @@ landed as a real transaction, its recurring occurrence must not also be counted.
 Same rule as `UpcomingExpenses`, same shared module —
 [`dedupeMaterialized`](recurrence.md#deduplication).
 
-Only income dated **strictly after or on `today`** and **on or before
-`periodEnd`** counts. Income already received is not "expected"; it is already
-sitting in `CurrentBalance`, and counting it twice is the single most likely way
-to overstate this number.
+Only income dated **strictly after `today`** and **on or before `periodEnd`**
+counts. A transaction dated `today` is actual: `account_balances` already counts
+it (`occurred_on <= today`), so it is sitting in `CurrentBalance`, and counting
+it twice is the single most likely way to overstate this number. (V2's recurring
+occurrences due `today` with no matching actual are still expected — the dedupe
+above settles those.)
 
 > [!NOTE]
 > **Expected income is a forecast, and forecasts are wrong.** A freelancer's

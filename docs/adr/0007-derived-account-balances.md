@@ -29,10 +29,12 @@ one costs a column read.
 > view (`security_invoker = true`).
 
 There is no `balance` column on `accounts`, and none is added later as an
-optimisation without superseding this ADR. Until the view lands (M2-B02, done in
-M3 after the `transactions` table exists), an account's balance is its opening
-balance — correct, because no transactions exist yet. The query module reads it
-from one place, so switching to the view changes no caller.
+optimisation without superseding this ADR. The view landed in M2-B02 (in M3,
+after the `transactions` table): it counts **actual** transactions only —
+`occurred_on` on or before the owner's today in `profiles.timezone` — so a
+scheduled transaction moves the balance on its date, not when it is entered.
+Before that, M2 read the opening balance from the same single query module, so
+switching to the view changed no caller.
 
 ## Consequences
 
@@ -49,7 +51,8 @@ from one place, so switching to the view changes no caller.
   index this is milliseconds, but it grows with history.
 - The view's SQL must sign transfer legs correctly, which needs
   `transactions.transfer_direction`.
-- The view must use `security_invoker`, or it bypasses RLS. CI checks this.
+- The view must use `security_invoker`, or it bypasses RLS. CI checks this
+  (`schema-drift` › "Every public view is security_invoker").
 
 ### What this forecloses
 
