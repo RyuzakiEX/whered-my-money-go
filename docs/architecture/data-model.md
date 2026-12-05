@@ -219,7 +219,8 @@ opening_balance_minor bigint not null default 0
 ```
 
 ```sql
--- current balance is a query, not a column
+-- current balance is a query, not a column, over ACTUAL transactions
+-- (occurred_on <= the owner's today)
 current_balance_minor
   = opening_balance_minor
   + sum(income legs)
@@ -419,7 +420,7 @@ Conventions applied throughout, stated once:
 | `id` | `uuid` | no | — | PK and FK → `auth.users(id) on delete cascade`. Not a separate surrogate key: one profile per user, and sharing the id makes every RLS policy `id = auth.uid()` |
 | `display_name` | `text` | yes | `null` | Spec §22 `name`. Nullable — sign-up asks for email and password only; a required name is friction on the critical path. `profiles_display_name_length`: trimmed length 1–80 when present |
 | `currency` | `char(3)` | no | `'PHP'` | Spec §4.1 currency preference. `profiles_currency_allowed`: one of the MVP allowlist `PHP`, `USD`, `EUR`, `JPY` (decided 2026-10-30). PHP default per spec's ₱ examples. A new currency needs a migration **and** minor-unit support in `lib/core/money` |
-| `timezone` | `text` | no | `'Asia/Manila'` | Spec §4.1. IANA name, not an offset — offsets do not survive DST or legislative change. The database refuses blanks (`profiles_timezone_not_blank`); validity as a real zone is checked by the app (M1-B07), because a check constraint cannot consult `pg_timezone_names` |
+| `timezone` | `text` | no | `'Asia/Manila'` | Spec §4.1. IANA name, not an offset — offsets do not survive DST or legislative change. The database refuses blanks (`profiles_timezone_not_blank`) and, since M2-B02, any value not in `pg_timezone_names` (trigger `profiles_timezone_known`): `account_balances` computes the owner's today from this column, so one unknown zone would fail every balance read, and a POSIX string such as `UTC+8` would be read as UTC−8. The migration reset any existing unknown value to the default. The app validates too (M1-B07), for a field-level message |
 | `onboarding_completed_at` | `timestamptz` | yes | `null` | **Additive infrastructure, not a product change.** Drives the spec §30 first-run journey without a client-side flag that resets on a new device |
 | `created_at` | `timestamptz` | no | `now()` | |
 | `updated_at` | `timestamptz` | no | `now()` | Maintained by trigger |
@@ -594,28 +595,50 @@ RLS applies — a view without it runs as its owner and is a straightforward RLS
 bypass. See [rls-policies.md](rls-policies.md).
 
 ```sql
-create view account_balances with (security_invoker = true) as
+create view public.account_balances with (security_invoker = true) as
 select
-  a.id                       as account_id,
+  a.id       as account_id,
   a.user_id,
   a.currency,
-  a.opening_balance_minor,
-  a.opening_balance_minor + coalesce(sum(
-    case
-      when t.type = 'income'                          then  t.amount_minor
-      when t.type = 'expense'                         then -t.amount_minor
-      when t.type = 'transfer' and t.account_id = a.id then
-        -- direction of a transfer leg is decided by the ledger row itself:
-        -- the out-leg is stored on the source account, the in-leg on the
-        -- destination, so a leg's own transfer_direction settles the sign.
-        case when t.transfer_direction = 'out' then -t.amount_minor
-             else t.amount_minor end
-    end
-  ), 0)                      as current_balance_minor
-from accounts a
-left join transactions t on t.account_id = a.id
+  a.opening_balance_minor
+    + coalesce(sum(
+        case
+          when t.type = 'income'            then  t.amount_minor
+          when t.type = 'expense'           then -t.amount_minor
+          -- a transfer leg's own transfer_direction settles its sign: the
+          -- out-leg is stored on the source account, the in-leg on the
+          -- destination.
+          when t.transfer_direction = 'out' then -t.amount_minor
+          when t.transfer_direction = 'in'  then  t.amount_minor
+        end
+      ), 0)::bigint as current_balance_minor
+from public.accounts a
+left join public.profiles p on p.id = a.user_id
+left join public.transactions t
+  on t.account_id = a.id
+ -- ACTUAL transactions only: dated on or before the OWNER's today, in their
+ -- timezone. In the join, not a WHERE, so an empty ledger still yields a row.
+ and t.occurred_on <= (now() at time zone coalesce(p.timezone, 'Asia/Manila'))::date
 group by a.id;
 ```
+
+Landed in M2-B02. Three properties the tests pin
+([`account_balances_test.sql`](../../supabase/tests/rls/account_balances_test.sql)):
+
+- **Actual only.** A future-dated (scheduled) transaction does not move the
+  balance until its date arrives. Otherwise a scheduled bill reduces the balance
+  *and* appears in Safe to Spend's upcoming expenses — counted twice
+  ([safe-to-spend.md](../domain/safe-to-spend.md#the-mvp-degradation-path)).
+- **The owner's today, not the server's.** `current_date` is the UTC date; a
+  Manila user's 7am transaction would not count until 8am.
+- **An empty ledger is the opening balance**, never null.
+
+The account reads embed the balance in the same round trip through a PostgREST
+*computed relationship*, `public.account_balance(accounts)`: a one-line SQL
+function returning the account's `account_balances` row (`rows 1`, so
+to-one). PostgREST embeds only along foreign keys, and a view column sourced
+from a primary key is not one. The function is security invoker and has no
+`set search_path`, so Postgres can inline it into the calling query.
 
 > [!NOTE]
 > The `case` above needs one extra column on `transactions` to be
@@ -769,7 +792,9 @@ M3-B01 landed `create_categories` (with the `category_type` enum) and
 M3-B03 landed `create_transactions` (with the `transaction_type` and
 `transfer_direction` enums), `transactions_category_type_guard` (`0009`), and
 `enable_transactions_rls` (the transactions half of M3-B04).
-M3-B02 landed `seed_default_categories` (`0007`): the seed function, the
+M2-B02 landed `create_account_balances_view` (`0011`), ahead of `0010`, which is
+M8's, and `profiles_timezone_known`, the trigger that keeps the view's timezone
+lookup from raising. M3-B02 landed `seed_default_categories` (`0007`): the seed function, the
 re-created sign-up function that calls it, and a backfill for existing users. `pgcrypto` needs no migration
 (`gen_random_uuid()` is core since Postgres 13), and the enums of `0002` arrive
 with the tables that use them (M2-B01 onwards) — `profiles` uses none. Each row below names what a milestone's `type:contract` task
@@ -788,7 +813,7 @@ lands, so a backend task is unambiguous about which file it creates. Protocol:
 | `0008_transactions.sql` | M3 | `transactions` with `transfer_group_id` and `transfer_direction`, all checks, all indexes. RLS with [cross-table ownership](rls-policies.md#cross-table-ownership) is in its own migration in the same PR. `recurring_transaction_id` is deferred to M8-B04 | 0005, 0006 |
 | `0009_transactions_category_type_guard.sql` | M3 | The category-type trigger. Separate so the trigger is a reviewable unit and can be dropped independently if it proves too strict | 0008 |
 | `0010_recurring_transactions.sql` | [M8](../../tasks/backlog/m8-money-timeline.md) (M8-B04) | `recurring_transactions`, RLS, its `next_date` index, **and `transactions.recurring_transaction_id` with its FK** | 0008 |
-| `0011_account_balances_view.sql` | [M3](../../tasks/backlog/m3-transactions-and-categories.md) (M2-B02, moved 2026-11-01) | `account_balances` view with `security_invoker = true` | 0008 |
+| `0011_account_balances_view.sql` | [M3](../../tasks/backlog/m3-transactions-and-categories.md) (M2-B02, moved 2026-11-01) | `account_balances` view with `security_invoker = true`, counting actual transactions only, and the `account_balance(accounts)` computed relationship the account reads embed it through | 0008 |
 | `0012_budgets.sql` | [M5](../../tasks/backlog/m5-budgets.md) | `budgets`, `budgets_unique_period`, `budgets_period_start_is_month_start`, RLS, `budgets_user_period_idx` | 0006 |
 | `0013_budgets_expense_only_guard.sql` | M5 | The expense-category-only trigger | 0012 |
 | `0014_goals.sql` | [M6](../../tasks/backlog/m6-goals.md) | `goals` **without** `current_amount`, RLS, indexes, trigger | 0005 |

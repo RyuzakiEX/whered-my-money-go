@@ -79,7 +79,11 @@ Four things, all resolved before the pure function sees them:
    Excludes accounts flagged `exclude_from_safe_to_spend`, counts credit-card
    balances as the negative liability they are, and excludes future-dated
    transactions (those are timeline *events*, not balance).
-2. **Scheduled one-off transactions** — future-dated rows in `transactions`.
+2. **Scheduled one-off transactions** — rows in `transactions` dated
+   **strictly after `today`**. One dated `today` is actual: `account_balances`
+   counts `occurred_on <= today`, so it is already in the opening balance
+   ([safe-to-spend.md](safe-to-spend.md#horizon)), and listing it as an event
+   too would move the running balance twice.
 3. **Recurring definitions** — expanded to occurrences over the horizon by
    [`expandOccurrences`](recurrence.md#function-contract), then
    **deduplicated against actuals** by the shared
@@ -312,7 +316,8 @@ math rather than in a component.
 | Multiple negative crossings | Only the **first** is reported | The one the user can still act on |
 | Two events, same date, same amount, opposite direction | Income sorts first | Balance rises then falls; no phantom dip |
 | Two identical events, same id | Impossible — `sourceId` is a row id | If it happens, dedupe upstream is broken |
-| Event dated exactly `today` | Included | Horizon inclusive at both ends |
+| Recurring occurrence due exactly `today`, no matching actual (V2) | Included | Horizon inclusive at both ends |
+| Transaction dated exactly `today` | **Not** an event; already in the opening balance | It is actual (`occurred_on <= today`); as an event it would count twice |
 | Event dated exactly `today + horizonDays` | Included | Same |
 | Event outside the horizon | Excluded before the fold | — |
 | Own-account transfer | Excluded (both legs) | Nets to zero; noise |
