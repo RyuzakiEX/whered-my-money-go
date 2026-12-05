@@ -26,7 +26,8 @@ runs:
         ACTOR: ${{ github.actor }}
       run: echo "$GH_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
 
-    # Even authenticated, ghcr.io throttles the CLI's ~12 parallel pulls with
+    # Even authenticated, ghcr.io throttles the CLI's parallel pulls (5 images
+    # since #106 switched off the unused services; 12 before) with
     # sub-millisecond `retry-after` responses; the CLI retries internally and
     # usually succeeds, but can exhaust its retries. A retry here is cheap:
     # layers already pulled stay in the local image store. Each retry is a
