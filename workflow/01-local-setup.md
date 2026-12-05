@@ -240,6 +240,31 @@ the container cannot reach a server on WSL's `localhost`.
 services running, and a pre-push check that fails because Docker is stopped is
 a check people route around. CI runs them as their own jobs.
 
+### Make shortcuts
+
+The [`Makefile`](../Makefile) wraps the local-stack commands. Run `make` to
+list them:
+
+| Target | Runs | Effect |
+|---|---|---|
+| `make db-up` | `npx supabase start` | Start the stack |
+| `make db-stop` | `npx supabase stop` | Stop it, **keeping** the data |
+| `make db-down` | `npx supabase stop --no-backup`, then a sweep | Delete this project's containers, volumes, and network |
+| `make db-purge` | `make db-down`, then remove the Supabase images | Frees several GB; the next `db-up` re-pulls them |
+| `make db-reset` | `npm run db:reset` | Rebuild the database from the migrations |
+| `make db-status` | `npx supabase status` | URLs and keys, or "not running" |
+
+It is a thin wrapper on purpose. `package.json` and the pinned CLI stay the
+only place the real commands live, CI never calls `make`, and everything works
+without it.
+
+**Clean-up is scoped to this project.** `db-down` removes only what carries
+the label `com.supabase.cli.project=whered-my-money-go`: after
+`stop --no-backup` it sweeps anything still carrying it, such as a volume from
+a service since switched off. Other projects' containers and volumes are untouched. Images are shared across
+Supabase projects, so `db-purge` makes any other local Supabase project
+re-pull them too.
+
 Scripts that depend on a tool you may not have fail with an actionable message
 naming the missing command, not a stack trace:
 
