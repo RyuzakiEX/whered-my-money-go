@@ -7,6 +7,7 @@ const {
   revalidateForAccountChange,
   revalidateForAccountRemoval,
   revalidateForProfileChange,
+  revalidateForTransactionChange,
 } = await import('@/lib/server/cache/revalidate');
 const { tags } = await import('@/lib/server/cache/tags');
 
@@ -87,7 +88,25 @@ const ACCOUNT_REMOVAL_ROW = [
   'timeline',
 ] as const;
 
+/**
+ * "Create / update / delete transaction" (M3-B07), written out: `budgets`
+ * because a budget's spent figure is derived from transactions.
+ */
+const TRANSACTION_CHANGE_ROW = [
+  'accounts',
+  'transactions',
+  'budgets',
+  'dashboard',
+  'sts',
+  'timeline',
+] as const;
+
 describe.each([
+  [
+    'revalidateForTransactionChange',
+    revalidateForTransactionChange,
+    TRANSACTION_CHANGE_ROW,
+  ],
   [
     'revalidateForAccountChange',
     revalidateForAccountChange,

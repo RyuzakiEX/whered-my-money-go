@@ -371,6 +371,14 @@ them, rather than shipped unused. **M2-B06** added `not_found` (with
 `validation` error on the `name` field, naming the existing account, because
 the form renders it inline. It also added `conflict`, with the one reason
 `account_archived`: an archived account is read-only until restored.
+**M3-B07** added `EntityName` `'category'` and `'transaction'` (a missing or
+another user's category or transaction answers `not_found`, exactly like an
+account), and the conflict reason `transfer_leg`: `updateTransaction` refuses
+a transfer leg, which is edited as a pair. A transaction write touching an
+archived account answers `account_archived`, because a change there would move
+the balance of an account that is read-only. A category of the wrong type, a
+currency that is not the account's, and newly choosing an archived category
+are `validation` errors on the field, rendered inline.
 **M3-B03** added `{ kind: 'blocked'; reason: 'account_has_transactions';
 transactionCount; suggestion: 'archive' }`. `deleteAccount` returns it when the
 `on delete restrict` foreign key refuses the delete (`23503`). The refusal wrote
@@ -638,11 +646,12 @@ async function verifyTransactionRefs(
   if (!account) return err('not_found', 'account');   // not `forbidden`
   if (account.archived_at !== null) {
     return err('conflict', 'account_archived',
-      'That account is archived. Unarchive it to add transactions.');
+      TRANSACTION_MESSAGES.accountArchived);
   }
   if (account.currency !== data.currency) {
-    return err('conflict', 'currency_mismatch',
-      'That transaction is in a different currency than the account.');
+    // A field error, rendered on the amount's currency (M3-B07).
+    return fieldError('currency',
+      TRANSACTION_MESSAGES.currencyMismatch(account.currency));
   }
 
   if (data.categoryId) {
@@ -653,9 +662,10 @@ async function verifyTransactionRefs(
       .maybeSingle();
 
     if (!category) return err('not_found', 'category');
-    if (data.type !== 'transfer' && category.type !== data.type) {
-      return err('conflict', 'category_type_mismatch',
-        `That's an ${category.type} category. Pick an ${data.type} one.`);
+    if (category.type !== data.type) {
+      // Also a field error: the form shows it on the category picker.
+      return fieldError('categoryId',
+        TRANSACTION_MESSAGES.categoryWrongType(data.type));
     }
   }
 
@@ -665,7 +675,10 @@ async function verifyTransactionRefs(
 
 Notice what only this layer can do: distinguish archived from missing, currency
 mismatch from type mismatch, and produce a sentence naming the actual problem.
-RLS's answer to all of these is the same `42501`.
+RLS's answer to all of these is the same `42501`. The shipped version is
+`checkPlacement` in `lib/server/actions/transactions.ts` (M3-B07), which also
+runs again when a write is refused with `42501`, to name what changed in
+between.
 
 Reaching `mapPostgresError`'s `42501` branch therefore means a re-check was
 missed — which is why that branch logs at error level and alerts
