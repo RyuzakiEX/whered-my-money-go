@@ -731,7 +731,7 @@ exist "just in case" cost write throughput and buy nothing.
 
 | Index | Definition | Serves |
 |---|---|---|
-| `transactions_user_occurred_idx` | `(user_id, occurred_on desc)` | The transaction list — spec §6's history view, sorted newest-first, and the keyset pagination in [system-architecture.md](system-architecture.md#performance-and-scale). `desc` matters: it matches the scan direction, so no sort node |
+| `transactions_user_occurred_idx` | `(user_id, occurred_on desc)` | The transaction list — spec §6's history view, sorted newest-first, and the keyset pagination in [system-architecture.md](system-architecture.md#performance-and-scale). `desc` matches the scan direction, so rows arrive already ordered by date; the `id` tie-break costs only an incremental sort within each date (measured in M3-B06). A later page adds `occurred_on <= <cursor date>` beside the keyset `or`, so the scan starts at the cursor instead of filtering every newer row |
 | `transactions_user_category_occurred_idx` | `(user_id, category_id, occurred_on)` | Spending-by-category (spec §8), budget progress (spec §11), category trends (spec §16). Ascending here because these are range scans over a period, not top-N |
 | `transactions_account_idx` | `(account_id)` | `account_balances`, per-account history (spec §5), and the restrict check when an account is deleted. Not `(user_id, account_id, occurred_on)` as first planned (M3-B03): an account belongs to one user, so `user_id` adds nothing to the lookup |
 | `transactions_transfer_group_idx` | `(transfer_group_id) where transfer_group_id is not null` | Fetching the sibling leg on edit or delete. Partial — most rows are not transfers, so a full index is mostly dead weight |
@@ -748,9 +748,12 @@ Not created, deliberately:
   `user_id` as their leading column and serve any query a single-column index
   would.
 - **No full-text index on `description` yet.** Spec §6 wants search;
-  `ILIKE '%term%'` over a personal ledger is fast enough at MVP scale. A GIN
-  trigram index is the fix when a real dataset says so, added with the
-  measurement that motivated it. Guessing now buys an index nobody validated.
+  an unanchored case-insensitive match over a personal ledger is fast enough
+  at MVP scale. M3-B06 matches with a regex (`~*`, every non-alphanumeric
+  character escaped) rather than `ILIKE`, because PostgREST rewrites every `*`
+  in an `ilike` pattern to `%`, escaped or not. A GIN trigram index serves both
+  forms; it is the fix when a real dataset says so, added with the measurement
+  that motivated it. Guessing now buys an index nobody validated.
 
 ## Triggers
 

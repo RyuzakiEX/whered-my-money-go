@@ -128,6 +128,17 @@ export interface TransferLeg extends TransactionBase {
 }
 
 /**
+ * A transaction as the list shows it (M3-B06): the row plus what its line
+ * needs from the rows it references — the account's name, and the category's
+ * name, colour, and icon for the chip — read in the same query, so a page of
+ * fifty is one round trip, not fifty-one.
+ */
+export type TransactionListItem = Transaction & {
+  readonly account: { readonly id: string; readonly name: string };
+  readonly category: Pick<Category, 'id' | 'name' | 'color' | 'icon'> | null;
+};
+
+/**
  * A ledger row. Discriminated on `type`, mirroring the database checks: only a
  * transfer has a group and a direction, and a transfer has no category.
  */
