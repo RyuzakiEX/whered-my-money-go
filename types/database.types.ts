@@ -30,9 +30,14 @@ export type Database = {
           Tables: {
             "accounts": {
                   Row: {
-                    "archived_at": string | null,"created_at": string,"currency": string,"exclude_from_safe_to_spend": boolean,"id": string,"name": string,"opening_balance_minor": number,"type": Database["public"]['Enums']["account_type"],"updated_at": string,"user_id": string
+                    "archived_at": string | null,"created_at": string,"currency": string,"exclude_from_safe_to_spend": boolean,"id": string,"name": string,"opening_balance_minor": number,"type": Database["public"]['Enums']["account_type"],"updated_at": string,"user_id": string,"account_balance": {
+              "account_id": string,
+"currency": string,
+"current_balance_minor": number | null,
+"user_id": string
+            } | null
                   }
-                  ComputedFields: never
+                  ComputedFields: "account_balance"
                   Insert: {
                     "archived_at"?: string | null,"created_at"?: string,"currency": string,"exclude_from_safe_to_spend"?: boolean,"id"?: string,"name": string,"opening_balance_minor"?: number,"type": Database["public"]['Enums']["account_type"],"updated_at"?: string,"user_id": string
                   }
@@ -86,6 +91,12 @@ export type Database = {
       foreignKeyName: "transactions_account_id_fkey"
       columns: ["account_id"]
 isOneToOne: false
+      referencedRelation: "account_balances"
+      referencedColumns: ["account_id"]
+    },{
+      foreignKeyName: "transactions_account_id_fkey"
+      columns: ["account_id"]
+isOneToOne: false
       referencedRelation: "accounts"
       referencedColumns: ["id"]
     },{
@@ -99,10 +110,26 @@ isOneToOne: false
                 }
           }
           Views: {
-            [_ in never]: never
+            "account_balances": {
+                  Row: {
+                    "account_id": string,"currency": string,"current_balance_minor": number | null,"user_id": string
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                }
           }
           Functions: {
-            "seed_default_categories":
+            "account_balance":
+{ Args: { "": Database["public"]['Tables']["accounts"]['Row'] }; Returns: { error: true } & "the function public.account_balance with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
+                          SetofOptions: {
+        from: "accounts"
+        to: "account_balances"
+        isOneToOne: true
+        isSetofReturn: true
+      } },
+"seed_default_categories":
 { Args: { "p_user_id": string }; Returns: undefined
                            }
           }

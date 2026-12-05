@@ -115,6 +115,14 @@ caller change, not a rewrite.
 the month counts. Off-by-one at a period boundary is the classic bug here, so
 the contract states it rather than leaving it to the implementation.
 
+**"Due today" means scheduled, not recorded.** The inclusive start applies to
+items that have not happened yet: a recurring occurrence due today with no
+matching actual (V2). A *transaction* dated today is actual —
+`account_balances` counts `occurred_on <= today` — so it is already in
+`CurrentBalance`. Future-dated transactions therefore enter `ExpectedIncome`
+and `UpcomingExpenses` only when `occurred_on > today`; counting one dated
+today again would move the number twice for one payment.
+
 ## CurrentBalance
 
 > The sum of balances of the user's **spendable** accounts as at `today`.
@@ -166,7 +174,7 @@ that counts a ₱50,000 credit limit as ₱50,000 of spendable money is not a
 budgeting app, it is a trap. So:
 
 ```text
-currentBalanceMinor = Σ balance_minor
+currentBalanceMinor = Σ current_balance_minor
                       over accounts where exclude_from_safe_to_spend = false
 ```
 
@@ -199,10 +207,12 @@ landed as a real transaction, its recurring occurrence must not also be counted.
 Same rule as `UpcomingExpenses`, same shared module —
 [`dedupeMaterialized`](recurrence.md#deduplication).
 
-Only income dated **strictly after or on `today`** and **on or before
-`periodEnd`** counts. Income already received is not "expected"; it is already
-sitting in `CurrentBalance`, and counting it twice is the single most likely way
-to overstate this number.
+Only income dated **strictly after `today`** and **on or before `periodEnd`**
+counts. A transaction dated `today` is actual: `account_balances` already counts
+it (`occurred_on <= today`), so it is sitting in `CurrentBalance`, and counting
+it twice is the single most likely way to overstate this number. (V2's recurring
+occurrences due `today` with no matching actual are still expected — the dedupe
+above settles those.)
 
 > [!NOTE]
 > **Expected income is a forecast, and forecasts are wrong.** A freelancer's
@@ -219,7 +229,9 @@ Three sources, unioned then deduplicated:
 1. **Recurring expense occurrences** in `H` — rent, internet, subscriptions
    (spec §15's examples) — from `recurring_transactions` where
    `type = 'expense'`.
-2. **Future-dated expense transactions** — a bill the user has scheduled.
+2. **Future-dated expense transactions** — a bill the user has scheduled,
+   dated **strictly after `today`**. One dated `today` is actual and already
+   reduced `CurrentBalance`; see [Horizon](#horizon).
 3. **Credit-card minimum payments** due in `H` — these are counted in
    [`DebtPayments`](#debtpayments), not here, to keep the breakdown legible.
    Stated explicitly so nobody double-counts them.
@@ -491,8 +503,9 @@ forbids for exactly this reason.
 | No goals | `plannedSavings = 0` with an empty contribution list | Not an error |
 | Goal already met | Contributes `0` | Nothing left to set aside |
 | Goal target date in the past | Contributes `0`; goal surfaces as needing attention elsewhere | Dividing by zero or negative months is meaningless |
-| Income dated exactly `today` | Counted in `ExpectedIncome` if not yet actual | Horizon is inclusive at both ends |
-| Expense dated exactly `today` | Counted in `UpcomingExpenses` | Same |
+| Income transaction dated exactly `today` | In `CurrentBalance`; **not** in `ExpectedIncome` | It is actual (`occurred_on <= today`); counting it again overstates the number |
+| Expense transaction dated exactly `today` | In `CurrentBalance`; **not** in `UpcomingExpenses` | Same rule; counting it again understates the number |
+| Recurring occurrence due `today`, no matching actual (V2) | Counted | Horizon is inclusive at both ends; dedupe drops it once paid |
 | Expense dated exactly `periodEnd` | Counted | Horizon inclusive |
 | Recurring occurrence already paid | Dropped by dedupe | The rent-paid-early bug |
 | Two actuals in one period for one rule | One occurrence dropped, both actuals stand in the balance | The second payment is real money that really left |

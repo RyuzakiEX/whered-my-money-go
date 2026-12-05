@@ -142,6 +142,13 @@ Parsing happens **once**, in `lib/validation`, inside the Zod schema for the
 form field — never in `lib/core` (which never sees a string) and never in a
 component (which must not own a money rule).
 
+Every amount a user enters for a movement or a target — a transaction, a
+transfer, a budget, a goal, a contribution — goes through one shared field,
+`parsePositiveAmount` in `lib/validation/money.ts` (M3-B05): the parser below,
+then a refusal of zero and negatives, because direction lives in a
+transaction's `type`, never in a sign. An opening balance is the one amount
+that may be negative (a card in debt), so the account schema keeps its own.
+
 The input problem is real. A Filipino user typing an amount may produce any of:
 
 | Typed | Intended | Note |

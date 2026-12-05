@@ -71,11 +71,18 @@ jobs:
         run: supabase db reset
 
       # --- Gate 2: no schema drift -----------------------------------------
+      # `db diff` exits 0 whether or not it finds drift, so a non-zero exit is
+      # a failed diff — which must fail here, never read as "No drift.".
+      # --output-format text is explicit because the CLI switches to JSON on
+      # stdout when it detects an agent environment, and JSON is never empty.
       - name: No uncommitted schema drift
         shell: bash
         run: |
           set -euo pipefail
-          supabase db diff --schema public > drift.sql 2>/dev/null || true
+          if ! supabase db diff --schema public --output-format text > drift.sql; then
+            echo "::error::supabase db diff failed, so drift is unknown. This is not a pass — see the output above."
+            exit 1
+          fi
           if [ -s drift.sql ]; then
             echo "::error::Schema drift detected. The live schema does not match the migrations."
             {
@@ -185,6 +192,51 @@ jobs:
             echo "::warning::RLS enabled but NO policies defined (table is fully inaccessible):"
             echo "$policyless"
           fi
+
+      # --- Gate 4b2: views run as the caller -------------------------------
+      # A view runs with its OWNER's privileges unless security_invoker is
+      # set, which bypasses RLS on every table it reads: a one-line omission
+      # that leaks every user's rows (docs/architecture/rls-policies.md#views-and-rls).
+      # Materialized views cannot be security_invoker at all, so none may live
+      # in the API-exposed schema.
+      - name: Every public view is security_invoker
+        shell: bash
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          leaky=$(psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -At -c "
+            select c.relname || case c.relkind when 'm' then ' (materialized)' else '' end
+            from pg_class c
+            join pg_namespace n on n.oid = c.relnamespace
+            where n.nspname = 'public'
+              and c.relkind in ('v', 'm')
+              and not exists (
+                select 1 from unnest(coalesce(c.reloptions, '{}')) opt
+                -- Postgres stores the option as written ('t', 'on', 'yes'),
+                -- so read it as a boolean rather than match a spelling.
+                where case when split_part(opt, '=', 1) = 'security_invoker'
+                           then split_part(opt, '=', 2)::boolean
+                           else false end
+              )
+            order by 1;
+          ")
+          if [ -n "$leaky" ]; then
+            echo "::error::These public views bypass RLS (no security_invoker):"
+            echo "$leaky"
+            {
+              echo "### Views without security_invoker"
+              echo ""
+              echo '```text'
+              echo "$leaky"
+              echo '```'
+              echo ""
+              echo "Create every view with (security_invoker = true)."
+              echo "See docs/architecture/rls-policies.md#views-and-rls."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "All public views are security_invoker."
 
       # --- Gate 4c: pgTAP isolation tests ----------------------------------
       # Unconditional since M1-B03. The old "skip when there are no tests"

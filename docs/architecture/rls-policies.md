@@ -660,11 +660,19 @@ as select ...;
 ```
 
 `security_invoker = true` makes the view execute as the caller, so
-`accounts_select_own` and `transactions_select_own` apply to its underlying
-scans and the view needs no policies of its own.
+`accounts_select_own`, `transactions_select_own` and `profiles_select_own` apply
+to its underlying scans and the view needs no policies of its own. The
+`account_balance(accounts)` function that embeds it in account reads is security
+invoker too, so it reads the view as the caller and adds no bypass.
+[`account_balances_test.sql`](../../supabase/tests/rls/account_balances_test.sql)
+also switches `security_invoker` off inside its rolled-back transaction and
+asserts the leak appears, so the isolation tests are seen to fail when they
+should.
 
 This is checked in CI alongside the RLS check — a view without
-`security_invoker` fails the build. It is a one-line omission with total
+`security_invoker` fails the build (`schema-drift` › "Every public view is
+security_invoker", added in M2-B02; a materialized view in `public` fails it
+too, since one cannot run as the caller). It is a one-line omission with total
 blast radius, which makes it exactly the kind of thing to automate rather than
 remember.
 
