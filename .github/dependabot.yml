@@ -8,9 +8,13 @@ updates:
   # the SHA-pinning policy sustainable rather than a burden.
   - package-ecosystem: github-actions
     directory: "/"
+    # Monthly, not weekly: weekly version bumps piled up faster than a solo
+    # maintainer reviewed them, and a stale queue conflicts with itself.
+    # Security updates are not on this schedule; they open as soon as an
+    # advisory lands (requires Dependabot security updates enabled in the
+    # repository's Code security settings).
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: "07:00"
       timezone: Asia/Manila
     open-pull-requests-limit: 5
@@ -35,11 +39,10 @@ updates:
   - package-ecosystem: npm
     directory: "/"
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: "07:15"
       timezone: Asia/Manila
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 5
     versioning-strategy: increase
     commit-message:
       prefix: "chore"
@@ -59,6 +62,17 @@ updates:
           - "@types/react"
           - "@types/react-dom"
           - "eslint-config-next"
+      # Every other minor/patch bump, prod and dev, in one PR. Dependabot puts
+      # a dependency in the FIRST group it matches, so this must stay above
+      # the family groups below: they then only collect majors, where moving
+      # related packages together actually matters.
+      npm-minor-patch:
+        applies-to: version-updates
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
       supabase:
         patterns:
           - "@supabase/*"
@@ -79,12 +93,6 @@ updates:
           - "typescript-eslint"
           - "prettier"
           - "prettier-*"
-      dev-minor-patch:
-        applies-to: version-updates
-        dependency-type: development
-        update-types:
-          - minor
-          - patch
     ignore:
       # Major upgrades of the framework or the language are deliberate,
       # planned work with a migration guide — not a Monday-morning PR.
