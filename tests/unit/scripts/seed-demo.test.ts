@@ -1,0 +1,144 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  DEMO_ACCOUNTS,
+  generateDemoData,
+  prng,
+} from '@/scripts/seed-demo/generate.mjs';
+import { PREVIEW_HOST, seedTarget } from '@/scripts/seed-demo/guard.mjs';
+
+/**
+ * The shared demo dataset (M4-B04). Integration tests, E2E, manual QA and
+ * the M9-B03 performance baseline all read it, so its shape is pinned here.
+ */
+
+const ANCHOR = '2026-12-07';
+
+describe('generateDemoData', () => {
+  const data = generateDemoData(ANCHOR);
+  const tx = data.transactions;
+
+  it('is deterministic: the same anchor gives identical rows', () => {
+    expect(generateDemoData(ANCHOR)).toEqual(data);
+  });
+
+  it('pins the dataset with a fingerprint, so a generator change is deliberate', () => {
+    const fingerprint = tx.reduce(
+      (acc, t, i) => (acc * 31 + t.amountMinor * (i + 1)) % 1_000_000_007,
+      0,
+    );
+    expect({ rows: tx.length, fingerprint }).toMatchInlineSnapshot(`
+      {
+        "fingerprint": 584069277,
+        "rows": 4791,
+      }
+    `);
+  });
+
+  it('has about 5,000 transactions over six whole months plus this month', () => {
+    expect(tx.length).toBeGreaterThan(4_500);
+    expect(tx.length).toBeLessThan(5_600);
+    const dates = tx.map((t) => t.occurredOn).sort();
+    expect(dates[0]).toBe('2026-06-01');
+  });
+
+  it('uses integer minor amounts, always positive', () => {
+    expect(
+      tx.every((t) => Number.isSafeInteger(t.amountMinor) && t.amountMinor > 0),
+    ).toBe(true);
+  });
+
+  it('pairs every transfer leg, out and in, same amount, different accounts', () => {
+    const groups = new Map<string, typeof tx>();
+    for (const t of tx.filter((t) => t.type === 'transfer')) {
+      groups.set(t.transferGroupId ?? '', [
+        ...(groups.get(t.transferGroupId ?? '') ?? []),
+        t,
+      ]);
+    }
+    expect(groups.size).toBeGreaterThan(50);
+    for (const legs of groups.values()) {
+      expect(legs.map((l) => l.transferDirection)).toEqual(['out', 'in']);
+      expect(legs[0]?.amountMinor).toBe(legs[1]?.amountMinor);
+      expect(legs[0]?.account).not.toBe(legs[1]?.account);
+      expect(legs.every((l) => l.category === null)).toBe(true);
+    }
+  });
+
+  it('files income and expenses under categories of their own type, or none', () => {
+    for (const t of tx.filter((t) => t.type !== 'transfer')) {
+      if (t.category !== null) expect(t.category[1]).toBe(t.type);
+    }
+    expect(tx.some((t) => t.type === 'expense' && t.category === null)).toBe(
+      true,
+    );
+  });
+
+  it('covers the cases M7 and M8 need: scheduled rows and a bill paid early', () => {
+    const scheduled = tx.filter((t) => t.occurredOn > ANCHOR);
+    expect(scheduled.map((t) => t.type).sort()).toEqual(['expense', 'income']);
+    const early = tx.filter((t) => t.description === 'Rent (paid early)');
+    expect(early).toHaveLength(1);
+    expect((early[0]?.occurredOn ?? '9999-12-31') <= ANCHOR).toBe(true);
+  });
+
+  it('has the realistic monthly anchors: salary twice, rent once', () => {
+    const in2026_10 = tx.filter((t) => t.occurredOn.startsWith('2026-10'));
+    expect(in2026_10.filter((t) => t.description === 'Payroll')).toHaveLength(
+      2,
+    );
+    expect(in2026_10.filter((t) => t.description === 'Rent')).toHaveLength(1);
+  });
+
+  it('leaves the credit card negative and keeps the savings account excluded', () => {
+    const balance = (key: string) => {
+      const opening =
+        DEMO_ACCOUNTS.find((a) => a.key === key)?.openingBalanceMinor ?? 0;
+      return tx
+        .filter((t) => t.account === key && t.occurredOn <= ANCHOR)
+        .reduce(
+          (sum, t) =>
+            sum +
+            (t.type === 'income' || t.transferDirection === 'in' ? 1 : -1) *
+              t.amountMinor,
+          opening,
+        );
+    };
+    expect(balance('card')).toBeLessThan(0);
+    expect(balance('cash')).toBeGreaterThan(0);
+    expect(balance('bank')).toBeGreaterThan(0);
+    expect(
+      DEMO_ACCOUNTS.find((a) => a.type === 'savings')?.excludeFromSafeToSpend,
+    ).toBe(true);
+  });
+
+  it('refuses an anchor that is not a calendar date', () => {
+    expect(() => generateDemoData('2026-02-30')).toThrow(RangeError);
+    expect(() => generateDemoData('today')).toThrow(RangeError);
+  });
+
+  it('prng is deterministic per seed', () => {
+    const a = prng(1);
+    const b = prng(1);
+    expect([a(), a(), a()]).toEqual([b(), b(), b()]);
+  });
+});
+
+describe('seedTarget', () => {
+  it('allows the local stack and the preview project', () => {
+    expect(seedTarget('http://127.0.0.1:54321')).toBe('local');
+    expect(seedTarget('http://localhost:54321')).toBe('local');
+    expect(seedTarget(`https://${PREVIEW_HOST}`)).toBe('preview');
+  });
+
+  it('refuses production and anything else', () => {
+    expect(() =>
+      seedTarget('https://xseokwrfhpsdhvxwhfzd.supabase.co'),
+    ).toThrow(/never production/);
+    expect(() => seedTarget('https://example.supabase.co')).toThrow(/Refusing/);
+    expect(() => seedTarget('https://127.0.0.1.evil.example')).toThrow(
+      /Refusing/,
+    );
+    expect(() => seedTarget('')).toThrow(/not a URL/);
+  });
+});
