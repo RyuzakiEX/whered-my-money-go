@@ -25,7 +25,7 @@ slot is reserved here and filled in [M7](m7-safe-to-spend.md).
 
 | Done | ID | Title |
 |---|---|---|
-| [ ] | M4-B01 | `[M4][BE] Implement monthly aggregates in lib/core` |
+| [x] | M4-B01 | `[M4][BE] Implement monthly aggregates in lib/core` |
 | [ ] | M4-B02 | `[M4][BE] Implement cash-flow series and category breakdown in lib/core` |
 | [ ] | M4-B03 | `[M4][BE] Implement the dashboard summary query` |
 | [ ] | M4-B04 | `[M4][BE] Build the demo seed script` |
