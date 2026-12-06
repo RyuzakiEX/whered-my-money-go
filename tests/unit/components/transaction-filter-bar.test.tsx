@@ -94,6 +94,28 @@ describe('TransactionFilterBar', () => {
     expect(screen.queryByRole('link', { name: 'Clear all' })).toBeNull();
   });
 
+  it('a late URL from an earlier push never overwrites further typing', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(bar());
+    const box = screen.getByRole<HTMLInputElement>('searchbox');
+    await user.type(box, 'gro');
+    await waitFor(() => {
+      expect(urls()).toEqual(['/transactions?q=gro']);
+    });
+    // A second push goes out before the first one's URL has landed.
+    await user.type(box, 'c');
+    await waitFor(() => {
+      expect(urls().at(-1)).toBe('/transactions?q=groc');
+    });
+    await user.type(box, 'eries');
+    // Now the first push's URL lands, mid-typing.
+    rerender(bar({ q: 'gro' }));
+    expect(box.value).toBe('groceries');
+    await waitFor(() => {
+      expect(urls().at(-1)).toBe('/transactions?q=groceries');
+    });
+  });
+
   it('follows the URL when Back changes the search from outside', () => {
     const { rerender } = render(bar({ q: 'rent' }));
     expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('rent');

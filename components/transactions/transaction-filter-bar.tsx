@@ -109,18 +109,22 @@ export function TransactionFilterBar({
 
   // The search box: typed text, pushed to the URL after a pause. When the
   // URL changes from elsewhere (Back, a chip, Clear all), the box follows
-  // it, unless the change is our own push arriving while the user has typed
-  // further: that must not overwrite what they are typing.
+  // it. A URL carrying one of our own pushes is not "elsewhere": it can
+  // arrive after the user has typed further, and must not overwrite that.
   const [q, setQ] = useState(filters.q ?? '');
-  const [pushedQ, setPushedQ] = useState(filters.q);
+  const [ours, setOurs] = useState<readonly (string | undefined)[]>([]);
   const [seenQ, setSeenQ] = useState(filters.q);
   if (filters.q !== seenQ) {
     setSeenQ(filters.q);
-    if (filters.q !== pushedQ) {
-      setQ(filters.q ?? '');
-      setPushedQ(filters.q);
-    }
+    if (!ours.includes(filters.q)) setQ(filters.q ?? '');
+    setOurs([]);
   }
+  // The filters when the pause ends, not when the key was pressed: a
+  // filter changed in between must survive the search's push.
+  const latestFilters = useRef(filters);
+  useEffect(() => {
+    latestFilters.current = filters;
+  }, [filters]);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(
     () => () => {
@@ -135,9 +139,10 @@ export function TransactionFilterBar({
     const wanted =
       trimmed && trimmed.length <= FILTER_SEARCH_MAX ? trimmed : undefined;
     timer.current = setTimeout(() => {
-      if (wanted === filters.q) return;
-      setPushedQ(wanted);
-      const base = omit(filters, 'q');
+      const current = latestFilters.current;
+      if (wanted === current.q) return;
+      setOurs((list) => [...list, wanted]);
+      const base = omit(current, 'q');
       navigate(wanted === undefined ? base : { ...base, q: wanted });
     }, SEARCH_DEBOUNCE_MS);
   }
