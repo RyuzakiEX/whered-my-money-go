@@ -22,7 +22,15 @@ async function seed(client: Client, userId: string) {
         currency: 'PHP',
         opening_balance_minor: 1_000_000,
       },
-      { user_id: userId, name: 'Bank', type: 'bank', currency: 'PHP' },
+      // Every row names every column: a multi-row insert sends null for a
+      // key one row leaves out.
+      {
+        user_id: userId,
+        name: 'Bank',
+        type: 'bank',
+        currency: 'PHP',
+        opening_balance_minor: 0,
+      },
     ])
     .select('id, name');
   if (accounts.error) throw new Error(accounts.error.message);
