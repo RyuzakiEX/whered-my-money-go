@@ -125,7 +125,12 @@ test.describe('edit and delete a transaction', () => {
     });
     await expect(confirm).toBeVisible();
     const { violations } = await new AxeBuilder({ page }).analyze();
-    expect(violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+    expect(
+      violations.map(
+        (v) =>
+          `${v.id}: ${v.help} — ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+      ),
+    ).toEqual([]);
     await confirm.getByRole('button', { name: 'Delete' }).click();
 
     await expect(page.getByText('Transaction deleted.')).toBeVisible();
