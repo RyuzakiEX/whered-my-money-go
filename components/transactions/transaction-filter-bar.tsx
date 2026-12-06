@@ -219,7 +219,11 @@ export function TransactionFilterBar({
               ) : null}
             </Button>
           </PopoverTrigger>
-          <PopoverContent align="end" className="flex w-80 flex-col gap-4">
+          <PopoverContent
+            align="end"
+            aria-label="Filters"
+            className="flex w-80 flex-col gap-4"
+          >
             <FilterSelect
               id="filter-type"
               label="Type"

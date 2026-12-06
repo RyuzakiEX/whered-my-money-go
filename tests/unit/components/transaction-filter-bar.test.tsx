@@ -51,6 +51,8 @@ describe('TransactionFilterBar', () => {
     const user = userEvent.setup();
     render(bar({ q: 'rent' }));
     await user.click(screen.getByRole('button', { name: /filters/i }));
+    // A named dialog: axe flags an unnamed one (aria-dialog-name).
+    expect(screen.getByRole('dialog', { name: 'Filters' })).toBeTruthy();
     await user.selectOptions(screen.getByLabelText('Type'), 'expense');
     expect(urls()).toEqual(['/transactions?q=rent&type=expense']);
   });
