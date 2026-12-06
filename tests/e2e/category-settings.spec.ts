@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { signInWithClient } from './session';
 
@@ -18,6 +18,13 @@ async function expectNoAxeViolations(page: Page) {
         `${v.id}: ${v.help} — ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
     ),
   ).toEqual([]);
+}
+
+/** The label drawn for a named colour or icon radio. */
+function swatch(dialog: Locator, name: string) {
+  return dialog
+    .locator('label')
+    .filter({ has: dialog.page().getByRole('radio', { name, exact: true }) });
 }
 
 test.describe('Settings > Categories', () => {
@@ -59,10 +66,12 @@ test.describe('Settings > Categories', () => {
     await main.getByRole('button', { name: 'Add category' }).click();
     let dialog = page.getByRole('dialog', { name: 'Add a category' });
     await dialog.getByLabel('Name').fill('Gym');
-    await dialog.getByRole('radio', { name: 'Teal' }).check({ force: true });
-    await dialog
-      .getByRole('radio', { name: 'Dumbbell' })
-      .check({ force: true });
+    // The visible swatch, as a user clicks it; the radio itself is sr-only,
+    // and a forced check on it is flaky inside a scrolling dialog.
+    await swatch(dialog, 'Teal').click();
+    await expect(dialog.getByRole('radio', { name: 'Teal' })).toBeChecked();
+    await swatch(dialog, 'Dumbbell').click();
+    await expect(dialog.getByRole('radio', { name: 'Dumbbell' })).toBeChecked();
     await dialog.getByRole('button', { name: 'Add category' }).click();
     await expect(page.getByText('Category added.')).toBeVisible();
     await expect(main.getByText('Gym')).toBeVisible();
