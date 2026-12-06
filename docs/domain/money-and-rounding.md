@@ -475,6 +475,9 @@ export type CurrencyCode = 'PHP' | 'USD' | 'EUR' | 'JPY' | (string & {});
 // The allowlist is mirrored by the profiles_currency_allowed constraint.
 // Built in M2-F01 (lib/core/money/arithmetic.ts): sumMinor, assertSameCurrency,
 //   MoneyError, MixedCurrencyError — what the first total needed.
+// Built in M4-B02 (lib/core/money/arithmetic.ts): allocate. The dashboard
+//   breakdown (lib/core/aggregates/breakdown.ts) allocates 10_000 bps over
+//   category amounts with it.
 
 export interface Money {
   readonly minor: Minor;
