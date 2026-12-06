@@ -35,10 +35,16 @@ export function TransactionFeed({
   today,
   loadMore,
   empty,
+  filtered = false,
 }: {
   initial: FeedPage;
   /** Shown when there is nothing to list, not even a row being saved. */
   empty: ReactNode;
+  /**
+   * A filtered view: rows being saved are left out, since whether they match
+   * is the server's call; the refresh brings any that do.
+   */
+  filtered?: boolean;
   /** The user's calendar date: days after it are scheduled. */
   today: string;
   loadMore: (cursor: string) => Promise<FeedPage>;
@@ -79,7 +85,9 @@ export function TransactionFeed({
     });
   }
 
-  const items = mergeByDate(loaded, sheet?.optimistic ?? []);
+  const items = filtered
+    ? loaded
+    : mergeByDate(loaded, sheet?.optimistic ?? []);
   if (items.length === 0) return <>{empty}</>;
   const groups = groupByDate(items, today);
 

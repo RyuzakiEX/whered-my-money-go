@@ -63,6 +63,7 @@ Each names its canonical fixture drawn from the spec's own worked example.
 | [domain/goal-projection.md](domain/goal-projection.md) | §13, §14, §18 | M6, V2 |
 | [domain/recurrence.md](domain/recurrence.md) | §15 | M8 |
 | [domain/money-and-rounding.md](domain/money-and-rounding.md) | — | **All** |
+| [domain/date-ranges.md](domain/date-ranges.md) | §16 | M3 |
 
 > [!IMPORTANT]
 > **[domain/money-and-rounding.md](domain/money-and-rounding.md) is mandatory
