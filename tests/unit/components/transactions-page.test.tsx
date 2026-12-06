@@ -13,6 +13,8 @@ import type { TransactionListItem } from '@/lib/core/types';
  */
 
 vi.mock('next/navigation', () => ({
+  usePathname: () => '/transactions',
+  useRouter: () => ({ push: vi.fn() }),
   redirect: (to: string) => {
     throw new Error(`redirect ${to}`);
   },
@@ -29,11 +31,25 @@ vi.mock('@/lib/server/queries/profile', () => ({
 }));
 const listTransactions =
   vi.fn<
-    () => Promise<{ items: TransactionListItem[]; nextCursor: string | null }>
+    (
+      options?: Record<string, unknown>,
+    ) => Promise<{ items: TransactionListItem[]; nextCursor: string | null }>
   >();
 vi.mock('@/lib/server/queries/transactions', () => ({
-  listTransactions: () => listTransactions(),
+  listTransactions: (options?: Record<string, unknown>) =>
+    listTransactions(options),
   isTransactionCursor: () => true,
+}));
+vi.mock('@/lib/server/queries/accounts', () => ({
+  listAccounts: () =>
+    Promise.resolve([
+      { id: 'a1', name: 'Wallet', archivedAt: null },
+      { id: 'a2', name: 'Old card', archivedAt: '2026-01-01T00:00:00Z' },
+    ]),
+}));
+vi.mock('@/lib/server/queries/categories', () => ({
+  listCategories: () =>
+    Promise.resolve([{ id: 'c1', name: 'Food', type: 'expense' }]),
 }));
 // Today, fixed, so "scheduled" does not depend on when the suite runs.
 vi.mock('@/lib/utils/today', () => ({ todayIn: () => '2026-11-25' }));
@@ -67,8 +83,10 @@ function item(
   } as TransactionListItem;
 }
 
-async function renderPage() {
-  render(await TransactionsPage());
+async function renderPage(
+  params: Record<string, string | string[] | undefined> = {},
+) {
+  render(await TransactionsPage({ searchParams: Promise.resolve(params) }));
 }
 
 describe('TransactionsPage', () => {
@@ -237,5 +255,47 @@ describe('TransactionFeed load more', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await screen.findByText('Loaded 0 more transactions.');
     expect(screen.getAllByText('Twice')).toHaveLength(1);
+  });
+});
+
+describe('TransactionsPage filters (M3-F03)', () => {
+  const CATEGORY = '3e9c6d7b-1c4f-4f5d-8a6b-8d0e1f2a3b4c';
+
+  it("queries with the URL filters, a preset resolved on the user's today", async () => {
+    listTransactions.mockResolvedValue({ items: [item()], nextCursor: null });
+    await renderPage({ category: CATEGORY, range: 'this-month', q: 'food' });
+    expect(listTransactions).toHaveBeenCalledWith({
+      categoryId: CATEGORY,
+      search: 'food',
+      from: '2026-11-01',
+      to: '2026-11-30',
+    });
+    expect(
+      screen.getByRole('button', { name: 'Remove filter: This month' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Clear all' })).toBeTruthy();
+  });
+
+  it('treats ?type=nonsense as no filter instead of failing', async () => {
+    listTransactions.mockResolvedValue({ items: [item()], nextCursor: null });
+    await renderPage({ type: 'nonsense' });
+    expect(listTransactions).toHaveBeenCalledWith({});
+    expect(screen.queryByRole('link', { name: 'Clear all' })).toBeNull();
+    expect(screen.getByRole('search')).toBeTruthy();
+  });
+
+  it('says when nothing matches, with a way back to everything', async () => {
+    listTransactions.mockResolvedValue({ items: [], nextCursor: null });
+    await renderPage({ type: 'income' });
+    expect(screen.getByRole('heading', { name: 'No matches' })).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: 'clear them all' }).getAttribute('href'),
+    ).toBe('/transactions');
+  });
+
+  it('hides the filter bar for a user with no transactions at all', async () => {
+    listTransactions.mockResolvedValue({ items: [], nextCursor: null });
+    await renderPage();
+    expect(screen.queryByRole('search')).toBeNull();
   });
 });
