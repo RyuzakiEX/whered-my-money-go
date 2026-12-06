@@ -62,6 +62,8 @@ function setup({
       timeZone="Asia/Manila"
       addTransaction={addTransaction}
       addTransfer={addTransfer}
+      editTransaction={() => Promise.resolve({ ok: true })}
+      removeTransaction={() => Promise.resolve({ ok: true })}
     >
       <AddTransactionButton />
       <TransactionFeed

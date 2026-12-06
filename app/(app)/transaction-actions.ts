@@ -10,10 +10,14 @@
 // checks each value.
 
 import type { TransactionSaveResult } from '@/components/transactions/transaction-save-result';
+import type { TransactionRemoveResult } from '@/components/transactions/transaction-save-result';
 import {
   createTransaction,
   createTransfer,
+  deleteTransaction,
+  updateTransaction,
 } from '@/lib/server/actions/transactions';
+import { recreateInput } from '@/lib/server/queries/transactions';
 import type { ActionResult } from '@/lib/server/result';
 
 type Input = Record<string, unknown> | null | undefined;
@@ -45,7 +49,40 @@ export async function addTransfer(input: Input) {
   );
 }
 
-function toSaveResult(result: ActionResult<unknown>): TransactionSaveResult {
+/** The sheet in edit mode (M3-F04). Income or expense only: see M3-B07. */
+export async function editTransaction(input: Input) {
+  return toSaveResult(
+    await updateTransaction({
+      id: input?.['id'],
+      accountId: input?.['accountId'],
+      type: input?.['type'],
+      categoryId: input?.['categoryId'],
+      amount: input?.['amount'],
+      currency: input?.['currency'],
+      occurredOn: input?.['occurredOn'],
+      description: input?.['description'],
+    }),
+  );
+}
+
+/**
+ * Deletes a transaction (both legs, for a transfer) and returns what puts it
+ * back, for the undo toast. The snapshot is read first, as the same user,
+ * through RLS; the delete then re-checks everything itself.
+ */
+export async function removeTransaction(
+  id: unknown,
+): Promise<TransactionRemoveResult> {
+  if (typeof id !== 'string') return toSaveResult(await deleteTransaction({}));
+  const undo = await recreateInput(id);
+  const result = await deleteTransaction({ id });
+  if (!result.ok) return toSaveResult(result);
+  return undo ? { ok: true, undo } : { ok: true };
+}
+
+function toSaveResult(
+  result: ActionResult<unknown>,
+): Extract<TransactionSaveResult, { ok: false }> | { ok: true } {
   if (result.ok) return { ok: true };
   const { error } = result;
   switch (error.kind) {
@@ -55,9 +92,11 @@ function toSaveResult(result: ActionResult<unknown>): TransactionSaveResult {
       return {
         ok: false,
         message:
-          error.entity === 'category'
-            ? "We couldn't find that category. It may have been deleted. Pick another."
-            : "We couldn't find that account. It may have been deleted or archived. Pick another.",
+          error.entity === 'transaction'
+            ? "We couldn't find that transaction. It may already have been deleted."
+            : error.entity === 'category'
+              ? "We couldn't find that category. It may have been deleted. Pick another."
+              : "We couldn't find that account. It may have been deleted or archived. Pick another.",
       };
     case 'conflict':
       return { ok: false, message: error.message };

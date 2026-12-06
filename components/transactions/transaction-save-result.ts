@@ -2,8 +2,15 @@
 // errors keyed by field, or one message. The app layer adapts the action's
 // envelope into this, because components may not import lib/server.
 
+import type { TransactionRecreate } from '@/lib/core/types';
+
 export type TransactionSaveResult =
   | { ok: true }
+  | { ok: false; fields?: Record<string, string[]>; message?: string };
+
+/** A delete's answer (M3-F04): on success, what undoes it, when known. */
+export type TransactionRemoveResult =
+  | { ok: true; undo?: TransactionRecreate }
   | { ok: false; fields?: Record<string, string[]>; message?: string };
 
 /**

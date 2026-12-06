@@ -17,10 +17,18 @@
 //      replaces the optimistic one when the transition ends;
 //   4. on failure the optimistic row disappears and the sheet reopens with
 //      everything the user typed and the server's errors, never empty.
+//
+// M3-F04 adds the same sheet in edit mode, and delete. An edit is not
+// optimistic: the sheet stays open while it saves and keeps the input on
+// failure. A delete is confirmed, never optimistic, and then offers Undo,
+// which recreates the transaction from a snapshot the server took just
+// before deleting it (state-and-caching.md: "deletes confirm, not
+// optimise").
 
 import {
   createContext,
   useContext,
+  useEffect,
   useOptimistic,
   useRef,
   useState,
@@ -32,17 +40,33 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 
 import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { ErrorSummary } from '@/components/auth/form-parts';
+import { Button } from '@/components/ui/button';
+import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import type { TransactionListItem } from '@/lib/core/types';
+import type {
+  TransactionListItem,
+  TransactionRecreate,
+} from '@/lib/core/types';
+import { formatMoney } from '@/lib/utils/format-money';
 import { todayIn } from '@/lib/utils/today';
 
 import {
   checkDraft,
+  draftFromItem,
   emptyDraft,
   errorsFromFields,
   FIELDS_BY_KIND,
@@ -53,18 +77,28 @@ import {
   type TransactionDraft,
 } from './transaction-draft';
 import { fieldId, TransactionForm } from './transaction-form';
+import { titleOf } from './transaction-row';
 import {
   SAVE_UNCONFIRMED,
+  type TransactionRemoveResult,
   type TransactionSaveResult,
 } from './transaction-save-result';
 
 type SaveAction = (
   input: Record<string, unknown>,
 ) => Promise<TransactionSaveResult>;
+type RemoveAction = (id: string) => Promise<TransactionRemoveResult>;
+
+const DELETE_UNCONFIRMED =
+  "We couldn't confirm the delete. Check your transactions before trying again.";
 
 interface AddTransactionContext {
   /** Opens the sheet, remembering what opened it for focus to return to. */
   open: () => void;
+  /** Opens the sheet in edit mode on a listed income or expense (M3-F04). */
+  edit: (item: TransactionListItem) => void;
+  /** Asks to delete a listed transaction, both legs for a transfer. */
+  remove: (item: TransactionListItem) => void;
   /** Rows saving right now, for the list to show ahead of the server. */
   optimistic: readonly TransactionListItem[];
 }
@@ -90,6 +124,8 @@ export function AddTransactionProvider({
   timeZone,
   addTransaction,
   addTransfer,
+  editTransaction,
+  removeTransaction,
 }: {
   children: ReactNode;
   accounts: readonly FormAccount[];
@@ -100,6 +136,8 @@ export function AddTransactionProvider({
   timeZone: string;
   addTransaction: SaveAction;
   addTransfer: SaveAction;
+  editTransaction: SaveAction;
+  removeTransaction: RemoveAction;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState<TransactionDraft | null>(null);
@@ -111,6 +149,12 @@ export function AddTransactionProvider({
     readonly TransactionListItem[]
   >([], (current, rows) => [...rows, ...current]);
   const [, startTransition] = useTransition();
+  const [saving, startSaving] = useTransition();
+  /** The row being edited; null when the sheet is adding. */
+  const [editing, setEditing] = useState<TransactionListItem | null>(null);
+  const [removing, setRemoving] = useState<TransactionListItem | null>(null);
+  const [removeError, setRemoveError] = useState<string | undefined>();
+  const [deleting, startDeleting] = useTransition();
   const router = useRouter();
   const triggerRef = useRef<HTMLElement | null>(null);
   const lastAccountRef = useRef(defaultAccountId);
@@ -118,11 +162,37 @@ export function AddTransactionProvider({
   // closure would be the value from when the save began.
   const openRef = useRef(false);
 
-  function open() {
+  function rememberTrigger() {
     triggerRef.current =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
+  }
+
+  // A focus restore still waiting on its frame when the provider unmounts
+  // must not run: it would focus into whatever renders next.
+  const focusFrame = useRef(0);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(focusFrame.current);
+    },
+    [],
+  );
+
+  /** Back to what opened the dialog, or the page heading if it is gone. */
+  function restoreFocus(event: Event) {
+    event.preventDefault();
+    const trigger = triggerRef.current;
+    cancelAnimationFrame(focusFrame.current);
+    focusFrame.current = requestAnimationFrame(() => {
+      if (trigger?.isConnected) trigger.focus();
+      else document.querySelector<HTMLElement>('main h1')?.focus();
+    });
+  }
+
+  function open() {
+    if (editing) return;
+    rememberTrigger();
     // Read when opened, not when the page loaded: a tab left open past
     // midnight must not default to yesterday.
     const now = todayIn(timeZone);
@@ -137,8 +207,10 @@ export function AddTransactionProvider({
 
   /** Closing by choice discards the draft; the next opening starts fresh. */
   function dismiss() {
+    if (saving) return;
     setIsOpen(false);
     openRef.current = false;
+    setEditing(null);
     setDraft(null);
     setErrors({});
     setMessage(undefined);
@@ -153,8 +225,121 @@ export function AddTransactionProvider({
     }
   }
 
+  function edit(item: TransactionListItem) {
+    if (item.type === 'transfer') return;
+    rememberTrigger();
+    setToday(todayIn(timeZone));
+    setEditing(item);
+    setDraft(draftFromItem(item));
+    setErrors({});
+    setMessage(undefined);
+    setIsOpen(true);
+    openRef.current = true;
+  }
+
+  function submitEdit(item: TransactionListItem, current: TransactionDraft) {
+    const checked = checkDraft(current, accounts, item.id);
+    if (!checked.ok) {
+      setErrors(checked.errors);
+      setMessage(
+        FIELDS_BY_KIND[current.kind].some((f) => checked.errors[f])
+          ? undefined
+          : FORM_PROBLEM,
+      );
+      focusFirstError(checked.errors, current.kind);
+      return;
+    }
+    startSaving(async () => {
+      let result: TransactionSaveResult;
+      try {
+        result = await editTransaction(checked.payload);
+      } catch {
+        result = { ok: false, message: SAVE_UNCONFIRMED };
+      }
+      if (result.ok) {
+        setIsOpen(false);
+        openRef.current = false;
+        setEditing(null);
+        setDraft(null);
+        router.refresh();
+        toast.success('Transaction updated.');
+        return;
+      }
+      // The sheet never closed: the input is all still there.
+      const found = errorsFromFields(current.kind, result.fields ?? {});
+      const onAField = FIELDS_BY_KIND[current.kind].some((f) => found[f]);
+      setErrors(found);
+      setMessage(
+        result.message ?? (onAField ? undefined : (found._ ?? FORM_PROBLEM)),
+      );
+      focusFirstError(found, current.kind);
+    });
+  }
+
+  function remove(item: TransactionListItem) {
+    rememberTrigger();
+    setRemoveError(undefined);
+    setRemoving(item);
+  }
+
+  function undo(recreate: TransactionRecreate) {
+    void (async () => {
+      let result: TransactionSaveResult;
+      try {
+        result = await (recreate.kind === 'transfer'
+          ? addTransfer(recreate.input)
+          : addTransaction(recreate.input));
+      } catch {
+        result = { ok: false, message: SAVE_UNCONFIRMED };
+      }
+      if (result.ok) {
+        router.refresh();
+        toast.success('Restored.');
+      } else {
+        toast.error(
+          `We couldn't put it back. ${result.message ?? 'Add it again from Add Transaction.'}`,
+        );
+      }
+    })();
+  }
+
+  function confirmRemove(item: TransactionListItem) {
+    startDeleting(async () => {
+      let result: TransactionRemoveResult;
+      try {
+        result = await removeTransaction(item.id);
+      } catch {
+        result = { ok: false, message: DELETE_UNCONFIRMED };
+      }
+      if (!result.ok) {
+        setRemoveError(result.message ?? "That didn't delete. Try again.");
+        return;
+      }
+      setRemoving(null);
+      router.refresh();
+      const restore = result.undo;
+      toast.success(
+        item.type === 'transfer' ? 'Transfer deleted.' : 'Transaction deleted.',
+        restore
+          ? {
+              action: {
+                label: 'Undo',
+                onClick: () => {
+                  undo(restore);
+                },
+              },
+            }
+          : undefined,
+      );
+    });
+  }
+
   function submit() {
     if (!draft) return;
+    if (editing) {
+      submitEdit(editing, draft);
+      return;
+    }
     const checked = checkDraft(draft, accounts);
     if (!checked.ok) {
       setErrors(checked.errors);
@@ -225,7 +410,7 @@ export function AddTransactionProvider({
   }
 
   return (
-    <Context.Provider value={{ open, optimistic }}>
+    <Context.Provider value={{ open, edit, remove, optimistic }}>
       {children}
       <Dialog
         open={isOpen}
@@ -234,23 +419,23 @@ export function AddTransactionProvider({
           else dismiss();
         }}
       >
-        <DialogContent
-          className={BOTTOM_SHEET}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            const trigger = triggerRef.current;
-            requestAnimationFrame(() => {
-              if (trigger?.isConnected) trigger.focus();
-            });
-          }}
-        >
+        <DialogContent className={BOTTOM_SHEET} onCloseAutoFocus={restoreFocus}>
           <DialogHeader>
-            <DialogTitle>Add a transaction</DialogTitle>
+            <DialogTitle>
+              {editing ? 'Edit transaction' : 'Add a transaction'}
+            </DialogTitle>
             <DialogDescription>
-              Money in, money out, or moved between your accounts.
+              {editing
+                ? 'Change any detail. Balances update once it saves.'
+                : 'Money in, money out, or moved between your accounts.'}
             </DialogDescription>
           </DialogHeader>
-          {accounts.length === 0 ? (
+          {editing && !accounts.some((a) => a.id === editing.accountId) ? (
+            <p className="text-sm">
+              This transaction is in an archived account, which is read-only.
+              Restore {editing.account.name} from Accounts to edit it.
+            </p>
+          ) : accounts.length === 0 ? (
             <p className="text-sm">
               Every transaction lives in an account, and you have none yet.{' '}
               <Link
@@ -269,15 +454,18 @@ export function AddTransactionProvider({
               errors={errors}
               message={message}
               accounts={accounts}
-              categories={categories}
+              categories={withEditedCategory(categories, editing)}
               today={today}
-              // The sheet closes while a save runs, so its button never needs
-              // to wait; a draft opened meanwhile must stay usable.
-              pending={false}
+              // Adding closes the sheet while it saves, so only an edit,
+              // which stays open, has a button to wait on.
+              pending={saving}
+              allowTransfer={!editing}
               submitLabel={
-                draft.kind === 'transfer'
-                  ? 'Record transfer'
-                  : 'Add transaction'
+                editing
+                  ? 'Save changes'
+                  : draft.kind === 'transfer'
+                    ? 'Record transfer'
+                    : 'Add transaction'
               }
               onSubmit={submit}
               onCancel={dismiss}
@@ -285,6 +473,76 @@ export function AddTransactionProvider({
           ) : null}
         </DialogContent>
       </Dialog>
+
+      <AlertDialog
+        open={removing !== null}
+        onOpenChange={(next) => {
+          if (!next && !deleting) setRemoving(null);
+        }}
+      >
+        {removing ? (
+          <AlertDialogContent onCloseAutoFocus={restoreFocus}>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                Delete “{titleOf(removing)}”,{' '}
+                {formatMoney(removing.amountMinor, removing.currency)}?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {removing.type === 'transfer'
+                  ? 'This is a transfer: both entries, the money leaving one account and arriving in the other, will be removed. You can undo it straight after.'
+                  : 'It comes off your balances. You can undo it straight after.'}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <ErrorSummary message={removeError} />
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={deleting} className="h-11">
+                Keep it
+              </AlertDialogCancel>
+              {/* A plain button, not AlertDialogAction: that closes the
+                  dialog on click, before the server has answered. */}
+              <Button
+                type="button"
+                variant="destructive"
+                className="h-11"
+                disabled={deleting}
+                onClick={() => {
+                  confirmRemove(removing);
+                }}
+              >
+                {deleting
+                  ? 'Deleting…'
+                  : removing.type === 'transfer'
+                    ? 'Delete both entries'
+                    : 'Delete'}
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        ) : null}
+      </AlertDialog>
     </Context.Provider>
   );
+}
+
+/**
+ * The picker's categories, plus the edited row's own when it is no longer
+ * offered (archived): a transaction keeps its category, and an edit must
+ * not silently drop it.
+ */
+function withEditedCategory(
+  categories: readonly FormCategory[],
+  editing: TransactionListItem | null,
+): readonly FormCategory[] {
+  const own = editing?.category;
+  if (!editing || !own || editing.type === 'transfer') return categories;
+  if (categories.some((c) => c.id === own.id)) return categories;
+  return [
+    ...categories,
+    {
+      id: own.id,
+      name: `${own.name} (archived)`,
+      type: editing.type,
+      color: own.color,
+      icon: own.icon,
+    },
+  ];
 }

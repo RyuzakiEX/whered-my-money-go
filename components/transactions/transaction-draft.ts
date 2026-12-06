@@ -4,10 +4,12 @@
 // which schema a draft is checked against, how errors map onto fields, and
 // the row the list shows optimistically while the save is in flight.
 
+import { formatMinorForInput } from '@/lib/utils/format-money';
 import type { SupportedCurrency } from '@/lib/core/money/currency';
 import type { CategoryType, TransactionListItem } from '@/lib/core/types';
 import {
   createTransactionSchema,
+  updateTransactionSchema,
   createTransferSchema,
 } from '@/lib/validation/transactions';
 
@@ -118,6 +120,8 @@ export type CheckedDraft =
 export function checkDraft(
   draft: TransactionDraft,
   accounts: readonly FormAccount[],
+  /** Set when editing (M3-F04): the update schema, and the id sent. */
+  editingId?: string,
 ): CheckedDraft {
   const currency = draftCurrency(draft, accounts) ?? '';
   const description =
@@ -133,6 +137,7 @@ export function checkDraft(
           description,
         }
       : {
+          ...(editingId === undefined ? {} : { id: editingId }),
           accountId: draft.accountId,
           type: draft.kind,
           categoryId: draft.categoryId === '' ? null : draft.categoryId,
@@ -144,7 +149,9 @@ export function checkDraft(
   const result =
     draft.kind === 'transfer'
       ? createTransferSchema.safeParse(payload)
-      : createTransactionSchema.safeParse(payload);
+      : editingId === undefined
+        ? createTransactionSchema.safeParse(payload)
+        : updateTransactionSchema.safeParse(payload);
   if (result.success) {
     return draft.kind === 'transfer'
       ? {
@@ -264,3 +271,22 @@ export function optimisticRows(
 
 export const isOptimistic = (item: TransactionListItem) =>
   item.id.startsWith('optimistic-');
+
+/**
+ * A listed income or expense as a draft to edit (M3-F04). The amount is
+ * written out from the integer as plain text, so saving it unchanged
+ * stores the same minor units. Transfer legs are not edited here: the
+ * update action refuses them (M3-B07).
+ */
+export function draftFromItem(item: TransactionListItem): TransactionDraft {
+  return {
+    kind: item.type,
+    amount: formatMinorForInput(item.amountMinor, item.currency),
+    accountId: item.accountId,
+    categoryId: item.categoryId ?? '',
+    fromAccountId: item.accountId,
+    toAccountId: item.accountId,
+    occurredOn: item.occurredOn,
+    description: item.description ?? '',
+  };
+}

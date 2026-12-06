@@ -1,6 +1,8 @@
 // One line of the transaction list (M3-F02). Presentational and hook-free, so
 // the Server Component page and the client feed render the same markup.
 
+import type { ReactNode } from 'react';
+
 import { CategoryIcon } from '@/components/categories/category-icon';
 import { cn } from '@/components/ui/cn';
 import type { TransactionListItem } from '@/lib/core/types';
@@ -8,7 +10,7 @@ import type { TransactionListItem } from '@/lib/core/types';
 import { moneyDirection, signedAmount } from './transaction-display';
 
 /** What the row says when it has no description of its own. */
-function titleOf(item: TransactionListItem): string {
+export function titleOf(item: TransactionListItem): string {
   if (item.description) return item.description;
   if (item.type === 'transfer') {
     return item.transferDirection === 'out' ? 'Transfer out' : 'Transfer in';
@@ -19,10 +21,13 @@ function titleOf(item: TransactionListItem): string {
 export function TransactionRow({
   item,
   saving = false,
+  actions,
 }: {
   item: TransactionListItem;
   /** Shown ahead of the server while its save is in flight. */
   saving?: boolean;
+  /** The row's menu (M3-F04); none while it is still saving. */
+  actions?: ReactNode;
 }) {
   const direction = moneyDirection(item);
   return (
@@ -77,6 +82,7 @@ export function TransactionRow({
               : ', expense'}
         </span>
       </span>
+      {actions}
     </li>
   );
 }
