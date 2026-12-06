@@ -41,3 +41,40 @@ export function formatInstantAsDate(
   }
   return formatterFor(timeZone, locale).format(date);
 }
+
+const calendarFormatters = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * `Fri, Nov 20, 2026` from a calendar date (`2026-11-20`), such as a
+ * transaction's occurred_on. A calendar date has no timezone, so it is read
+ * and written in UTC on both sides and can never shift a day. Throws
+ * RangeError on anything that is not a real date.
+ */
+export function formatCalendarDate(date: string, locale = 'en-PH'): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  const [year, month, day] = match
+    ? [Number(match[1]), Number(match[2]), Number(match[3])]
+    : [NaN, NaN, NaN];
+  const value = new Date(Date.UTC(year, month - 1, day));
+  // Date.UTC rolls an impossible day or month into a real one (Feb 30 is
+  // Mar 2, month 13 is next January), so the parts must survive the trip.
+  if (
+    Number.isNaN(value.getTime()) ||
+    value.getUTCMonth() !== month - 1 ||
+    value.getUTCDate() !== day
+  ) {
+    throw new RangeError(`not a calendar date: ${date}`);
+  }
+  let formatter = calendarFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+    calendarFormatters.set(locale, formatter);
+  }
+  return formatter.format(value);
+}

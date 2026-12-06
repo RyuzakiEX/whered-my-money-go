@@ -1,0 +1,68 @@
+// One line of the transaction list (M3-F02). Presentational and hook-free, so
+// the Server Component page and the client feed render the same markup.
+
+import { CategoryIcon } from '@/components/categories/category-icon';
+import { cn } from '@/components/ui/cn';
+import type { TransactionListItem } from '@/lib/core/types';
+
+import { moneyDirection, signedAmount } from './transaction-display';
+
+/** What the row says when it has no description of its own. */
+function titleOf(item: TransactionListItem): string {
+  if (item.description) return item.description;
+  if (item.type === 'transfer') {
+    return item.transferDirection === 'out' ? 'Transfer out' : 'Transfer in';
+  }
+  return item.category?.name ?? (item.type === 'income' ? 'Income' : 'Expense');
+}
+
+export function TransactionRow({ item }: { item: TransactionListItem }) {
+  const direction = moneyDirection(item);
+  return (
+    <li className="flex min-h-14 items-center gap-3 px-1 py-2">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="truncate font-medium">{titleOf(item)}</span>
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+          {item.category ? (
+            <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-foreground">
+              {/* The category's own colour on its icon: a graphic, not text,
+                  so the name beside it stays in the AA foreground. */}
+              <span style={{ color: item.category.color }}>
+                <CategoryIcon name={item.category.icon} />
+              </span>
+              {item.category.name}
+            </span>
+          ) : item.type === 'transfer' ? (
+            <span className="rounded-full border px-2 py-0.5">Transfer</span>
+          ) : (
+            <span className="rounded-full border border-dashed px-2 py-0.5">
+              Uncategorised
+            </span>
+          )}
+          <span className="truncate">{item.account.name}</span>
+        </span>
+      </div>
+      <span
+        className={cn(
+          'shrink-0 font-medium tabular-nums',
+          item.type === 'transfer'
+            ? 'text-muted-foreground'
+            : direction === 'in'
+              ? 'text-income'
+              : 'text-expense',
+        )}
+      >
+        {signedAmount(item)}
+        <span className="sr-only">
+          {item.type === 'transfer'
+            ? direction === 'in'
+              ? ', transferred in'
+              : ', transferred out'
+            : direction === 'in'
+              ? ', income'
+              : ', expense'}
+        </span>
+      </span>
+    </li>
+  );
+}

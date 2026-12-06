@@ -66,3 +66,27 @@ export async function signInAsNewUser(
   );
   return { email, password };
 }
+
+/**
+ * A brand-new account signed in in this browser context, plus a Supabase
+ * client acting as that same user, to seed data through RLS exactly as the
+ * app would — never with the service role, which would skip the policies
+ * the test is meant to run under.
+ */
+export async function signInWithClient(
+  context: BrowserContext,
+  baseURL: string,
+): Promise<{
+  email: string;
+  userId: string;
+  client: ReturnType<typeof supabaseWithJar>;
+}> {
+  const { email, jar } = await createUser();
+  await context.addCookies(
+    [...jar].map(([name, value]) => ({ name, value, url: baseURL })),
+  );
+  const client = supabaseWithJar(jar);
+  const { data, error } = await client.auth.getUser();
+  if (error) throw new Error(`E2E session read failed: ${error.message}`);
+  return { email, userId: data.user.id, client };
+}
