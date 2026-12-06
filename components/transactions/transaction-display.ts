@@ -65,3 +65,20 @@ export function groupByDate(
   }
   return groups;
 }
+
+/**
+ * Rows being saved (M3-F01), placed among the listed ones as the server will
+ * place them: newest day first, a new row first within its day. A stable
+ * sort keeps the listed order within a day and the saving rows' own order,
+ * so a transfer's two legs stay together.
+ */
+export function mergeByDate(
+  listed: readonly TransactionListItem[],
+  saving: readonly TransactionListItem[],
+): readonly TransactionListItem[] {
+  if (saving.length === 0) return listed;
+  // Fixed-width YYYY-MM-DD strings order as the dates they name.
+  return [...saving, ...listed].sort((a, b) =>
+    a.occurredOn === b.occurredOn ? 0 : a.occurredOn > b.occurredOn ? -1 : 1,
+  );
+}

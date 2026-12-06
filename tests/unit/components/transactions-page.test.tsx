@@ -187,6 +187,7 @@ describe('TransactionFeed load more', () => {
     });
     render(
       <TransactionFeed
+        empty={null}
         initial={{ items: [item({ description: 'Newer' })], nextCursor: 'c1' }}
         today="2026-11-25"
         loadMore={loadMore}
@@ -206,6 +207,7 @@ describe('TransactionFeed load more', () => {
     const loadMore = vi.fn().mockRejectedValue(new Error('offline'));
     render(
       <TransactionFeed
+        empty={null}
         initial={{ items: [item({ description: 'Kept' })], nextCursor: 'c1' }}
         today="2026-11-25"
         loadMore={loadMore}
@@ -226,6 +228,7 @@ describe('TransactionFeed load more', () => {
       .mockResolvedValue({ items: [repeat], nextCursor: 'c2' });
     render(
       <TransactionFeed
+        empty={null}
         initial={{ items: [repeat], nextCursor: 'c1' }}
         today="2026-11-25"
         loadMore={loadMore}

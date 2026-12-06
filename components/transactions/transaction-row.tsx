@@ -16,10 +16,23 @@ function titleOf(item: TransactionListItem): string {
   return item.category?.name ?? (item.type === 'income' ? 'Income' : 'Expense');
 }
 
-export function TransactionRow({ item }: { item: TransactionListItem }) {
+export function TransactionRow({
+  item,
+  saving = false,
+}: {
+  item: TransactionListItem;
+  /** Shown ahead of the server while its save is in flight. */
+  saving?: boolean;
+}) {
   const direction = moneyDirection(item);
   return (
-    <li className="flex min-h-14 items-center gap-3 px-1 py-2">
+    <li
+      className={cn(
+        'flex min-h-14 items-center gap-3 px-1 py-2',
+        saving && 'opacity-70',
+      )}
+      aria-busy={saving || undefined}
+    >
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="truncate font-medium">{titleOf(item)}</span>
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
@@ -40,6 +53,7 @@ export function TransactionRow({ item }: { item: TransactionListItem }) {
             </span>
           )}
           <span className="truncate">{item.account.name}</span>
+          {saving ? <span>Saving…</span> : null}
         </span>
       </div>
       <span

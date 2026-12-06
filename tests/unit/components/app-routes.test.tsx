@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/dashboard',
+  useRouter: () => ({ refresh: vi.fn() }),
   redirect: (to: string) => {
     throw new Error(`redirect ${to}`);
   },
@@ -31,6 +32,20 @@ vi.mock('@/lib/server/queries/profile', () => ({
   displayNameOf: (p: { displayName: string | null }) => p.displayName ?? 'You',
 }));
 vi.mock('@/lib/server/actions/auth', () => ({ signOut: vi.fn() }));
+// And the Add Transaction sheet's data (M3-F01).
+vi.mock('@/lib/server/queries/accounts', () => ({
+  listAccounts: () => Promise.resolve([]),
+}));
+vi.mock('@/lib/server/queries/categories', () => ({
+  listCategories: () => Promise.resolve([]),
+}));
+vi.mock('@/lib/server/queries/transactions', () => ({
+  lastUsedAccountId: () => Promise.resolve(null),
+}));
+vi.mock('@/app/(app)/transaction-actions', () => ({
+  addTransaction: vi.fn(),
+  addTransfer: vi.fn(),
+}));
 
 afterEach(cleanup);
 

@@ -9,7 +9,7 @@
 // grows, a keyboard user can reach the end of it, and nothing loads that is
 // never looked at.
 
-import { useState, useTransition } from 'react';
+import { useState, useTransition, type ReactNode } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -18,7 +18,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import type { TransactionListItem } from '@/lib/core/types';
 import { formatCalendarDate } from '@/lib/utils/format-date';
 
-import { groupByDate } from './transaction-display';
+import { useAddTransaction } from './add-transaction-provider';
+import { groupByDate, mergeByDate } from './transaction-display';
+import { isOptimistic } from './transaction-draft';
 import { TransactionRow } from './transaction-row';
 
 export interface FeedPage {
@@ -32,14 +34,22 @@ export function TransactionFeed({
   initial,
   today,
   loadMore,
+  empty,
 }: {
   initial: FeedPage;
+  /** Shown when there is nothing to list, not even a row being saved. */
+  empty: ReactNode;
   /** The user's calendar date: days after it are scheduled. */
   today: string;
   loadMore: (cursor: string) => Promise<FeedPage>;
 }) {
-  const [items, setItems] = useState(initial.items);
-  const [cursor, setCursor] = useState(initial.nextCursor);
+  // Pages loaded here, kept apart from the server's first page: when a save
+  // revalidates the route, `initial` arrives fresh with the new row in it,
+  // and the extra pages stay appended after it.
+  const [more, setMore] = useState<FeedPage | null>(null);
+  const sheet = useAddTransaction();
+  const loaded = dedupe([...initial.items, ...(more?.items ?? [])]);
+  const cursor = more ? more.nextCursor : initial.nextCursor;
   const [error, setError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [pending, startTransition] = useTransition();
@@ -52,10 +62,12 @@ export function TransactionFeed({
         const page = await loadMore(cursor);
         // A keyset page never repeats a row, but a retried request could
         // return one already shown; ids make that harmless.
-        const seen = new Set(items.map((row) => row.id));
+        const seen = new Set(loaded.map((row) => row.id));
         const added = page.items.filter((row) => !seen.has(row.id));
-        setItems([...items, ...added]);
-        setCursor(page.nextCursor);
+        setMore({
+          items: [...(more?.items ?? []), ...added],
+          nextCursor: page.nextCursor,
+        });
         setAnnouncement(
           added.length === 1
             ? 'Loaded 1 more transaction.'
@@ -67,6 +79,8 @@ export function TransactionFeed({
     });
   }
 
+  const items = mergeByDate(loaded, sheet?.optimistic ?? []);
+  if (items.length === 0) return <>{empty}</>;
   const groups = groupByDate(items, today);
 
   return (
@@ -91,7 +105,11 @@ export function TransactionFeed({
           </h2>
           <ul className="flex flex-col divide-y">
             {group.items.map((item) => (
-              <TransactionRow key={item.id} item={item} />
+              <TransactionRow
+                key={item.id}
+                item={item}
+                saving={isOptimistic(item)}
+              />
             ))}
           </ul>
         </section>
@@ -129,4 +147,13 @@ export function TransactionFeed({
       </p>
     </div>
   );
+}
+
+function dedupe(rows: readonly TransactionListItem[]) {
+  const seen = new Set<string>();
+  return rows.filter((row) => {
+    if (seen.has(row.id)) return false;
+    seen.add(row.id);
+    return true;
+  });
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   groupByDate,
+  mergeByDate,
   moneyDirection,
   signedAmount,
 } from '@/components/transactions/transaction-display';
@@ -104,5 +105,36 @@ describe('groupByDate', () => {
 
   it('is empty for no rows', () => {
     expect(groupByDate([], '2026-11-25')).toEqual([]);
+  });
+});
+
+describe('mergeByDate (M3-F01 optimistic rows)', () => {
+  const ids = (rows: readonly TransactionListItem[]) => rows.map((r) => r.id);
+
+  it('puts a saving row first within its own day, newest day first', () => {
+    const a = item({ id: 'a', occurredOn: '2026-11-22' });
+    const b = item({ id: 'b', occurredOn: '2026-11-20' });
+    const c = item({ id: 'c', occurredOn: '2026-11-18' });
+    const s = item({ id: 's', occurredOn: '2026-11-20' });
+    expect(ids(mergeByDate([a, b, c], [s]))).toEqual(['a', 's', 'b', 'c']);
+  });
+
+  it('places a scheduled row above every past row, and an old one last', () => {
+    const a = item({ id: 'a', occurredOn: '2026-11-20' });
+    const future = item({ id: 'f', occurredOn: '2026-12-25' });
+    const old = item({ id: 'o', occurredOn: '2020-01-01' });
+    expect(ids(mergeByDate([a], [future, old]))).toEqual(['f', 'a', 'o']);
+  });
+
+  it('keeps both legs of a transfer together, in order', () => {
+    const a = item({ id: 'a', occurredOn: '2026-11-20' });
+    const out = item({ id: 'out', occurredOn: '2026-11-20' });
+    const inn = item({ id: 'in', occurredOn: '2026-11-20' });
+    expect(ids(mergeByDate([a], [out, inn]))).toEqual(['out', 'in', 'a']);
+  });
+
+  it('returns the list untouched when nothing is saving', () => {
+    const rows = [item({ id: 'a' }), item({ id: 'b' })];
+    expect(mergeByDate(rows, [])).toBe(rows);
   });
 });
