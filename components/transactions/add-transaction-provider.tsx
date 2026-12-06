@@ -503,8 +503,12 @@ export function AddTransactionProvider({
               <Button
                 type="button"
                 variant="destructive"
-                className="h-11"
+                // Solid, from tokens AA-tested as a pair (contrast.test.ts),
+                // as in account-actions-menu: the variant's red-on-tint is
+                // 3.99:1 in the light theme.
+                className="h-11 bg-destructive text-primary-foreground hover:bg-destructive hover:underline dark:bg-destructive dark:hover:bg-destructive"
                 disabled={deleting}
+                aria-disabled={deleting}
                 onClick={() => {
                   confirmRemove(removing);
                 }}
