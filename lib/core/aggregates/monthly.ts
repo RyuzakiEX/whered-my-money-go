@@ -12,6 +12,7 @@
  * divided and nothing rounds.
  */
 
+import { assertCalendarDate } from '../dates/calendar-date';
 import { assertSameCurrency, MoneyError, sumMinor } from '../money/arithmetic';
 import type { Minor } from '../money/parse';
 import type { IncomeOrExpense, Transaction } from '../types';
@@ -34,16 +35,6 @@ export interface MonthlyAggregates {
   readonly savingsMinor: Minor;
   /** income − expenses: the same figure as savings, named for the chart. */
   readonly netMinor: Minor;
-}
-
-const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-function assertCalendarDate(value: string, name: string): void {
-  if (!CALENDAR_DATE.test(value)) {
-    throw new RangeError(
-      `${name} must be a YYYY-MM-DD calendar date: ${value}`,
-    );
-  }
 }
 
 /**
