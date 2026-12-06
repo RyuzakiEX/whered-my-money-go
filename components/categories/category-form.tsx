@@ -80,12 +80,16 @@ export function CategoryForm({
     const first = FIELD_ORDER.find((f) => found[f]);
     if (!first) return;
     requestAnimationFrame(() => {
+      // A radio group takes focus on its checked option, as Tab would.
       const target =
         first === 'name'
           ? document.getElementById(id('name'))
-          : document.querySelector<HTMLInputElement>(
-              `input[name="${id(first)}"]:checked, input[name="${id(first)}"]`,
-            );
+          : (document.querySelector<HTMLInputElement>(
+              `input[name="${id(first)}"]:checked`,
+            ) ??
+            document.querySelector<HTMLInputElement>(
+              `input[name="${id(first)}"]`,
+            ));
       target?.focus();
     });
   }

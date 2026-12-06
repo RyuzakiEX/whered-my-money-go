@@ -253,6 +253,10 @@ describe('create and edit', () => {
     await waitFor(() => {
       expect(within(dialog).getByText(/has to stay expense/)).toBeTruthy();
     });
+    // Focus goes to the field with the error, on its checked option.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(income);
+    });
   });
 });
 
