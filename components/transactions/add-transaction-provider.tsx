@@ -110,10 +110,13 @@ export function AddTransactionProvider({
     readonly TransactionListItem[],
     readonly TransactionListItem[]
   >([], (current, rows) => [...rows, ...current]);
-  const [pending, startTransition] = useTransition();
+  const [, startTransition] = useTransition();
   const router = useRouter();
   const triggerRef = useRef<HTMLElement | null>(null);
   const lastAccountRef = useRef(defaultAccountId);
+  // Whether a newer draft is open, read after an await: state in the
+  // closure would be the value from when the save began.
+  const openRef = useRef(false);
 
   function open() {
     triggerRef.current =
@@ -129,11 +132,13 @@ export function AddTransactionProvider({
         current ?? emptyDraft('expense', accounts, lastAccountRef.current, now),
     );
     setIsOpen(true);
+    openRef.current = true;
   }
 
   /** Closing by choice discards the draft; the next opening starts fresh. */
   function dismiss() {
     setIsOpen(false);
+    openRef.current = false;
     setDraft(null);
     setErrors({});
     setMessage(undefined);
@@ -171,9 +176,9 @@ export function AddTransactionProvider({
       crypto.randomUUID(),
       new Date().toISOString(),
     );
-    setErrors({});
-    setMessage(undefined);
-    setIsOpen(false);
+    // The draft leaves the sheet with the save: opening the sheet again
+    // while it is in flight starts a new one, not a second copy of this.
+    dismiss();
 
     startTransition(async () => {
       addOptimistic(rows);
@@ -188,7 +193,6 @@ export function AddTransactionProvider({
       if (result.ok) {
         lastAccountRef.current =
           saving.kind === 'transfer' ? saving.fromAccountId : saving.accountId;
-        setDraft(null);
         // Inside the transition, so the optimistic row stays until the
         // refreshed list carries the real one: no flicker in between.
         router.refresh();
@@ -199,15 +203,23 @@ export function AddTransactionProvider({
         );
         return;
       }
-      // Back to the filled-in form: never an empty one.
       const found = errorsFromFields(saving.kind, result.fields ?? {});
       const onAField = FIELDS_BY_KIND[saving.kind].some((f) => found[f]);
+      const why =
+        result.message ?? (onAField ? undefined : (found._ ?? FORM_PROBLEM));
+      if (openRef.current) {
+        // A newer draft is open: never overwrite what the user is typing.
+        toast.error(
+          `Your earlier ${saving.kind} didn't save. ${why ?? 'Check it and add it again.'}`,
+        );
+        return;
+      }
+      // Back to the filled-in form: never an empty one.
       setDraft(saving);
       setErrors(found);
-      setMessage(
-        result.message ?? (onAField ? undefined : (found._ ?? FORM_PROBLEM)),
-      );
+      setMessage(why);
       setIsOpen(true);
+      openRef.current = true;
       focusFirstError(found, saving.kind);
     });
   }
@@ -259,7 +271,9 @@ export function AddTransactionProvider({
               accounts={accounts}
               categories={categories}
               today={today}
-              pending={pending}
+              // The sheet closes while a save runs, so its button never needs
+              // to wait; a draft opened meanwhile must stay usable.
+              pending={false}
               submitLabel={
                 draft.kind === 'transfer'
                   ? 'Record transfer'

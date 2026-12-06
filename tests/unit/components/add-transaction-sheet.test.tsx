@@ -160,8 +160,32 @@ describe('Add Transaction sheet', () => {
     expect(screen.getByLabelText<HTMLInputElement>(/note/i).value).toBe('Taxi');
     expect(screen.getByText('Amount is too large.')).toBeTruthy();
     // The optimistic row is gone; the list is empty again.
-    expect(screen.getByText('Nothing here yet')).toBeTruthy();
+    expect(await screen.findByText('Nothing here yet')).toBeTruthy();
     expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('opening again mid-save starts a new draft that a failure never overwrites', async () => {
+    let resolve: (r: TransactionSaveResult) => void = () => undefined;
+    const addTransaction = vi.fn<Save>(() => new Promise((r) => (resolve = r)));
+    const { user } = setup({ addTransaction });
+    await openSheet(user);
+    await user.type(screen.getByLabelText('Amount'), '50');
+    await user.click(screen.getByRole('button', { name: 'Add transaction' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    await openSheet(user);
+    expect(screen.getByLabelText<HTMLInputElement>('Amount').value).toBe('');
+    await user.type(screen.getByLabelText('Amount'), '9');
+
+    resolve({ ok: false, message: 'That account is archived.' });
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "Your earlier expense didn't save. That account is archived.",
+      );
+    });
+    expect(screen.getByLabelText<HTMLInputElement>('Amount').value).toBe('9');
   });
 
   it('records a transfer through its own action', async () => {

@@ -86,7 +86,9 @@ test.describe('Add Transaction sheet', () => {
     await page.goto('/transactions');
 
     const sheet = await openSheet(page);
-    await sheet.getByRole('radio', { name: 'Transfer' }).check({ force: true });
+    // The visible segment, as a user clicks it; the radio itself is sr-only.
+    await sheet.locator('label', { hasText: 'Transfer' }).click();
+    await expect(sheet.getByRole('radio', { name: 'Transfer' })).toBeChecked();
     await sheet.getByLabel('Amount').fill('500');
     await sheet.getByLabel('From').selectOption({ label: 'Bank (PHP)' });
     await sheet.getByLabel('To').selectOption({ label: 'Wallet (PHP)' });
