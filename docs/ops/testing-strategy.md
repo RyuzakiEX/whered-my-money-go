@@ -200,7 +200,43 @@ Rules:
   wrong.
 - **`M4-B04`'s seed script is shared** across integration, E2E, and manual QA:
   six months of plausible transactions for a demo user, ~5,000 rows, which is
-  also the performance baseline for `M9-B03`.
+  also the performance baseline for `M9-B03`. See [the demo seed](#the-demo-seed).
+
+### The demo seed
+
+```bash
+npm run db:seed:demo                          # anchor = today in Asia/Manila
+npm run db:seed:demo -- --anchor=2026-12-07   # reproduce exact figures
+```
+
+It signs up `demo@example.com` (local password `demo-password-123`; preview
+requires `DEMO_PASSWORD`) and writes:
+
+- **Five accounts**: cash, a payroll bank account, an e-wallet, a credit card
+  that ends **negative**, and a savings account with
+  `exclude_from_safe_to_spend`.
+- **About 5,000 transactions** from the first of the sixth month before the
+  anchor through the anchor. There are two paydays a month, rent, utilities and
+  subscriptions, plus 20-odd meals and rides a day, weekly groceries, and
+  occasional larger purchases. It also includes uncategorised expenses and
+  transfers for cash withdrawals, e-wallet top-ups, savings and the card bill.
+- **The edge cases later milestones need**: two scheduled rows dated after the
+  anchor, and next month's rent paid early.
+
+Properties to rely on:
+
+- **Deterministic.** A fixed PRNG seed in
+  [`scripts/seed-demo/generate.mjs`](../../scripts/seed-demo/generate.mjs), so
+  the same anchor produces identical rows. A unit test pins a fingerprint;
+  changing the generator means updating it on purpose. Figures for "this
+  month" depend on the anchor, so tests that assert exact amounts pass one.
+- **Idempotent.** Each run deletes the demo user (cascading to their rows) and
+  recreates them.
+- **Never production.** [`guard.mjs`](../../scripts/seed-demo/guard.mjs)
+  allows only the local stack and the preview project, and refuses every other
+  host.
+- **Budgets and goals arrive with their tables**: `M5-B01` and `M6-B01` extend
+  the generator.
 
 ## What is not tested
 
