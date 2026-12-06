@@ -40,6 +40,18 @@ export {
   TRANSACTION_SORTS,
 } from '@/lib/server/queries/transaction-keyset';
 
+/**
+ * Whether `cursor` is one this module issued for `sort`. listTransactions
+ * restarts from the first page on any other, which is right for a hand-edited
+ * URL but would repeat rows for "Load more" (M3-F02), so that path asks first.
+ */
+export function isTransactionCursor(
+  cursor: string,
+  sort: TransactionSort = DEFAULT_TRANSACTION_SORT,
+): boolean {
+  return decodeCursor(cursor, sort) !== null;
+}
+
 export const DEFAULT_PAGE_SIZE = 50;
 export const MAX_PAGE_SIZE = 100;
 
