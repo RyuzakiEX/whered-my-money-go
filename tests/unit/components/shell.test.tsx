@@ -93,10 +93,19 @@ describe('AddTransactionButton', () => {
   it('is present, labelled, and reachable by keyboard', () => {
     render(<AddTransactionButton />);
     const button = screen.getByRole('button', { name: /add transaction/i });
-    // aria-disabled, not disabled: a disabled button drops out of the tab
-    // order, so a keyboard user would never learn it exists.
+    // Live since M3-F01: enabled, and announced as opening a dialog.
     expect(button.hasAttribute('disabled')).toBe(false);
-    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.hasAttribute('aria-disabled')).toBe(false);
+    expect(button.getAttribute('aria-haspopup')).toBe('dialog');
+  });
+
+  it('does nothing, and does not throw, outside the sheet provider', () => {
+    render(<AddTransactionButton />);
+    const button = screen.getByRole('button', { name: /add transaction/i });
+    expect(() => {
+      button.click();
+    }).not.toThrow();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 

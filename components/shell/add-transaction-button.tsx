@@ -1,22 +1,28 @@
+'use client';
+
 // The app's primary action, reachable from every page
-// (docs/architecture/frontend-architecture.md#route-groups). Server Component.
+// (docs/architecture/frontend-architecture.md#route-groups). It opens the one
+// Add Transaction sheet owned by AddTransactionProvider in the (app) layout
+// (M3-F01). Outside that provider it renders but does nothing, so a stray
+// render can never throw.
 
 import { PlusIcon } from 'lucide-react';
 
+import { useAddTransaction } from '@/components/transactions/add-transaction-provider';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/components/ui/cn';
 
 export function AddTransactionButton({ className }: { className?: string }) {
+  const sheet = useAddTransaction();
   return (
-    // TODO(M3-F01): open the add-transaction form. Non-functional in M0.
-    //
-    // aria-disabled rather than disabled: a disabled button leaves the tab
-    // order, so a keyboard user would never find the app's main action.
     <Button
+      type="button"
       size="lg"
-      aria-disabled="true"
-      title="Adding transactions arrives with M3"
+      aria-haspopup="dialog"
       className={cn('min-h-11 w-full', className)}
+      onClick={() => {
+        sheet?.open();
+      }}
     >
       <PlusIcon aria-hidden />
       Add Transaction

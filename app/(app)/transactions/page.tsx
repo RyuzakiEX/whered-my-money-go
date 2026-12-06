@@ -32,27 +32,28 @@ export default async function TransactionsPage() {
       <h1 tabIndex={-1} className="text-2xl font-semibold outline-none">
         Transactions
       </h1>
-      {page.items.length === 0 ? (
-        <section
-          aria-labelledby="empty-title"
-          className="flex flex-col items-start gap-2 rounded-xl p-6 ring-1 ring-foreground/10"
-        >
-          <h2 id="empty-title" className="text-lg font-semibold">
-            Nothing here yet
-          </h2>
-          <p className="text-muted-foreground">
-            Every peso has a story. Tap <strong>Add Transaction</strong> to log
-            your first one: what you earned, what you spent, or money you moved
-            between accounts.
-          </p>
-        </section>
-      ) : (
-        <TransactionFeed
-          initial={page}
-          today={today}
-          loadMore={loadMoreTransactions}
-        />
-      )}
+      {/* The feed renders the empty state itself, so the first transaction
+          shows the moment it is saved, before the server confirms it. */}
+      <TransactionFeed
+        initial={page}
+        today={today}
+        loadMore={loadMoreTransactions}
+        empty={
+          <section
+            aria-labelledby="empty-title"
+            className="flex flex-col items-start gap-2 rounded-xl p-6 ring-1 ring-foreground/10"
+          >
+            <h2 id="empty-title" className="text-lg font-semibold">
+              Nothing here yet
+            </h2>
+            <p className="text-muted-foreground">
+              Every peso has a story. Tap <strong>Add Transaction</strong> to
+              log your first one: what you earned, what you spent, or money you
+              moved between accounts.
+            </p>
+          </section>
+        }
+      />
     </div>
   );
 }

@@ -158,3 +158,25 @@ export async function listTransactions(
       : null;
   return { items, nextCursor };
 }
+
+/**
+ * The account of the user's most recently RECORDED transaction (by
+ * created_at, not occurred_on: backdating a receipt does not make its account
+ * the one in use), or null with none. The Add Transaction sheet starts on it
+ * (M3-F01). An archived account is the caller's to skip: it only offers
+ * active ones.
+ */
+export async function lastUsedAccountId(): Promise<string | null> {
+  const supabase = await createServerSupabaseClient();
+  const userId = await sessionUserId(supabase);
+  if (!userId) return null;
+  const { data, error } = await supabase
+    .from('transactions')
+    .select('account_id')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(`transactions read failed: ${error.code}`);
+  return data?.account_id ?? null;
+}
