@@ -1,9 +1,9 @@
 'use server';
 
-// Transaction Server Actions (M3-B07).
+// Transaction Server Actions (M3-B07), and createTransfer (M3-B09).
 //
 // MAY BE IMPORTED BY: the Add Transaction sheet and the row actions (M3-F01,
-// M3-F04).
+// M3-F02, M3-F04).
 //
 // The documented order (docs/architecture/api-and-data-access.md#server-actions):
 // the user from the SESSION, then the input, then the ownership re-checks,
@@ -21,8 +21,13 @@
 // Logs carry ids and outcomes, never an amount or description beside the user
 // id (docs/architecture/observability.md).
 
+import { randomUUID } from 'node:crypto';
+
 import { SessionError, sessionUserId } from '@/lib/server/auth/session';
-import { revalidateForTransactionChange } from '@/lib/server/cache/revalidate';
+import {
+  revalidateForTransactionChange,
+  revalidateForTransferCreation,
+} from '@/lib/server/cache/revalidate';
 import { logger, newRequestId } from '@/lib/server/logger';
 import {
   fail,
@@ -34,17 +39,30 @@ import { createServerSupabaseClient } from '@/lib/server/supabase/server';
 import {
   TRANSACTION_MESSAGES,
   createTransactionSchema,
+  createTransferSchema,
   transactionIdSchema,
   updateTransactionSchema,
 } from '@/lib/validation/transactions';
 
 type ServerClient = Awaited<ReturnType<typeof createServerSupabaseClient>>;
 type TransactionAction =
-  'createTransaction' | 'updateTransaction' | 'deleteTransaction';
+  | 'createTransaction'
+  | 'updateTransaction'
+  | 'deleteTransaction'
+  | 'createTransfer';
 
 /** What every transaction action returns: the transaction it acted on. */
 export interface TransactionRef {
   id: string;
+}
+
+/** What createTransfer returns: the pair it wrote. */
+export interface TransferRef {
+  transferGroupId: string;
+  /** The leg on the source account. */
+  outId: string;
+  /** The leg on the destination account. */
+  inId: string;
 }
 
 /** A step either produces its value or the envelope to return instead. */
@@ -413,4 +431,119 @@ export async function deleteTransaction(
   if (error) return unexpected(ctx, 'transaction.delete_failed', error.code);
   if (data.length === 0) return TRANSACTION_NOT_FOUND;
   return succeeded(ctx, 'transaction.deleted', id);
+}
+
+interface TransferPlacement {
+  fromAccountId: string;
+  toAccountId: string;
+  currency: string;
+}
+
+/**
+ * The re-checks a transfer must pass: both accounts are the user's and
+ * active, the source is in the amount's currency, and the destination is in
+ * the same one, since the MVP has no exchange rate. Either account belonging
+ * to someone else answers `not_found`, like one that does not exist.
+ */
+async function checkTransfer(
+  ctx: Context,
+  t: TransferPlacement,
+): Promise<ActionResult<never> | null> {
+  const from = await ownedAccount(ctx, t.fromAccountId);
+  if ('failure' in from) return from.failure;
+  const to = await ownedAccount(ctx, t.toAccountId);
+  if ('failure' in to) return to.failure;
+  if (from.value.archived_at !== null || to.value.archived_at !== null) {
+    return ACCOUNT_ARCHIVED;
+  }
+  if (from.value.currency !== t.currency) {
+    return fieldError(
+      'currency',
+      TRANSACTION_MESSAGES.currencyMismatch(from.value.currency),
+    );
+  }
+  if (to.value.currency !== from.value.currency) {
+    return fieldError(
+      'toAccountId',
+      TRANSACTION_MESSAGES.transferCurrencyMismatch(
+        from.value.currency,
+        to.value.currency,
+      ),
+    );
+  }
+  return null;
+}
+
+/**
+ * Moves money between two of the user's accounts: two `transfer` rows, an
+ * `out` leg on the source and an `in` leg on the destination, sharing a new
+ * transfer_group_id (data-model.md#3-transfer_group_id-uuid-pairs-the-two-legs-of-a-transfer).
+ *
+ * Both legs go in ONE insert statement, which PostgREST runs as one database
+ * transaction: if either row is refused, neither is written. The
+ * transactions_transfer_group_balanced trigger checks the pair at commit, so
+ * no other writer can leave half a transfer either.
+ *
+ * Balance-neutral by construction: the legs carry the same amount and cancel
+ * out across the user's accounts. Deleting either leg deletes both
+ * (deleteTransaction). There is no edit: delete and record it again.
+ */
+export async function createTransfer(
+  input: unknown,
+): Promise<ActionResult<TransferRef>> {
+  const started = await start('createTransfer');
+  if ('failure' in started) return started.failure;
+  const ctx = started.value;
+
+  const parsed = createTransferSchema.safeParse(input);
+  if (!parsed.success) return validationError(parsed.error);
+  const t = parsed.data;
+
+  const refused = await checkTransfer(ctx, t);
+  if (refused) return refused;
+
+  const transferGroupId = randomUUID();
+  const leg = {
+    user_id: ctx.userId,
+    category_id: null,
+    type: 'transfer' as const,
+    amount_minor: t.amountMinor,
+    currency: t.currency,
+    occurred_on: t.occurredOn,
+    description: t.description,
+    transfer_group_id: transferGroupId,
+  };
+  const { data, error } = await ctx.supabase
+    .from('transactions')
+    .insert([
+      { ...leg, account_id: t.fromAccountId, transfer_direction: 'out' },
+      { ...leg, account_id: t.toAccountId, transfer_direction: 'in' },
+    ])
+    .select('id, transfer_direction');
+  if (error) {
+    // An account vanished or was archived between the re-checks and here:
+    // the cross-table policy refuses with 42501, which cannot say which, so
+    // the re-checks run again and name it.
+    if (error.code === '42501' || error.code === '23503') {
+      const explained = await checkTransfer(ctx, t);
+      if (explained) return explained;
+    }
+    return unexpected(ctx, 'transaction.write_failed', error.code);
+  }
+  // Written: every view of the balances is stale from here, whatever follows.
+  revalidateForTransferCreation(ctx.userId);
+  const outId = data.find((row) => row.transfer_direction === 'out')?.id;
+  const inId = data.find((row) => row.transfer_direction === 'in')?.id;
+  if (data.length !== 2 || outId === undefined || inId === undefined) {
+    // Unreachable while the insert returns what it wrote. If it did not, the
+    // pair's ids are unknown, and the caller must not be told it succeeded.
+    return unexpected(ctx, 'transaction.write_unconfirmed', 'legs');
+  }
+  logger.info('transfer.created', {
+    requestId: ctx.requestId,
+    userId: ctx.userId,
+    action: ctx.action,
+    outcome: 'success',
+  });
+  return ok({ transferGroupId, outId, inId });
 }
