@@ -13,7 +13,11 @@
 import { z } from 'zod';
 
 import { TRANSACTION_TYPES } from '@/lib/core/types';
-import type { TransactionListItem, TransactionType } from '@/lib/core/types';
+import type {
+  TransactionListItem,
+  TransactionRecreate,
+  TransactionType,
+} from '@/lib/core/types';
 import { sessionUserId } from '@/lib/server/auth/session';
 import {
   TRANSACTION_LIST_COLUMNS,
@@ -32,6 +36,7 @@ import {
 } from '@/lib/server/queries/transaction-keyset';
 import type { TransactionSort } from '@/lib/server/queries/transaction-keyset';
 import { createServerSupabaseClient } from '@/lib/server/supabase/server';
+import { formatMinorForInput } from '@/lib/utils/format-money';
 
 export type { TransactionSort } from '@/lib/server/queries/transaction-keyset';
 export {
@@ -179,4 +184,68 @@ export async function lastUsedAccountId(): Promise<string | null> {
     .maybeSingle();
   if (error) throw new Error(`transactions read failed: ${error.code}`);
   return data?.account_id ?? null;
+}
+
+/**
+ * The input that recreates a transaction, read just before it is deleted so
+ * the undo toast can put it back (M3-F04): both legs' accounts for a
+ * transfer, since a filtered list may show only one. Null for an id that is
+ * malformed, missing, or another user's. The amount is written out from
+ * the integer, never through a float.
+ */
+export async function recreateInput(
+  id: string,
+): Promise<TransactionRecreate | null> {
+  if (!isUuid(id)) return null;
+  const supabase = await createServerSupabaseClient();
+  const userId = await sessionUserId(supabase);
+  if (!userId) return null;
+
+  const columns =
+    'account_id, type, category_id, amount_minor, currency, occurred_on, description, transfer_group_id, transfer_direction';
+  const { data: row, error } = await supabase
+    .from('transactions')
+    .select(columns)
+    .eq('id', id)
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (error) throw new Error(`transactions read failed: ${error.code}`);
+  if (!row) return null;
+
+  const amount = formatMinorForInput(row.amount_minor, row.currency);
+  if (row.type !== 'transfer' || row.transfer_group_id === null) {
+    if (row.type === 'transfer') return null;
+    return {
+      kind: 'single',
+      input: {
+        accountId: row.account_id,
+        type: row.type,
+        categoryId: row.category_id,
+        amount,
+        currency: row.currency,
+        occurredOn: row.occurred_on,
+        description: row.description,
+      },
+    };
+  }
+  const { data: legs, error: legsError } = await supabase
+    .from('transactions')
+    .select('account_id, transfer_direction')
+    .eq('transfer_group_id', row.transfer_group_id)
+    .eq('user_id', userId);
+  if (legsError) throw new Error(`transactions read failed: ${legsError.code}`);
+  const out = legs.find((leg) => leg.transfer_direction === 'out');
+  const into = legs.find((leg) => leg.transfer_direction === 'in');
+  if (!out || !into) return null;
+  return {
+    kind: 'transfer',
+    input: {
+      fromAccountId: out.account_id,
+      toAccountId: into.account_id,
+      amount,
+      currency: row.currency,
+      occurredOn: row.occurred_on,
+      description: row.description,
+    },
+  };
 }

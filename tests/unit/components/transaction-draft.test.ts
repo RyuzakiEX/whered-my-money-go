@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   checkDraft,
+  draftFromItem,
   emptyDraft,
   errorsFromFields,
   optimisticRows,
@@ -153,5 +154,53 @@ describe('optimisticRows', () => {
       ['Wallet', 'out'],
       ['Bank', 'in'],
     ]);
+  });
+});
+
+describe('editing (M3-F04)', () => {
+  const ID = '4fad7e8c-2d5a-4a6e-9b7c-9e1f2a3b4c5d';
+  const item = {
+    id: ID,
+    accountId: BANK,
+    amountMinor: 123_450,
+    currency: 'PHP',
+    occurredOn: '2026-11-18',
+    description: null,
+    createdAt: '2026-11-18T00:00:00Z',
+    updatedAt: '2026-11-18T00:00:00Z',
+    type: 'expense',
+    categoryId: FOOD,
+    transferGroupId: null,
+    transferDirection: null,
+    account: { id: BANK, name: 'Bank' },
+    category: { id: FOOD, name: 'Food', color: '#EA580C', icon: 'utensils' },
+  } as const;
+
+  it('fills the draft from the row, the amount as plain editable text', () => {
+    expect(draftFromItem(item)).toEqual({
+      kind: 'expense',
+      amount: '1234.50',
+      accountId: BANK,
+      categoryId: FOOD,
+      fromAccountId: BANK,
+      toAccountId: BANK,
+      occurredOn: '2026-11-18',
+      description: '',
+    });
+  });
+
+  it('checks an edit with the update schema, the id named in the payload', () => {
+    const checked = checkDraft(draftFromItem(item), accounts, ID);
+    expect(checked).toMatchObject({
+      ok: true,
+      kind: 'expense',
+      amountMinor: 123_450,
+      payload: { id: ID, accountId: BANK, amount: '1234.50', currency: 'PHP' },
+    });
+  });
+
+  it('refuses an edit whose id is not a uuid, as the server would', () => {
+    const checked = checkDraft(draftFromItem(item), accounts, 'nope');
+    expect(checked.ok).toBe(false);
   });
 });

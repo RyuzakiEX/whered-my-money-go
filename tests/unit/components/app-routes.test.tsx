@@ -45,6 +45,8 @@ vi.mock('@/lib/server/queries/transactions', () => ({
 vi.mock('@/app/(app)/transaction-actions', () => ({
   addTransaction: vi.fn(),
   addTransfer: vi.fn(),
+  editTransaction: vi.fn(),
+  removeTransaction: vi.fn(),
 }));
 
 afterEach(cleanup);

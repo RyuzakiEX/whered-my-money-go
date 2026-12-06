@@ -22,7 +22,12 @@ import { listCategories } from '@/lib/server/queries/categories';
 import { displayNameOf, getProfile } from '@/lib/server/queries/profile';
 import { lastUsedAccountId } from '@/lib/server/queries/transactions';
 
-import { addTransaction, addTransfer } from './transaction-actions';
+import {
+  addTransaction,
+  addTransfer,
+  editTransaction,
+  removeTransaction,
+} from './transaction-actions';
 
 /** Form action for the menu's Log out. signOut redirects to /login. */
 async function signOutFromForm(): Promise<void> {
@@ -67,6 +72,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       timeZone={profile.timezone}
       addTransaction={addTransaction}
       addTransfer={addTransfer}
+      editTransaction={editTransaction}
+      removeTransaction={removeTransaction}
     >
       <div className="flex min-h-dvh">
         {/* Desktop: persistent sidebar from 768px up. */}

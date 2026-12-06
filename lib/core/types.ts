@@ -153,3 +153,33 @@ export type TransactionListItem = Transaction & {
  * transfer has a group and a direction, and a transfer has no category.
  */
 export type Transaction = IncomeOrExpense | TransferLeg;
+
+/**
+ * What puts a deleted transaction back (M3-F04's undo): the create action's
+ * own input, so the recreated row passes every check a new one would. A
+ * transfer is recreated whole, from → to, whichever leg was deleted.
+ */
+export type TransactionRecreate =
+  | {
+      readonly kind: 'single';
+      readonly input: {
+        readonly accountId: string;
+        readonly type: 'income' | 'expense';
+        readonly categoryId: string | null;
+        readonly amount: string;
+        readonly currency: string;
+        readonly occurredOn: string;
+        readonly description: string | null;
+      };
+    }
+  | {
+      readonly kind: 'transfer';
+      readonly input: {
+        readonly fromAccountId: string;
+        readonly toAccountId: string;
+        readonly amount: string;
+        readonly currency: string;
+        readonly occurredOn: string;
+        readonly description: string | null;
+      };
+    };

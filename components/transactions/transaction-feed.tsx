@@ -22,6 +22,7 @@ import { useAddTransaction } from './add-transaction-provider';
 import { groupByDate, mergeByDate } from './transaction-display';
 import { isOptimistic } from './transaction-draft';
 import { TransactionRow } from './transaction-row';
+import { TransactionRowActions } from './transaction-row-actions';
 
 export interface FeedPage {
   readonly items: readonly TransactionListItem[];
@@ -117,6 +118,11 @@ export function TransactionFeed({
                 key={item.id}
                 item={item}
                 saving={isOptimistic(item)}
+                actions={
+                  isOptimistic(item) ? null : (
+                    <TransactionRowActions item={item} />
+                  )
+                }
               />
             ))}
           </ul>
