@@ -72,6 +72,14 @@ Three rules, each with a reason:
    and the user sees stale money until the deployment rolls. A typo in a
    function name is a compile error. That asymmetry is the whole argument.
 
+> [!NOTE]
+> **As of M4 (2026-12-07), reads are cached per request only** (React
+> `cache()`), and every action already invalidates its tags as the matrix
+> below says. Caching *across* requests under these tags, the first time
+> money would be cached server-side, is
+> [M9-B08](../../tasks/backlog/m9-mvp-hardening-and-launch.md#tasks). Until
+> then a tag invalidation is a no-op that costs nothing.
+
 ### Derived tags
 
 `dashboard`, `sts`, and `timeline` cache *computed* results, not table reads.
