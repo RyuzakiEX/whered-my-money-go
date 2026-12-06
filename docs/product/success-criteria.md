@@ -23,6 +23,14 @@ gets to be checkable rather than aspirational.
 | 8 | How much have I saved? | Goals page progress | M6 | `goals.spec.ts` |
 | 9 | Am I on track for my savings goal? | Goal projected completion date | M6 | `goals.spec.ts` |
 
+**Groundwork for Q2–Q4 (M3):** `transactions.spec.ts` (M3-B10) proves the
+record-and-find path those three questions stand on. Income and expenses are
+recorded through the UI, listed with explicit signs, found by category through
+a URL filter that survives a reload, and edits and deletes move the account
+balances, while a transfer leaves the total unchanged. It does not answer the
+questions itself: the tiles and breakdown that do arrive in M4, so no box below
+is ticked for it.
+
 `M9-B05` completes the suite and holds it to a hard bar: **every question
 covered by an assertion, under 10 minutes, flake-free over three consecutive
 runs.**
