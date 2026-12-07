@@ -83,9 +83,15 @@ test.describe('account menu (M1-F04)', () => {
 
   test('logs out from the keyboard too', async ({ page }) => {
     await page.goto('/dashboard');
-    await accountTrigger(page).focus();
-    await page.keyboard.press('Enter'); // opens, focusing Settings
     const menu = page.getByRole('menu');
+    // A key pressed before the page hydrates does nothing, and the dashboard
+    // hydrates later since it loads the chart (M4-F02): retry the opening
+    // keypress until the menu is there, rather than racing hydration.
+    await expect(async () => {
+      await accountTrigger(page).focus();
+      await page.keyboard.press('Enter'); // opens, focusing Settings
+      await expect(menu).toBeVisible({ timeout: 1_000 });
+    }).toPass();
     // Wait for each focus move: the menu opens asynchronously, and a key
     // pressed before it takes focus lands on the trigger instead.
     await expect(

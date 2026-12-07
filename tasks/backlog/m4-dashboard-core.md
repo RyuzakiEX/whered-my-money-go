@@ -30,7 +30,7 @@ slot is reserved here and filled in [M7](m7-safe-to-spend.md).
 | [x] | M4-B03 | `[M4][BE] Implement the dashboard summary query` |
 | [x] | M4-B04 | `[M4][BE] Build the demo seed script` |
 | [x] | M4-F01 | `[M4][FE] Build the dashboard metric tiles` |
-| [ ] | M4-F02 | `[M4][FE] Build the cash-flow chart` |
+| [x] | M4-F02 | `[M4][FE] Build the cash-flow chart` |
 | [ ] | M4-F03 | `[M4][FE] Build the spending breakdown chart` |
 | [ ] | M4-F04 | `[M4][FE] Build the recent transactions widget` |
 | [ ] | M4-F05 | `[M4][FE] Build the dashboard layout, empty state, and onboarding nudges` |

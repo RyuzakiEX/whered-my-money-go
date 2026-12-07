@@ -9,6 +9,7 @@ import {
   currencySymbol,
   formatMinorForInput,
   formatMoney,
+  formatMoneyAxis,
 } from '@/lib/utils/format-money';
 
 /**
@@ -109,4 +110,18 @@ describe('formatMinorForInput', () => {
       }
     },
   );
+});
+
+describe('formatMoneyAxis', () => {
+  it.each([
+    [3_500_000, 'PHP', '₱35K'],
+    [125_000_00, 'PHP', '₱125K'],
+    [1_250_000_00, 'PHP', '₱1.3M'],
+    [0, 'PHP', '₱0'],
+    [-0, 'PHP', '₱0'],
+    [4_500, 'PHP', '₱45'],
+    [350_000, 'JPY', '¥350K'],
+  ])('%d %s → %s', (minor, currency, expected) => {
+    expect(formatMoneyAxis(minor, currency).replace(/ /g, ' ')).toBe(expected);
+  });
 });

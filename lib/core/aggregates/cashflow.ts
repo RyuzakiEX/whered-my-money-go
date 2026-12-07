@@ -56,6 +56,12 @@ export interface CashFlowBucket {
 export interface CashFlowSeries {
   readonly granularity: CashFlowGranularity;
   readonly buckets: readonly CashFlowBucket[];
+  /** The whole range: what the chart's summary and empty state read. */
+  readonly totals: {
+    readonly incomeMinor: Minor;
+    readonly expensesMinor: Minor;
+    readonly netMinor: Minor;
+  };
 }
 
 export function granularityFor(from: string, to: string): CashFlowGranularity {
@@ -117,5 +123,16 @@ export function cashFlowSeries(
       return { start, end, incomeMinor, expensesMinor, netMinor };
     },
   );
-  return { granularity, buckets };
+  const incomeMinor = sumMinor(buckets.map((b) => b.incomeMinor));
+  const expensesMinor = sumMinor(buckets.map((b) => b.expensesMinor));
+  return {
+    granularity,
+    buckets,
+    // Both are non-negative safe integers, so the difference is safe too.
+    totals: {
+      incomeMinor,
+      expensesMinor,
+      netMinor: incomeMinor - expensesMinor,
+    },
+  };
 }

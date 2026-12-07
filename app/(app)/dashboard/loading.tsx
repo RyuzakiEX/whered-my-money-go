@@ -15,6 +15,16 @@ export default function DashboardLoading() {
       </span>
       <Skeleton className="h-8 w-36" />
       <MetricTilesSkeleton />
+      <div className="flex flex-col gap-4 rounded-xl p-4 ring-1 ring-foreground/10">
+        <Skeleton className="h-7 w-28" />
+        <div className="flex flex-wrap gap-2">
+          {[0, 1, 2, 3, 4].map((key) => (
+            <Skeleton key={key} className="h-11 w-28 rounded-full" />
+          ))}
+        </div>
+        <Skeleton className="h-64 w-full" />
+        <Skeleton className="h-11 w-32" />
+      </div>
     </div>
   );
 }
