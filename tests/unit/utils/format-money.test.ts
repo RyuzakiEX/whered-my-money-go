@@ -27,6 +27,8 @@ describe('formatMoney', () => {
     [-1_500_000, { signDisplay: 'always' }, '-₱15,000.00'],
     [0, {}, '₱0.00'],
     [0, { signDisplay: 'always' }, '₱0.00'],
+    [-50_000, { signDisplay: 'never' }, '₱500.00'],
+    [50_000, { signDisplay: 'never' }, '₱500.00'],
     [-0, {}, '₱0.00'],
     [1, {}, '₱0.01'],
   ] as const)('PHP %d %j -> %s', (minor, opts, expected) => {

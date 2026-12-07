@@ -8,8 +8,11 @@
 export interface FormatMoneyOptions {
   /** Drop `.00` when the amount is whole. Default false. */
   compactZeroFraction?: boolean;
-  /** Always show `+` for positives. Default 'auto'. */
-  signDisplay?: 'auto' | 'always';
+  /**
+   * 'always' shows `+` for positives; 'never' drops the sign, for text that
+   * states the direction in words ("Down ₱500.00"). Default 'auto'.
+   */
+  signDisplay?: 'auto' | 'always' | 'never';
   /** BCP-47 locale. Defaults to 'en-PH'. */
   locale?: string;
 }
@@ -40,7 +43,7 @@ function exponentOf(currency: string): number {
 function formatterFor(
   currency: string,
   locale: string,
-  signDisplay: 'auto' | 'always',
+  signDisplay: 'auto' | 'always' | 'never',
   fractionDigits: number,
 ): Intl.NumberFormat {
   const key = `${locale}|${currency}|${signDisplay}|${String(fractionDigits)}`;
@@ -52,7 +55,12 @@ function formatterFor(
       // Without narrowSymbol some ICU builds render `PHP 23,500.00`.
       currencyDisplay: 'narrowSymbol',
       // 'exceptZero': `+` for positives, and never `+₱0.00` or `-₱0.00`.
-      signDisplay: signDisplay === 'always' ? 'exceptZero' : 'auto',
+      signDisplay:
+        signDisplay === 'always'
+          ? 'exceptZero'
+          : signDisplay === 'never'
+            ? 'never'
+            : 'auto',
       minimumFractionDigits: fractionDigits,
       maximumFractionDigits: fractionDigits,
     });

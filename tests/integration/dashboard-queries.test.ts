@@ -283,6 +283,7 @@ describe('getDashboardSummary', () => {
       savingsMinor: 3_800_000,
       netMinor: 3_800_000,
     });
+    expect(summary.activity).toEqual({ current: true, prior: true });
     expect(summary.delta).toEqual({
       incomeMinor: 1_000_000,
       expensesMinor: -44_950,
@@ -344,6 +345,7 @@ describe('getDashboardSummary', () => {
     if (!theirs) throw new Error('expected a summary');
     expect(theirs.balanceMinor).toBe(7_777_00 - 123_456_00 + 654_321_00);
     expect(theirs.current.expensesMinor).toBe(123_456_00);
+    expect(theirs.activity).toEqual({ current: true, prior: false });
     expect(theirs.breakdown.slices).toEqual([
       { kind: 'uncategorised', amountMinor: 123_456_00, shareBps: 10_000 },
     ]);
