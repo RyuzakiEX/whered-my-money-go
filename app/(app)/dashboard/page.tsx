@@ -17,6 +17,7 @@ import {
 } from '@/components/dashboard/range-selector';
 import { SafeToSpendSlot } from '@/components/dashboard/safe-to-spend-slot';
 import { CashFlowChart } from '@/components/charts/cash-flow-chart';
+import { CategoryBreakdown } from '@/components/charts/category-breakdown';
 import { MixedCurrencyError } from '@/lib/core/money/arithmetic';
 import { getDashboardSummary } from '@/lib/server/queries/dashboard';
 import { getProfile } from '@/lib/server/queries/profile';
@@ -54,6 +55,21 @@ export default async function DashboardPage({
       {summary ? (
         <>
           <MetricTiles currency={summary.currency} tiles={tilesOf(summary)} />
+          {/* Spec §31 Q4, the question the product is named after: right
+              under the tiles, ahead of cash flow. */}
+          <section
+            aria-labelledby="breakdown-title"
+            className="flex flex-col gap-4 rounded-xl p-4 ring-1 ring-foreground/10"
+          >
+            <h2 id="breakdown-title" className="text-lg font-semibold">
+              Where did my money go?
+            </h2>
+            <CategoryBreakdown
+              breakdown={summary.breakdown}
+              currency={summary.currency}
+              periodLabel="This month"
+            />
+          </section>
           <section
             aria-labelledby="cash-flow-title"
             className="flex flex-col gap-4 rounded-xl p-4 ring-1 ring-foreground/10"
