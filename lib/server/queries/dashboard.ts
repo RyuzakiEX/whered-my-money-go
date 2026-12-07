@@ -1,0 +1,153 @@
+// The dashboard summary (M4-B03).
+//
+// MAY BE IMPORTED BY: app/ Server Components.
+//
+// Everything the dashboard shows, from a fixed set of round trips that runs
+// in parallel once today is known: the profile (shared with the layout via
+// React's cache()), the accounts with their balances embedded, one
+// dashboard_totals call for every sum, and the recent-transactions page. The
+// count does not grow with accounts, categories or transactions.
+//
+// SQL sums rows; lib/core makes the judgements (ADR-0003): the monthly
+// figures, their deltas, the cash-flow buckets and the category shares are
+// computed from the sums by the M4-B01/B02 functions, the same code the unit
+// tests pin.
+//
+// Cached per request only (cache()). Every mutation already invalidates the
+// `dashboard` tag (lib/server/cache/revalidate.ts); caching across requests
+// under it is deferred — decided 2026-12-07, see the M4-B03 row.
+
+import { cache } from 'react';
+
+import {
+  type CategoryBreakdown,
+  categoryBreakdown,
+} from '@/lib/core/aggregates/breakdown';
+import {
+  type CashFlowSeries,
+  cashFlowSeries,
+} from '@/lib/core/aggregates/cashflow';
+import {
+  type MonthlyAggregates,
+  monthlyAggregates,
+  monthOverMonthDelta,
+} from '@/lib/core/aggregates/monthly';
+import { spendableBalanceMinor } from '@/lib/core/accounts/spendable-balance';
+import {
+  type DateRange,
+  type DateRangePreset,
+  presetRange,
+} from '@/lib/core/dates/date-range';
+import type { SupportedCurrency } from '@/lib/core/money/currency';
+import type { Minor } from '@/lib/core/money/parse';
+import type { Account, TransactionListItem } from '@/lib/core/types';
+import { toDashboardTotalRows } from '@/lib/server/mappers/dashboard';
+import { listAccounts } from '@/lib/server/queries/accounts';
+import { getProfile } from '@/lib/server/queries/profile';
+import { listTransactions } from '@/lib/server/queries/transactions';
+import { createServerSupabaseClient } from '@/lib/server/supabase/server';
+import { todayIn } from '@/lib/utils/today';
+
+/** How many of the latest actual transactions the widget shows (M4-F04). */
+export const RECENT_TRANSACTIONS_LIMIT = 10;
+
+export interface DashboardSummaryOptions {
+  /** The cash-flow chart's range; this month by default. */
+  readonly range?: DateRangePreset;
+}
+
+export interface DashboardSummary {
+  /** The user's local today; every figure below counts actuals up to it. */
+  readonly today: string;
+  readonly currency: SupportedCurrency;
+  /** This calendar month. */
+  readonly period: DateRange;
+  readonly accounts: readonly Account[];
+  /** The Accounts page total: active, non-excluded accounts. */
+  readonly balanceMinor: Minor;
+  readonly current: MonthlyAggregates;
+  readonly prior: MonthlyAggregates;
+  /** current − prior, per figure. */
+  readonly delta: MonthlyAggregates;
+  readonly range: DateRange;
+  readonly cashFlow: CashFlowSeries;
+  readonly breakdown: CategoryBreakdown;
+  /** Newest first; actual only, never scheduled. */
+  readonly recent: readonly TransactionListItem[];
+}
+
+/**
+ * The signed-in user's dashboard, or null without a session or profile.
+ * Throws on an infrastructure failure, and on data lib/core refuses (a
+ * mixed-currency row): a wrong figure must not render as a right one.
+ */
+export const getDashboardSummary = cache(async function getDashboardSummary(
+  options: DashboardSummaryOptions = {},
+): Promise<DashboardSummary | null> {
+  const profile = await getProfile();
+  if (!profile) return null;
+
+  const today = todayIn(profile.timezone);
+  const period = presetRange('this-month', today);
+  const prior = presetRange('last-month', today);
+  const range = presetRange(options.range ?? 'this-month', today);
+
+  const supabase = await createServerSupabaseClient();
+  const [accounts, totals, recent] = await Promise.all([
+    listAccounts(),
+    supabase.rpc('dashboard_totals', {
+      p_today: today,
+      p_range_from: range.from,
+      p_range_to: range.to,
+      p_period_start: period.from,
+      p_period_end: period.to,
+      p_prior_start: prior.from,
+      p_prior_end: prior.to,
+    }),
+    listTransactions({ to: today, limit: RECENT_TRANSACTIONS_LIMIT }),
+  ]);
+  if (totals.error) {
+    throw new Error(`dashboard totals read failed: ${totals.error.code}`);
+  }
+
+  const rows = toDashboardTotalRows(totals.data, {
+    periodStart: period.from,
+    priorStart: prior.from,
+  });
+  const currency = profile.currency;
+  const bounds = { today, currency };
+
+  const current = monthlyAggregates(rows.periods, {
+    ...bounds,
+    periodStart: period.from,
+    periodEnd: period.to,
+  });
+  const priorFigures = monthlyAggregates(rows.periods, {
+    ...bounds,
+    periodStart: prior.from,
+    periodEnd: prior.to,
+  });
+
+  return {
+    today,
+    currency,
+    period,
+    accounts,
+    balanceMinor: spendableBalanceMinor(accounts, currency),
+    current,
+    prior: priorFigures,
+    delta: monthOverMonthDelta(current, priorFigures),
+    range,
+    cashFlow: cashFlowSeries(rows.daily, {
+      ...bounds,
+      from: range.from,
+      to: range.to,
+    }),
+    breakdown: categoryBreakdown(rows.categoryRows, rows.categories, {
+      ...bounds,
+      periodStart: period.from,
+      periodEnd: period.to,
+    }),
+    recent: recent.items,
+  };
+});
