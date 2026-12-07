@@ -687,6 +687,28 @@ to-one). PostgREST embeds only along foreign keys, and a view column sourced
 from a primary key is not one. The function is security invoker and has no
 `set search_path`, so Postgres can inline it into the calling query.
 
+### `dashboard_totals(...)` — the dashboard's sums
+
+M4-B03. A SQL function, not a view: it takes the dates the dashboard needs
+(`p_today`, the cash-flow range, this period and the prior one) and returns
+**one jsonb value** with three arrays of sums over actual income and
+expenses:
+
+- `daily`: per `(occurred_on, type, currency)` in the range, for the cash-flow
+  chart.
+- `periods`: per `(current | prior, type, currency)`, for the monthly tiles.
+- `categories`: this period's expenses per `(category_id, currency)`, with
+  the category's name, colour and icon. A null `category_id` is the
+  uncategorised slice.
+
+Transfers and rows after `p_today` are excluded. It sums and nothing else; the
+figures, deltas, buckets and shares are computed by `lib/core` from these sums
+([ADR-0003](../adr/0003-pure-typescript-domain-core.md)). A single jsonb row
+also sidesteps PostgREST's `max_rows` cap, which truncates a row-set response
+silently. It is security invoker (RLS applies), filters on `auth.uid()` so the
+`(user_id, occurred_on)` index serves it, and is executable by
+`authenticated` only.
+
 > [!NOTE]
 > The `case` above needs one extra column on `transactions` to be
 > unambiguous: `transfer_direction` (`in` / `out`, null for non-transfers).
@@ -870,6 +892,7 @@ lands, so a backend task is unambiguous about which file it creates. Protocol:
 | `0009_transactions_category_type_guard.sql` | M3 | The category-type trigger. Separate so the trigger is a reviewable unit and can be dropped independently if it proves too strict | 0008 |
 | `0010_recurring_transactions.sql` | [M8](../../tasks/backlog/m8-money-timeline.md) (M8-B04) | `recurring_transactions`, RLS, its `next_date` index, **and `transactions.recurring_transaction_id` with its FK** | 0008 |
 | `0011_account_balances_view.sql` | [M3](../../tasks/backlog/m3-transactions-and-categories.md) (M2-B02, moved 2026-11-01) | `account_balances` view with `security_invoker = true`, counting actual transactions only, and the `account_balance(accounts)` computed relationship the account reads embed it through | 0008 |
+| `0011b_dashboard_totals.sql` | [M4](../../tasks/backlog/m4-dashboard-core.md) (M4-B03) | `dashboard_totals(...)`: the dashboard's sums as one jsonb value, security invoker | 0011 |
 | `0012_budgets.sql` | [M5](../../tasks/backlog/m5-budgets.md) | `budgets`, `budgets_unique_period`, `budgets_period_start_is_month_start`, RLS, `budgets_user_period_idx` | 0006 |
 | `0013_budgets_expense_only_guard.sql` | M5 | The expense-category-only trigger | 0012 |
 | `0014_goals.sql` | [M6](../../tasks/backlog/m6-goals.md) | `goals` **without** `current_amount`, RLS, indexes, trigger | 0005 |
