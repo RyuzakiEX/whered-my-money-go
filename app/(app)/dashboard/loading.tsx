@@ -36,6 +36,12 @@ export default function DashboardLoading() {
         <Skeleton className="h-64 w-full" />
         <Skeleton className="h-11 w-32" />
       </div>
+      <div className="flex flex-col gap-4 rounded-xl p-4 ring-1 ring-foreground/10">
+        <Skeleton className="h-7 w-48" />
+        {[0, 1, 2, 3, 4].map((key) => (
+          <Skeleton key={key} className="h-14 w-full" />
+        ))}
+      </div>
     </div>
   );
 }
