@@ -28,7 +28,10 @@
     "db:reset": "node scripts/require-supabase.mjs db reset",
     "db:seed:demo": "node scripts/seed-demo/run.mjs",
     "verify": "npm run lint && npm run lint:boundaries && npm run lint:md && npm run format:check && npm run typecheck && npm run test:coverage",
-    "prepare": "husky"
+    "prepare": "husky",
+    "test:e2e:preview": "node scripts/e2e-hosted.mjs preview",
+    "test:e2e:production": "node scripts/e2e-hosted.mjs production",
+    "db:seed:smoke": "node scripts/seed-smoke/run.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",

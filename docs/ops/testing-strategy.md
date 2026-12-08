@@ -247,6 +247,47 @@ Properties to rely on:
 - **Budgets and goals arrive with their tables**: `M5-B01` and `M6-B01` extend
   the generator.
 
+## Hosted E2E
+
+The local suite signs up a fresh user per test. That must never be pointed at
+a hosted project: on production it would write real accounts, and hosted Auth
+rate-limits sign-ups. Hosted runs use seeded accounts instead (M9-B09).
+
+```bash
+npm run db:seed:smoke -- --target=preview      # once, and after a reset
+npm run db:seed:smoke -- --target=production   # once
+npm run test:e2e:preview      # local prod build on the preview project:
+                              # demo-seed specs + live smoke
+npm run test:e2e:production   # the deployed site: live smoke only
+```
+
+- **Preview** builds the app with the preview project's URL and anon key.
+  Preview deployments sit behind Vercel's team login, which is why it uses a
+  local build. It then reseeds `demo@example.com` there, and runs
+  `dashboard-metrics` and `spending-breakdown` against exact figures, plus the
+  smoke spec.
+- **Production** runs only `live-smoke.spec.ts` against
+  `https://whered-my-money-go.vercel.app`. It signs in **through the UI** as
+  `smoke-test@example.com`, checks the fixed figures from
+  `scripts/seed-smoke/data.mjs` (₱1,379.50 across one account and two rows
+  dated 2026-01-15), then adds a ₱1.23 expense and deletes it again. **No user
+  is created, and every run leaves the data as it found it.** A row left by an
+  interrupted run is deleted at the start, by the smoke user through RLS.
+- **Credentials** live in `.env.hosted.local`, which is gitignored and kept at
+  0600. It holds `PREVIEW_SUPABASE_ANON_KEY`,
+  `PREVIEW_SUPABASE_SERVICE_ROLE_KEY`, `PRODUCTION_SUPABASE_ANON_KEY`,
+  `PRODUCTION_SUPABASE_SERVICE_ROLE_KEY` (only for reseeding the smoke
+  account), `SMOKE_PASSWORD` and `DEMO_PASSWORD`. The keys come from the
+  Supabase dashboard (Project settings → API keys) or the Management API.
+  **No test reads a service-role key.** The preview run hands it only to the
+  demo seed.
+- **Targets are an allowlist.** `scripts/hosted/targets.mjs` pins `preview`
+  and `production` to their project hosts and refuses any other name. The
+  smoke seed only ever deletes and recreates its own user. The demo seed still
+  refuses production.
+- `test:e2e:preview` replaces any local production build in `.next`. Run
+  `npm run build` again before a local `npm run start`.
+
 ## What is not tested
 
 Stated so the gaps are deliberate:
