@@ -44,7 +44,8 @@ export default defineConfig({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
-      testIgnore: DEMO_SPECS,
+      // live-smoke runs only against hosted projects (M9-B09).
+      testIgnore: [DEMO_SPECS, /live-smoke\.spec\.ts$/],
     },
     { name: 'demo-seed', testMatch: /demo\.setup\.ts$/ },
     {
