@@ -69,6 +69,11 @@ export interface DashboardSummary {
   readonly prior: MonthlyAggregates;
   /** current − prior, per figure. */
   readonly delta: MonthlyAggregates;
+  /**
+   * Whether any actual income or expense was recorded in each month. A ₱0
+   * figure with no activity is "nothing yet", not a real zero (M4-F01).
+   */
+  readonly activity: { readonly current: boolean; readonly prior: boolean };
   readonly range: DateRange;
   readonly cashFlow: CashFlowSeries;
   readonly breakdown: CategoryBreakdown;
@@ -137,6 +142,10 @@ export const getDashboardSummary = cache(async function getDashboardSummary(
     current,
     prior: priorFigures,
     delta: monthOverMonthDelta(current, priorFigures),
+    activity: {
+      current: rows.periods.some((r) => r.occurredOn === period.from),
+      prior: rows.periods.some((r) => r.occurredOn === prior.from),
+    },
     range,
     cashFlow: cashFlowSeries(rows.daily, {
       ...bounds,
