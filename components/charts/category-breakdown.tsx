@@ -72,7 +72,7 @@ export function CategoryBreakdown({
     (largest ? `; the largest is ${largest.name}, ${largest.share}` : '');
 
   return (
-    <div className="grid gap-6 md:grid-cols-[minmax(0,14rem)_1fr] md:items-start">
+    <div className="grid gap-6 md:grid-cols-[minmax(0,14rem)_1fr] md:items-start lg:grid-cols-1">
       <ChartContainer
         label={summary}
         className="mx-auto aspect-square w-full max-w-56"

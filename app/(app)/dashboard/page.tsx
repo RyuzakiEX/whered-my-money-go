@@ -15,12 +15,20 @@ import {
   RANGE_LABELS,
   RangeSelector,
 } from '@/components/dashboard/range-selector';
+import { OnboardingChecklist } from '@/components/dashboard/onboarding-checklist';
+import {
+  BudgetHealthSlot,
+  GoalsSlot,
+  UpcomingSlot,
+} from '@/components/dashboard/reserved-slots';
 import { RecentTransactions } from '@/components/dashboard/recent-transactions';
 import { SafeToSpendSlot } from '@/components/dashboard/safe-to-spend-slot';
 import { CashFlowChart } from '@/components/charts/cash-flow-chart';
 import { CategoryBreakdown } from '@/components/charts/category-breakdown';
+import type { DateRangePreset } from '@/lib/core/dates/date-range';
 import { MixedCurrencyError } from '@/lib/core/money/arithmetic';
 import { getDashboardSummary } from '@/lib/server/queries/dashboard';
+import { getOnboardingProgress } from '@/lib/server/queries/onboarding';
 import { getProfile } from '@/lib/server/queries/profile';
 
 export const metadata: Metadata = { title: 'Dashboard' };
@@ -37,15 +45,10 @@ export default async function DashboardPage({
   if (!profile) redirect('/auth/signout');
   const range = parseRange(params['range']);
 
-  let summary;
-  try {
-    summary = await getDashboardSummary({ range });
-  } catch (error) {
-    // A row in another currency than the profile's (possible after a
-    // currency change in Settings). Show no figures rather than wrong ones.
-    if (!(error instanceof MixedCurrencyError)) throw error;
-    summary = null;
-  }
+  const [summary, progress] = await Promise.all([
+    summaryOrNull(range),
+    getOnboardingProgress(),
+  ]);
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
@@ -53,40 +56,47 @@ export default async function DashboardPage({
         Dashboard
       </h1>
       <SafeToSpendSlot />
+      {progress ? <OnboardingChecklist progress={progress} /> : null}
       {summary ? (
         <>
           <MetricTiles currency={summary.currency} tiles={tilesOf(summary)} />
-          {/* Spec §31 Q4, the question the product is named after: right
-              under the tiles, ahead of cash flow. */}
-          <section
-            aria-labelledby="breakdown-title"
-            className="flex flex-col gap-4 rounded-xl p-4 ring-1 ring-foreground/10"
-          >
-            <h2 id="breakdown-title" className="text-lg font-semibold">
-              Where did my money go?
-            </h2>
-            <CategoryBreakdown
-              breakdown={summary.breakdown}
-              currency={summary.currency}
-              periodLabel="This month"
-            />
-          </section>
-          <section
-            aria-labelledby="cash-flow-title"
-            className="flex flex-col gap-4 rounded-xl p-4 ring-1 ring-foreground/10"
-          >
-            <div className="flex flex-col gap-3">
-              <h2 id="cash-flow-title" className="text-lg font-semibold">
-                Cash flow
+          <BudgetHealthSlot />
+          {/* Side by side on a wide screen, stacked on a phone. The
+              breakdown comes first: spec §31 Q4 is the question the product
+              is named after. */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <section
+              aria-labelledby="breakdown-title"
+              className="flex min-w-0 flex-col gap-4 rounded-xl p-4 ring-1 ring-foreground/10"
+            >
+              <h2 id="breakdown-title" className="text-lg font-semibold">
+                Where did my money go?
               </h2>
-              <RangeSelector current={range} />
-            </div>
-            <CashFlowChart
-              series={summary.cashFlow}
-              currency={summary.currency}
-              rangeLabel={RANGE_LABELS[range]}
-            />
-          </section>
+              <CategoryBreakdown
+                breakdown={summary.breakdown}
+                currency={summary.currency}
+                periodLabel="This month"
+              />
+            </section>
+            <section
+              aria-labelledby="cash-flow-title"
+              className="flex min-w-0 flex-col gap-4 rounded-xl p-4 ring-1 ring-foreground/10"
+            >
+              <div className="flex flex-col gap-3">
+                <h2 id="cash-flow-title" className="text-lg font-semibold">
+                  Cash flow
+                </h2>
+                <RangeSelector current={range} />
+              </div>
+              <CashFlowChart
+                series={summary.cashFlow}
+                currency={summary.currency}
+                rangeLabel={RANGE_LABELS[range]}
+              />
+            </section>
+          </div>
+          <GoalsSlot />
+          <UpcomingSlot />
           <section
             aria-labelledby="recent-title"
             className="flex flex-col gap-4 rounded-xl p-4 ring-1 ring-foreground/10"
@@ -114,6 +124,20 @@ export default async function DashboardPage({
       )}
     </div>
   );
+}
+
+/**
+ * The summary, or null for a row in another currency than the profile's
+ * (possible after a currency change in Settings): no figures rather than
+ * wrong ones. Anything else still throws.
+ */
+async function summaryOrNull(range: DateRangePreset) {
+  try {
+    return await getDashboardSummary({ range });
+  } catch (error) {
+    if (!(error instanceof MixedCurrencyError)) throw error;
+    return null;
+  }
 }
 
 type Summary = NonNullable<Awaited<ReturnType<typeof getDashboardSummary>>>;

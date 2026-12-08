@@ -41,6 +41,13 @@ vi.mock('@/lib/server/queries/dashboard', () => ({
   getDashboardSummary: (options?: { range?: string }) => summary(options),
 }));
 
+const progress = vi.fn(() =>
+  Promise.resolve({ hasAccount: true, hasIncome: true, hasExpense: true }),
+);
+vi.mock('@/lib/server/queries/onboarding', () => ({
+  getOnboardingProgress: () => progress(),
+}));
+
 // Recharts' ResponsiveContainer measures its parent; jsdom has no layout
 // and no ResizeObserver.
 vi.stubGlobal(
@@ -322,5 +329,63 @@ describe('dashboard cash-flow chart', () => {
       }),
     );
     expect(summary).toHaveBeenLastCalledWith({ range: 'this-month' });
+  });
+});
+
+describe('dashboard layout and first run', () => {
+  it('has one h1, then h2 sections in reading order', async () => {
+    summary.mockResolvedValue(base());
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    const sections = screen
+      .getAllByRole('heading', { level: 2 })
+      .map((h) => h.textContent)
+      .filter((t) => !t.startsWith('Monthly') && t !== 'Current balance');
+    expect(sections).toEqual([
+      'Where did my money go?',
+      'Cash flow',
+      'Recent transactions',
+    ]);
+  });
+
+  it('shows the checklist with the next step until all three are done', async () => {
+    summary.mockResolvedValue(base({ accounts: [] }));
+    progress.mockResolvedValueOnce({
+      hasAccount: false,
+      hasIncome: false,
+      hasExpense: false,
+    });
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    const checklist = screen.getByRole('region', {
+      name: 'Let’s get you set up',
+    });
+    expect(checklist.textContent).toContain('0 of 3 done');
+    expect(
+      within(checklist)
+        .getByRole('link', { name: 'Create an account' })
+        .getAttribute('href'),
+    ).toBe('/accounts');
+    cleanup();
+
+    progress.mockResolvedValueOnce({
+      hasAccount: true,
+      hasIncome: true,
+      hasExpense: false,
+    });
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    const later = screen.getByRole('region', { name: 'Let’s get you set up' });
+    expect(later.textContent).toContain('2 of 3 done');
+    expect(later.textContent).toContain('Add your income, done');
+    expect(
+      within(later).getByRole('button', { name: 'Add an expense' }),
+    ).toBeTruthy();
+  });
+
+  it('hides the checklist once every step is done', async () => {
+    summary.mockResolvedValue(base());
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    expect(
+      screen.queryByRole('region', { name: 'Let’s get you set up' }),
+    ).toBeNull();
   });
 });
