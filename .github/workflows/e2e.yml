@@ -89,17 +89,23 @@ jobs:
       - name: Apply migrations
         run: supabase db reset
 
-      # The anon key of THIS throwaway stack — public, valid nowhere else.
-      - name: Export local anon key
+      # The keys of THIS throwaway stack — valid nowhere else. The service
+      # role key is for the demo seed only (M4-B05: tests/e2e/demo.setup.ts);
+      # every other test seeds through RLS as its own user.
+      - name: Export local Supabase keys
         shell: bash
         run: |
           set -euo pipefail
-          anon=$(supabase status -o env | sed -n 's/^ANON_KEY="\(.*\)"$/\1/p')
-          if [ -z "$anon" ]; then
-            echo "::error::Could not read ANON_KEY from 'supabase status -o env'."
+          status=$(supabase status -o env)
+          anon=$(sed -n 's/^ANON_KEY="\(.*\)"$/\1/p' <<<"$status")
+          service=$(sed -n 's/^SERVICE_ROLE_KEY="\(.*\)"$/\1/p' <<<"$status")
+          if [ -z "$anon" ] || [ -z "$service" ]; then
+            echo "::error::Could not read ANON_KEY and SERVICE_ROLE_KEY from 'supabase status -o env'."
             exit 1
           fi
+          echo "::add-mask::$service"
           echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$anon" >> "$GITHUB_ENV"
+          echo "SUPABASE_SERVICE_ROLE_KEY=$service" >> "$GITHUB_ENV"
 
       # --- Run against a production build -------------------------------------
       # E2E tests what ships: build here, and playwright.config.ts starts
