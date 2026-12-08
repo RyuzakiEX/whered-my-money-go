@@ -233,6 +233,67 @@ describe('requestPasswordReset', () => {
     expect(body.messages_count).toBeGreaterThan(0);
   });
 
+  it('says so when the email could not be sent, instead of "sent"', async () => {
+    // Auth unreachable (a paused hosted project, an outage): nothing was
+    // sent, and saying so reveals nothing about the account.
+    const real = globalThis.fetch;
+    const spy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation((input, init) =>
+        String(input instanceof Request ? input.url : input).includes(
+          '/auth/v1/recover',
+        )
+          ? Promise.reject(new TypeError('fetch failed'))
+          : real(input, init),
+      );
+    try {
+      const result = await actions.requestPasswordReset({
+        email: newEmail('outage'),
+      });
+      expect(result).toEqual({
+        ok: false,
+        error: {
+          kind: 'auth_failed',
+          message:
+            "We couldn't send the email just now. Try again in a few minutes.",
+        },
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('still answers "sent" when Auth fails on its side (a 5xx)', async () => {
+    // Auth answers 500 when mailing a known address fails and 200 for an
+    // unknown one: surfacing a 500 would reveal which accounts exist.
+    const real = globalThis.fetch;
+    const spy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation((input, init) =>
+        String(input instanceof Request ? input.url : input).includes(
+          '/auth/v1/recover',
+        )
+          ? Promise.resolve(
+              Response.json(
+                {
+                  code: 'unexpected_failure',
+                  msg: 'Error sending recovery email',
+                },
+                { status: 500 },
+              ),
+            )
+          : real(input, init),
+      );
+    try {
+      const result = await actions.requestPasswordReset({
+        email: newEmail('smtp'),
+      });
+      expect(result).toEqual({ ok: true, data: null });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('returns field errors for a malformed email', async () => {
     const result = await actions.requestPasswordReset({ email: 'nope' });
     expect(result).toMatchObject({ ok: false, error: { kind: 'validation' } });

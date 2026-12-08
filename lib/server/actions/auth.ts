@@ -54,6 +54,19 @@ function isRateLimited(error: AuthErrorLike): boolean {
   return error.status === 429 || error.code === 'over_request_rate_limit';
 }
 
+/**
+ * Auth could not be reached at all (a paused project, DNS, an outage):
+ * supabase-js reports a failed fetch as status 0. Deliberately NOT a 5xx —
+ * Auth answers 500 when mailing a KNOWN address fails but 200 for an
+ * unknown one, so reporting a 500 would reveal that the account exists.
+ */
+function isUnreachable(error: AuthErrorLike): boolean {
+  return error.status === undefined || error.status === 0;
+}
+
+const RESET_UNAVAILABLE =
+  "We couldn't send the email just now. Try again in a few minutes.";
+
 /** Log the failure by code only, and return the given uniform envelope. */
 function authFailure(
   action: string,
@@ -173,10 +186,20 @@ export async function requestPasswordReset(
     { redirectTo: `${siteUrl()}/auth/confirm?next=/reset-password/update` },
   );
   if (error) {
-    // A rate limit is per-IP, not per-account, so reporting it leaks nothing.
+    // A rate limit is per-IP, not per-account, and an unreachable Auth stops
+    // every request alike, so reporting either leaks nothing about the
+    // account.
     // Every other failure still answers "sent".
     if (isRateLimited(error)) {
       return authFailure('requestPasswordReset', requestId, error, '');
+    }
+    if (isUnreachable(error)) {
+      return authFailure(
+        'requestPasswordReset',
+        requestId,
+        error,
+        RESET_UNAVAILABLE,
+      );
     }
     logger.warn('auth.failure', {
       requestId,
