@@ -10,7 +10,13 @@ import {
   MetricTiles,
   type MetricTileData,
 } from '@/components/dashboard/metric-tiles';
+import {
+  parseRange,
+  RANGE_LABELS,
+  RangeSelector,
+} from '@/components/dashboard/range-selector';
 import { SafeToSpendSlot } from '@/components/dashboard/safe-to-spend-slot';
+import { CashFlowChart } from '@/components/charts/cash-flow-chart';
 import { MixedCurrencyError } from '@/lib/core/money/arithmetic';
 import { getDashboardSummary } from '@/lib/server/queries/dashboard';
 import { getProfile } from '@/lib/server/queries/profile';
@@ -20,13 +26,18 @@ export const metadata: Metadata = { title: 'Dashboard' };
 const NOTHING_THIS_MONTH = 'Nothing recorded this month yet.';
 const NOTHING_LAST_MONTH = 'Nothing last month to compare.';
 
-export default async function DashboardPage() {
-  const profile = await getProfile();
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const [profile, params] = await Promise.all([getProfile(), searchParams]);
   if (!profile) redirect('/auth/signout');
+  const range = parseRange(params['range']);
 
   let summary;
   try {
-    summary = await getDashboardSummary();
+    summary = await getDashboardSummary({ range });
   } catch (error) {
     // A row in another currency than the profile's (possible after a
     // currency change in Settings). Show no figures rather than wrong ones.
@@ -41,7 +52,25 @@ export default async function DashboardPage() {
       </h1>
       <SafeToSpendSlot />
       {summary ? (
-        <MetricTiles currency={summary.currency} tiles={tilesOf(summary)} />
+        <>
+          <MetricTiles currency={summary.currency} tiles={tilesOf(summary)} />
+          <section
+            aria-labelledby="cash-flow-title"
+            className="flex flex-col gap-4 rounded-xl p-4 ring-1 ring-foreground/10"
+          >
+            <div className="flex flex-col gap-3">
+              <h2 id="cash-flow-title" className="text-lg font-semibold">
+                Cash flow
+              </h2>
+              <RangeSelector current={range} />
+            </div>
+            <CashFlowChart
+              series={summary.cashFlow}
+              currency={summary.currency}
+              rangeLabel={RANGE_LABELS[range]}
+            />
+          </section>
+        </>
       ) : (
         <section
           aria-labelledby="mixed-currency-title"

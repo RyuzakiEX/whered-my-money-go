@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DashboardPage from '@/app/(app)/dashboard/page';
@@ -28,10 +34,22 @@ vi.mock('@/lib/server/queries/profile', () => ({
       timezone: 'Asia/Manila',
     }),
 }));
-const summary = vi.fn<() => Promise<DashboardSummary | null>>();
+const summary =
+  vi.fn<(options?: { range?: string }) => Promise<DashboardSummary | null>>();
 vi.mock('@/lib/server/queries/dashboard', () => ({
-  getDashboardSummary: () => summary(),
+  getDashboardSummary: (options?: { range?: string }) => summary(options),
 }));
+
+// Recharts' ResponsiveContainer measures its parent; jsdom has no layout
+// and no ResizeObserver.
+vi.stubGlobal(
+  'ResizeObserver',
+  class {
+    observe = vi.fn();
+    unobserve = vi.fn();
+    disconnect = vi.fn();
+  },
+);
 
 afterEach(cleanup);
 
@@ -72,7 +90,11 @@ function base(overrides: Partial<DashboardSummary> = {}): DashboardSummary {
     },
     activity: { current: true, prior: true },
     range: { from: '2026-12-01', to: '2026-12-31' },
-    cashFlow: { granularity: 'day', buckets: [] },
+    cashFlow: {
+      granularity: 'day',
+      buckets: [],
+      totals: { incomeMinor: 0, expensesMinor: 0, netMinor: 0 },
+    },
     breakdown: { totalMinor: 0, slices: [] },
     recent: [],
     ...overrides,
@@ -89,7 +111,7 @@ beforeEach(() => {
 describe('dashboard metric tiles', () => {
   it('shows the four figures, formatted in the profile currency', async () => {
     summary.mockResolvedValue(base());
-    render(await DashboardPage());
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
       'Dashboard',
     );
@@ -120,7 +142,7 @@ describe('dashboard metric tiles', () => {
 
   it('states each delta with a sign and words, never colour alone', async () => {
     summary.mockResolvedValue(base());
-    render(await DashboardPage());
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
     const income = plain(tile('Monthly income').textContent);
     expect(income).toContain('+₱10,000.00');
     expect(income).toContain('Up ₱10,000.00 from last month');
@@ -131,7 +153,7 @@ describe('dashboard metric tiles', () => {
 
   it('says which accounts the balance counts, and offers no balance delta', async () => {
     summary.mockResolvedValue(base());
-    render(await DashboardPage());
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
     const balance = plain(tile('Current balance').textContent);
     expect(balance).toContain('Across 1 spendable account');
     expect(balance).not.toContain('last month');
@@ -145,7 +167,7 @@ describe('dashboard metric tiles', () => {
         activity: { current: false, prior: false },
       }),
     );
-    render(await DashboardPage());
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
     for (const name of [
       'Monthly income',
       'Monthly expenses',
@@ -170,7 +192,7 @@ describe('dashboard metric tiles', () => {
         activity: { current: true, prior: false },
       }),
     );
-    render(await DashboardPage());
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
     expect(
       plain(
         within(tile('Monthly savings')).getByTestId('savings-figure')
@@ -184,7 +206,7 @@ describe('dashboard metric tiles', () => {
 
   it('asks for an account when there is none', async () => {
     summary.mockResolvedValue(base({ accounts: [], balanceMinor: 0 }));
-    render(await DashboardPage());
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
     expect(plain(tile('Current balance').textContent)).toContain(
       'Add an account to see your balance.',
     );
@@ -194,10 +216,110 @@ describe('dashboard metric tiles', () => {
     summary.mockRejectedValue(
       new MixedCurrencyError('PHP', 'USD', 'monthly aggregates'),
     );
-    render(await DashboardPage());
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
     expect(
       screen.getByRole('heading', { name: 'Figures unavailable' }),
     ).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Monthly income' })).toBeNull();
+  });
+});
+
+describe('dashboard cash-flow chart', () => {
+  const withFlow = () =>
+    base({
+      cashFlow: {
+        granularity: 'day',
+        buckets: [
+          {
+            start: '2026-12-01',
+            end: '2026-12-01',
+            incomeMinor: 5_000_000,
+            expensesMinor: 125_050,
+            netMinor: 4_874_950,
+          },
+          {
+            start: '2026-12-02',
+            end: '2026-12-02',
+            incomeMinor: 0,
+            expensesMinor: 0,
+            netMinor: 0,
+          },
+        ],
+        totals: {
+          incomeMinor: 5_000_000,
+          expensesMinor: 125_050,
+          netMinor: 4_874_950,
+        },
+      },
+    });
+
+  it('is one image with a summarising label, and its numbers are a table', async () => {
+    summary.mockResolvedValue(withFlow());
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    const chart = screen.getByRole('img', { name: /^Cash flow, this month:/ });
+    expect(plain(chart.getAttribute('aria-label'))).toBe(
+      'Cash flow, this month: income ₱50,000.00, expenses ₱1,250.50',
+    );
+    const table = screen.getByRole('table');
+    const rows = within(table)
+      .getAllByRole('row')
+      .map((r) => plain(r.textContent));
+    expect(rows).toEqual([
+      'PeriodIncomeExpensesNet',
+      'Dec 1₱50,000.00₱1,250.50₱48,749.50',
+      'Dec 2₱0.00₱0.00₱0.00',
+      'Total₱50,000.00₱1,250.50₱48,749.50',
+    ]);
+  });
+
+  it('hides the table visually until "View as table" is pressed', async () => {
+    summary.mockResolvedValue(withFlow());
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    const toggle = screen.getByRole('button', { name: 'View as table' });
+    const holder = screen.getByRole('table').parentElement;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(holder?.className).toContain('sr-only');
+    fireEvent.click(toggle);
+    expect(
+      screen
+        .getByRole('button', { name: 'Hide table' })
+        .getAttribute('aria-expanded'),
+    ).toBe('true');
+    expect(holder?.className).not.toContain('sr-only');
+  });
+
+  it('explains an empty range instead of drawing empty axes', async () => {
+    summary.mockResolvedValue(base());
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(
+      screen.getByText(/No income or expenses recorded for this month yet/),
+    ).toBeTruthy();
+  });
+
+  it('reads the range from the URL, and falls back on anything unknown', async () => {
+    summary.mockResolvedValue(withFlow());
+    render(
+      await DashboardPage({
+        searchParams: Promise.resolve({ range: 'last-3-months' }),
+      }),
+    );
+    expect(summary).toHaveBeenLastCalledWith({ range: 'last-3-months' });
+    const nav = screen.getByRole('navigation', { name: 'Cash flow range' });
+    const current = within(nav).getByRole('link', { current: true });
+    expect(current.textContent).toBe('Last 3 months');
+    expect(
+      within(nav)
+        .getByRole('link', { name: 'This month' })
+        .getAttribute('href'),
+    ).toBe('/dashboard');
+    cleanup();
+
+    render(
+      await DashboardPage({
+        searchParams: Promise.resolve({ range: 'forever' }),
+      }),
+    );
+    expect(summary).toHaveBeenLastCalledWith({ range: 'this-month' });
   });
 });

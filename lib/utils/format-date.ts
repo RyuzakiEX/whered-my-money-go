@@ -78,3 +78,50 @@ export function formatCalendarDate(date: string, locale = 'en-PH'): string {
   }
   return formatter.format(value);
 }
+
+const bucketFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function utcFormatter(
+  key: string,
+  options: Intl.DateTimeFormatOptions,
+  locale: string,
+): Intl.DateTimeFormat {
+  const id = `${locale}|${key}`;
+  let formatter = bucketFormatters.get(id);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, {
+      ...options,
+      timeZone: 'UTC',
+    });
+    bucketFormatters.set(id, formatter);
+  }
+  return formatter;
+}
+
+function utcDate(date: string): Date {
+  formatCalendarDate(date); // validates; throws RangeError on a bad date
+  return new Date(`${date}T00:00:00Z`);
+}
+
+/**
+ * A cash-flow bucket's label (M4-F02): `Dec 1` for a day, `Dec 1 – 7` or
+ * `Nov 29 – Dec 5` for a week, `Dec 2026` for a month. Calendar dates, read
+ * and written in UTC, so no timezone can shift a day.
+ */
+export function formatBucketLabel(
+  start: string,
+  end: string,
+  granularity: 'day' | 'week' | 'month',
+  locale = 'en-PH',
+): string {
+  if (granularity === 'month') {
+    return utcFormatter(
+      'month',
+      { month: 'short', year: 'numeric' },
+      locale,
+    ).format(utcDate(start));
+  }
+  const day = utcFormatter('day', { month: 'short', day: 'numeric' }, locale);
+  if (granularity === 'day' || start === end) return day.format(utcDate(start));
+  return day.formatRange(utcDate(start), utcDate(end));
+}

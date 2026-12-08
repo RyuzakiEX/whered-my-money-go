@@ -111,3 +111,31 @@ export function formatMinorForInput(minor: number, currency: string): string {
   const cut = digits.length - exponent;
   return `${sign}${digits.slice(0, cut)}.${digits.slice(cut)}`;
 }
+
+const axisFormatters = new Map<string, Intl.NumberFormat>();
+
+/**
+ * `₱35K` from `3500000`: an abbreviated amount for a chart axis tick only.
+ * Never for a balance, a total, or any figure a user decides on — those are
+ * formatMoney, in full (docs/architecture/frontend-architecture.md#money-formatting).
+ */
+export function formatMoneyAxis(
+  minor: number,
+  currency: string,
+  locale = 'en-PH',
+): string {
+  const key = `${locale}|${currency}`;
+  let formatter = axisFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, {
+      style: 'currency',
+      currency,
+      currencyDisplay: 'narrowSymbol',
+      notation: 'compact',
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 1,
+    });
+    axisFormatters.set(key, formatter);
+  }
+  return formatter.format(minor / 10 ** exponentOf(currency) || 0);
+}

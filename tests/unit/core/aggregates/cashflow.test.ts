@@ -251,6 +251,27 @@ describe('cashFlowSeries', () => {
     }
   });
 
+  it('carries the range totals, so no caller has to add the buckets up', () => {
+    const series = cashFlowSeries(
+      [
+        row('income', 5_00, '2026-09-02'),
+        row('expense', 2_00, '2026-09-03'),
+        row('expense', 9_99, '2026-09-16'),
+      ],
+      september,
+    );
+    expect(series.totals).toEqual({
+      incomeMinor: 5_00,
+      expensesMinor: 2_00,
+      netMinor: 3_00,
+    });
+    expect(cashFlowSeries([], september).totals).toEqual({
+      incomeMinor: 0,
+      expensesMinor: 0,
+      netMinor: 0,
+    });
+  });
+
   it('throws on an inverted range', () => {
     expect(() =>
       cashFlowSeries([], {
