@@ -16,6 +16,17 @@ export default function DashboardLoading() {
       <Skeleton className="h-8 w-36" />
       <MetricTilesSkeleton />
       <div className="flex flex-col gap-4 rounded-xl p-4 ring-1 ring-foreground/10">
+        <Skeleton className="h-7 w-52" />
+        <div className="grid gap-6 md:grid-cols-[minmax(0,14rem)_1fr]">
+          <Skeleton className="mx-auto aspect-square w-full max-w-56 rounded-full" />
+          <div className="flex flex-col gap-2">
+            {[0, 1, 2, 3].map((key) => (
+              <Skeleton key={key} className="h-11 w-full" />
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="flex flex-col gap-4 rounded-xl p-4 ring-1 ring-foreground/10">
         <Skeleton className="h-7 w-28" />
         <div className="flex flex-wrap gap-2">
           {[0, 1, 2, 3, 4].map((key) => (

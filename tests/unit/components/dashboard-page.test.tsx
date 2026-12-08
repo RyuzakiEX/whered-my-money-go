@@ -20,6 +20,7 @@ import type { DashboardSummary } from '@/lib/server/queries/dashboard';
  */
 
 vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn() }),
   redirect: (to: string) => {
     throw new Error(`redirect ${to}`);
   },

@@ -47,6 +47,8 @@ async function seed(
   if (rows.error) throw new Error(rows.error.message);
 }
 
+const cashFlow = (page: Page) =>
+  page.getByRole('region', { name: 'Cash flow', exact: true });
 const chart = (page: Page) => page.getByRole('img', { name: /^Cash flow,/ });
 
 async function signedInWithData(
@@ -78,9 +80,9 @@ test.describe('dashboard cash-flow chart', () => {
       chart(page).locator('.recharts-bar-rectangle').first(),
     ).toBeVisible();
 
-    const table = page.getByRole('table');
+    const table = cashFlow(page).getByRole('table');
     await expect(table).not.toBeInViewport();
-    await page.getByRole('button', { name: 'View as table' }).click();
+    await cashFlow(page).getByRole('button', { name: 'View as table' }).click();
     await expect(table).toBeVisible();
     await expect(table.getByRole('row', { name: /^Total/ })).toHaveText(
       /Total\s*₱47,000\.00\s*₱250\.50\s*₱46,749\.50/,
@@ -128,7 +130,9 @@ test.describe('dashboard cash-flow chart', () => {
     }) => {
       await signedInWithData(page, context, baseURL);
       await expect(chart(page)).toBeVisible();
-      await page.getByRole('button', { name: 'View as table' }).click();
+      await cashFlow(page)
+        .getByRole('button', { name: 'View as table' })
+        .click();
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - window.innerWidth,
       );
