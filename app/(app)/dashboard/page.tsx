@@ -15,6 +15,7 @@ import {
   RANGE_LABELS,
   RangeSelector,
 } from '@/components/dashboard/range-selector';
+import { RecentTransactions } from '@/components/dashboard/recent-transactions';
 import { SafeToSpendSlot } from '@/components/dashboard/safe-to-spend-slot';
 import { CashFlowChart } from '@/components/charts/cash-flow-chart';
 import { CategoryBreakdown } from '@/components/charts/category-breakdown';
@@ -85,6 +86,15 @@ export default async function DashboardPage({
               currency={summary.currency}
               rangeLabel={RANGE_LABELS[range]}
             />
+          </section>
+          <section
+            aria-labelledby="recent-title"
+            className="flex flex-col gap-4 rounded-xl p-4 ring-1 ring-foreground/10"
+          >
+            <h2 id="recent-title" className="text-lg font-semibold">
+              Recent transactions
+            </h2>
+            <RecentTransactions items={summary.recent} today={summary.today} />
           </section>
         </>
       ) : (

@@ -12,7 +12,14 @@ import { useAddTransaction } from '@/components/transactions/add-transaction-pro
 import { Button } from '@/components/ui/button';
 import { cn } from '@/components/ui/cn';
 
-export function AddTransactionButton({ className }: { className?: string }) {
+export function AddTransactionButton({
+  className,
+  label = 'Add Transaction',
+}: {
+  className?: string;
+  /** A different name where the shell's own button is also on screen. */
+  label?: string;
+}) {
   const sheet = useAddTransaction();
   return (
     <Button
@@ -25,7 +32,7 @@ export function AddTransactionButton({ className }: { className?: string }) {
       }}
     >
       <PlusIcon aria-hidden />
-      Add Transaction
+      {label}
     </Button>
   );
 }
