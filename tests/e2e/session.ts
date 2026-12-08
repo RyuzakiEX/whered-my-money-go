@@ -90,3 +90,21 @@ export async function signInWithClient(
   if (error) throw new Error(`E2E session read failed: ${error.message}`);
   return { email, userId: data.user.id, client };
 }
+
+/** An existing account (the demo user), signed in in this browser context. */
+export async function signInAsExisting(
+  context: BrowserContext,
+  baseURL: string,
+  email: string,
+  password: string,
+): Promise<void> {
+  const jar = new Map<string, string>();
+  const { error } = await supabaseWithJar(jar).auth.signInWithPassword({
+    email,
+    password,
+  });
+  if (error) throw new Error(`E2E sign-in failed: ${error.message}`);
+  await context.addCookies(
+    [...jar].map(([name, value]) => ({ name, value, url: baseURL })),
+  );
+}

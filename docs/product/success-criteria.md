@@ -44,37 +44,37 @@ runs.**
 - [x] Balances are **derived** from transactions, not a stored column — *M2-B02 (in M3): the `account_balances` view, opening balance plus actual transactions; every account read takes its balance from it*
 - [ ] Credit-card balances display as negative (owed), never as available credit — *M2-F01 shows a negative balance as negative (minus sign, destructive colour) and adds it to the total as a negative; what makes a card's balance negative is charges against it, which arrive with M3*
 - [x] Excluded accounts are visibly distinguished from spendable ones — *M2-F01: a "Not counted in Safe to Spend" badge*
-- [ ] Dashboard balance tile agrees with the accounts page total
+- [x] Dashboard balance tile agrees with the accounts page total — *M4-B05: `dashboard-metrics.spec.ts` compares them on the demo seed*
 
 **Reachable in:** one click from the dashboard.
 
 ### 2. How much did I earn this month?
 
-- [ ] Monthly income tile shows the current period's income
-- [ ] Transfers between own accounts are **excluded**
-- [ ] Scheduled (future-dated) transactions are **excluded**
-- [ ] A month-over-month delta is shown
-- [ ] Correct on the 1st of the month (a single day elapsed, not a divide-by-zero)
+- [x] Monthly income tile shows the current period's income — *M4-B05: the exact figure on the demo seed, worked out independently of lib/core*
+- [x] Transfers between own accounts are **excluded** — *M4-B05: the seed has transfers this month and the exact figures still match*
+- [x] Scheduled (future-dated) transactions are **excluded** — *M4-B05: the seed's scheduled rows change no figure and are absent from recent transactions*
+- [x] A month-over-month delta is shown — *M4-F01; exact on the demo seed in M4-B05*
+- [ ] Correct on the 1st of the month (a single day elapsed, not a divide-by-zero) — *no division exists (M4-B01), but the E2E runs on today's date; proving the 1st end to end needs a controllable clock, left to `M9-B05`*
 
 **Reachable in:** zero clicks — on the dashboard.
 
 ### 3. How much did I spend?
 
-- [ ] Monthly expenses tile shows the current period's spending
-- [ ] Transfers and scheduled transactions **excluded**
-- [ ] Month-over-month delta shown
-- [ ] Savings tile equals income − expenses (spec §8)
+- [x] Monthly expenses tile shows the current period's spending — *M4-B05*
+- [x] Transfers and scheduled transactions **excluded** — *M4-B05*
+- [x] Month-over-month delta shown — *M4-B05*
+- [x] Savings tile equals income − expenses (spec §8) — *M4-B05*
 
 **Reachable in:** zero clicks.
 
 ### 4. Where did my money go?
 
-- [ ] Spending breakdown by category for the period
+- [x] Spending breakdown by category for the period — *M4-B05: `spending-breakdown.spec.ts`, each category's exact amount on the demo seed*
 - [ ] Category colours come from the user's own category records
-- [ ] Percentage shares sum to **exactly 100%** (largest-remainder rounding)
-- [ ] Clicking a category opens the transactions list filtered to it
-- [ ] An accessible fallback table carries the same numbers
-- [ ] Empty state guides a user with no transactions yet
+- [x] Percentage shares sum to **exactly 100%** (largest-remainder rounding) — *M4-B05: the legend's shares sum to 10,000 basis points*
+- [x] Clicking a category opens the transactions list filtered to it — *M4-B05 (a segment) and M4-F03 (a legend row)*
+- [x] An accessible fallback table carries the same numbers — *M4-F03*
+- [x] Empty state guides a user with no transactions yet — *M4-F03, and M4-F05's first-run checklist*
 
 **Reachable in:** zero clicks. This is the question the product is named after.
 

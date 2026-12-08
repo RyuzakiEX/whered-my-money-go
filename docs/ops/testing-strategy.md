@@ -235,6 +235,15 @@ Properties to rely on:
 - **Never production.** [`guard.mjs`](../../scripts/seed-demo/guard.mjs)
   allows only the local stack and the preview project, and refuses every other
   host.
+- **E2E uses it as the `demo` Playwright project** (M4-B05):
+  `dashboard-metrics.spec.ts` and `spending-breakdown.spec.ts` assert exact
+  figures against it. The `demo-seed` setup project reseeds the demo user
+  first, anchored on today in Asia/Manila, so the app's "this month" is the
+  seed's. The expected figures come from `tests/e2e/demo.ts`, which sums the
+  generator's own rows by hand and deliberately bypasses `lib/core`. Every
+  other spec still makes its own user and runs in parallel. Running E2E
+  locally therefore resets your demo user. CI needs the local stack's
+  service-role key for this, and exports it in `e2e.yml`.
 - **Budgets and goals arrive with their tables**: `M5-B01` and `M6-B01` extend
   the generator.
 
