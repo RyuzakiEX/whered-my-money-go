@@ -221,7 +221,7 @@ principle applies: clarity over commentary.
 ## Function contract
 
 ```typescript
-// lib/core/budgets/types.ts
+// Types: lib/core/types.ts (M5-B03). Functions: lib/core/budgets/.
 
 type CalendarDate = string;  // 'YYYY-MM-DD'
 type Minor = number;         // integer minor units
