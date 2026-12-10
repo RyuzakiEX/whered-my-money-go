@@ -12,6 +12,13 @@
 /** Changing this changes every generated row. Never change it casually. */
 export const DEMO_SEED = 20_260_907;
 
+/** Monthly limits, in centavos, by `[name, type]` of a default category. */
+export const DEMO_BUDGETS = [
+  { category: ['Housing', 'expense'], amountMinor: 20_000_00 },
+  { category: ['Food', 'expense'], amountMinor: 50_000_00 },
+  { category: ['Transportation', 'expense'], amountMinor: 12_000_00 },
+];
+
 export const DEMO_ACCOUNTS = [
   {
     key: 'cash',
@@ -369,5 +376,13 @@ export function generateDemoData(anchor) {
     'Invoice (expected)',
   );
 
-  return { anchor, accounts: DEMO_ACCOUNTS, transactions };
+  // Budgets (M5-B01): the anchor's month and the one before, so "copy last
+  // month's budgets" (M5-B06) has a source. Over budget is the normal case
+  // (m5-budgets.md): Housing is always over, because next month's rent is
+  // paid early within this month; Food usually is; Transportation is under.
+  const budgets = [monthStart(anchor, 1), monthStart(anchor, 0)].flatMap(
+    (periodStart) => DEMO_BUDGETS.map((budget) => ({ ...budget, periodStart })),
+  );
+
+  return { anchor, accounts: DEMO_ACCOUNTS, transactions, budgets };
 }

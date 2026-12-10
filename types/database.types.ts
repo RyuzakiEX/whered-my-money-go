@@ -47,6 +47,26 @@ export type Database = {
                   Relationships: [
                     
                   ]
+                },"budgets": {
+                  Row: {
+                    "amount_minor": number,"category_id": string,"created_at": string,"currency": string,"id": string,"period": Database["public"]['Enums']["budget_period"],"period_start": string,"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount_minor": number,"category_id": string,"created_at"?: string,"currency": string,"id"?: string,"period"?: Database["public"]['Enums']["budget_period"],"period_start": string,"updated_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "amount_minor"?: number,"category_id"?: string,"created_at"?: string,"currency"?: string,"id"?: string,"period"?: Database["public"]['Enums']["budget_period"],"period_start"?: string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "budgets_category_id_fkey"
+      columns: ["category_id"]
+isOneToOne: false
+      referencedRelation: "categories"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"categories": {
                   Row: {
                     "archived_at": string | null,"color": string,"created_at": string,"icon": string,"id": string,"is_default": boolean,"name": string,"type": Database["public"]['Enums']["category_type"],"updated_at": string,"user_id": string
@@ -137,7 +157,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "account_type": "cash"|"bank"|"ewallet"|"credit_card"|"savings"|"other","category_type": "income"|"expense","transaction_type": "income"|"expense"|"transfer","transfer_direction": "out"|"in"
+            "account_type": "cash"|"bank"|"ewallet"|"credit_card"|"savings"|"other","budget_period": "monthly","category_type": "income"|"expense","transaction_type": "income"|"expense"|"transfer","transfer_direction": "out"|"in"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -257,7 +277,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "account_type": ["cash", "bank", "ewallet", "credit_card", "savings", "other"],"category_type": ["income", "expense"],"transaction_type": ["income", "expense", "transfer"],"transfer_direction": ["out", "in"]
+            "account_type": ["cash", "bank", "ewallet", "credit_card", "savings", "other"],"budget_period": ["monthly"],"category_type": ["income", "expense"],"transaction_type": ["income", "expense", "transfer"],"transfer_direction": ["out", "in"]
           }
         }
 } as const

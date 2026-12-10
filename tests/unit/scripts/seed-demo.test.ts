@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DEMO_ACCOUNTS,
+  DEMO_BUDGETS,
   generateDemoData,
   prng,
 } from '@/scripts/seed-demo/generate.mjs';
@@ -13,6 +14,47 @@ import { PREVIEW_HOST, seedTarget } from '@/scripts/seed-demo/guard.mjs';
  */
 
 const ANCHOR = '2026-12-07';
+
+describe('generateDemoData budgets (M5-B01)', () => {
+  it('budgets three expense categories for this month and last month', () => {
+    const { budgets } = generateDemoData(ANCHOR);
+    expect(budgets).toHaveLength(DEMO_BUDGETS.length * 2);
+    expect(new Set(budgets.map((b) => b.periodStart))).toEqual(
+      new Set(['2026-11-01', '2026-12-01']),
+    );
+    for (const budget of budgets) {
+      expect(budget.category[1]).toBe('expense');
+      expect(Number.isSafeInteger(budget.amountMinor)).toBe(true);
+      expect(budget.amountMinor).toBeGreaterThan(0);
+    }
+  });
+
+  it.each([
+    '2026-12-01',
+    '2026-12-07',
+    '2026-12-31',
+    '2027-02-28',
+    '2027-03-02',
+  ])('has at least one budget already over its limit on %s', (anchor) => {
+    const { transactions, budgets } = generateDemoData(anchor);
+    const month = anchor.slice(0, 7);
+    const over = budgets
+      .filter((b) => b.periodStart.startsWith(month))
+      .filter((b) => {
+        const spent = transactions
+          .filter(
+            (t) =>
+              t.type === 'expense' &&
+              t.occurredOn.startsWith(month) &&
+              t.occurredOn <= anchor &&
+              t.category?.[0] === b.category[0],
+          )
+          .reduce((sum, t) => sum + t.amountMinor, 0);
+        return spent > b.amountMinor;
+      });
+    expect(over.length).toBeGreaterThan(0);
+  });
+});
 
 describe('generateDemoData', () => {
   const data = generateDemoData(ANCHOR);
