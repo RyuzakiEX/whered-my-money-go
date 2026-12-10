@@ -183,3 +183,68 @@ export type TransactionRecreate =
         readonly description: string | null;
       };
     };
+
+/**
+ * How long a budget runs. The MVP has calendar months only; the period is a
+ * column so a weekly or yearly budget is a value added here and to the
+ * database enum `budget_period`, not a new table. Must match that enum
+ * exactly — lib/validation/budgets.ts fails to compile if they differ.
+ */
+export const BUDGET_PERIODS = ['monthly'] as const;
+
+export type BudgetPeriod = (typeof BUDGET_PERIODS)[number];
+
+/** A spending limit for one expense category over one period (spec §11). */
+export interface Budget {
+  readonly id: string;
+  /** Always an expense category; the database refuses anything else. */
+  readonly categoryId: string;
+  /** The limit: positive integer minor units of `currency`. */
+  readonly amountMinor: Minor;
+  readonly currency: SupportedCurrency;
+  readonly period: BudgetPeriod;
+  /**
+   * The first day of the period, a calendar date `YYYY-MM-DD` — for a monthly
+   * budget, the 1st of its month, even when created mid-month.
+   */
+  readonly periodStart: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+/**
+ * The status bands of docs/domain/budget-forecasting.md#status-bands, all
+ * four declared now so V2's forecast adds no member a component's exhaustive
+ * switch has not already handled. The MVP's progress computation (M5-B04)
+ * returns only `on_track`, `at_risk`, and `exceeded`; `over` — projected past
+ * the limit, not there yet — needs a forecast.
+ */
+export const BUDGET_STATUSES = [
+  'on_track',
+  'at_risk',
+  'over',
+  'exceeded',
+] as const;
+
+export type BudgetStatus = (typeof BUDGET_STATUSES)[number];
+
+/**
+ * Where a budget stands today (docs/domain/budget-forecasting.md#function-contract).
+ * V2's `BudgetForecast` extends this interface with the projection, so the
+ * components M5 binds to these fields keep working unchanged.
+ */
+export interface BudgetProgress {
+  readonly budgetMinor: Minor;
+  /** Actual expense spend this period up to today; transfers excluded. */
+  readonly spentMinor: Minor;
+  /** `budgetMinor − spentMinor`. Negative when over budget — never clamped. */
+  readonly remainingMinor: Minor;
+  /** Display only, never fed back into arithmetic. May exceed 100. */
+  readonly percentUsed: number;
+  readonly status: BudgetStatus;
+  /** Inclusive of today: 1 on the first of the month, never 0. */
+  readonly daysElapsed: number;
+  readonly daysRemaining: number;
+  /** The real length of the real period: 28 to 31 for a month. */
+  readonly daysInPeriod: number;
+}
