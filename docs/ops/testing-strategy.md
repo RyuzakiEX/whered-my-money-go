@@ -244,8 +244,11 @@ Properties to rely on:
   other spec still makes its own user and runs in parallel. Running E2E
   locally therefore resets your demo user. CI needs the local stack's
   service-role key for this, and exports it in `e2e.yml`.
-- **Budgets and goals arrive with their tables**: `M5-B01` and `M6-B01` extend
-  the generator.
+- **Budgets arrived with their table** (`M5-B01`): Housing ₱20,000, Food
+  ₱50,000 and Transportation ₱12,000, for the anchor's month and the one
+  before. Housing is always over, because next month's rent is paid early
+  within this month, Food usually is, and Transportation is under. Over budget
+  is the normal case, not an edge case. Goals arrive with `M6-B01`.
 
 ## Hosted E2E
 

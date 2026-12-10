@@ -502,6 +502,10 @@ figure.
   and spending with nothing in the history to show why. `updateCategory`
   answers a `conflict` (`category_in_use`). The
   `categories_type_locked_when_used` trigger refuses it for every other writer.
+  Since M5-B01 the trigger also refuses it while a **budget** references the
+  category, even one with no transactions, so a budget can never end up on an
+  income category. `updateCategory` does not yet explain that case; M5-B05
+  adds it.
   The `transactions_category_type_guard` reads the category `for share`, so a
   type change and a transaction insert at the same moment cannot both pass.
   The way out is a new category of the other type. Deleting the old category is
@@ -756,6 +760,7 @@ names to translate a violation into a user-facing message
 |---|---|---|---|
 | `transactions_amount_positive` | `transactions` | `check (amount_minor > 0)` | Sign lives in `type`; a negative amount would make direction ambiguous |
 | `budgets_amount_positive` | `budgets` | `check (amount_minor > 0)` | A zero budget is a deleted budget |
+| `budgets_currency_allowed` | `budgets` | `check (currency in ('PHP', 'USD', 'EUR', 'JPY'))` | The profile allowlist, as `accounts_currency_allowed` (M5-B01) |
 | `goals_target_positive` | `goals` | `check (target_amount_minor > 0)` | |
 | `goal_contributions_amount_positive` | `goal_contributions` | `check (amount_minor > 0)` | |
 | `recurring_amount_positive` | `recurring_transactions` | `check (amount_minor > 0)` | |
@@ -776,7 +781,7 @@ names to translate a violation into a user-facing message
 | `budgets_expense_categories_only` | `budgets` | Trigger-enforced: the referenced category must have `type = 'expense'` | Spec §11 budgets are spending limits. A budget on "Salary" is meaningless, and every progress calculation would need a guard. Implemented as a `before insert or update` trigger rather than a check constraint, because a check constraint cannot reference another table |
 | `transactions_category_type_matches` | `transactions` | Trigger-enforced: an `income` transaction requires an `income` category (or none); `expense` requires `expense` | Prevents "Salary" appearing in the expense breakdown. Same cross-table limitation, same trigger mechanism |
 | `transactions_transfer_group_balanced` | `transactions` | Constraint triggers, deferred to commit: a transfer group is one `out` and one `in` leg, same amount, currency, and date, two different accounts (M3-B09) | A lone or doubled leg is money that left one account and arrived nowhere, or arrived twice. Every balance and Safe to Spend figure built on it is wrong while looking right. See [decision 3](#3-transfer_group_id-uuid-pairs-the-two-legs-of-a-transfer) |
-| `categories_type_locked_when_used` | `categories` | Trigger-enforced: `type` cannot change while any transaction references the category (M3-B08) | The other half of `transactions_category_type_matches`. Checked only on insert, that rule is defeated by changing the category afterwards, which reclassifies history. See [Changing and deleting a category](#changing-and-deleting-a-category) |
+| `categories_type_locked_when_used` | `categories` | Trigger-enforced: `type` cannot change while any transaction or budget references the category (M3-B08; budgets added in M5-B01) | The other half of `transactions_category_type_matches`. Checked only on insert, that rule is defeated by changing the category afterwards, which reclassifies history. See [Changing and deleting a category](#changing-and-deleting-a-category) |
 | `budgets_period_start_is_month_start` | `budgets` | `check (period <> 'monthly' or date_trunc('month', period_start) = period_start)` | Makes `budgets_unique_period` meaningful. Without it, `2026-09-01` and `2026-09-15` are two distinct September budgets |
 | `profiles_currency_allowed` | `profiles` | `check (currency in ('PHP', 'USD', 'EUR', 'JPY'))` | The MVP allowlist (M1-B01). Rejects `php`, unknown codes, and a two-letter code padded by `char(3)`. Other `currency` columns (`accounts`, `transactions`) take the same allowlist when their milestones land, so no row can hold a currency the profile could not |
 | `recurring_no_transfers` | `recurring_transactions` | `check (type <> 'transfer')` | See the table note |
@@ -807,6 +812,7 @@ exist "just in case" cost write throughput and buy nothing.
 | `transactions_account_idx` | `(account_id)` | `account_balances`, per-account history (spec §5), and the restrict check when an account is deleted. Not `(user_id, account_id, occurred_on)` as first planned (M3-B03): an account belongs to one user, so `user_id` adds nothing to the lookup |
 | `transactions_transfer_group_idx` | `(transfer_group_id) where transfer_group_id is not null` | Fetching the sibling leg on edit or delete. Partial — most rows are not transfers, so a full index is mostly dead weight |
 | `budgets_user_period_idx` | `(user_id, period_start)` | "This month's budgets" — every dashboard budget-health render (spec §8) |
+| `budgets_category_idx` | `(category_id)` | The category delete cascade and the category type lock look budgets up by category; `budgets_unique_period` leads with `user_id`, so it cannot serve them (M5-B01) |
 | `recurring_next_on_idx` | `(user_id, next_on) where next_on is not null and not is_paused` | Money Timeline (spec §10) and the future materialisation job. Partial index: ended and paused rules are never scanned, so excluding them keeps it small |
 | `goal_contributions_goal_occurred_idx` | `(goal_id, occurred_on)` | `goal_progress`, and the contribution-rate calculation behind spec §13's projected completion date |
 | `categories_user_type_idx` | `(user_id, type)` | Category pickers, which always filter by transaction type, and the settings list grouped by type. Not partial on `archived_at` (M3-B01): the settings list shows archived categories too, and `categories_unique_name` already leads with `user_id` |
@@ -894,7 +900,9 @@ lands, so a backend task is unambiguous about which file it creates. Protocol:
 | `0011_account_balances_view.sql` | [M3](../../tasks/backlog/m3-transactions-and-categories.md) (M2-B02, moved 2026-11-01) | `account_balances` view with `security_invoker = true`, counting actual transactions only, and the `account_balance(accounts)` computed relationship the account reads embed it through | 0008 |
 | `0011b_dashboard_totals.sql` | [M4](../../tasks/backlog/m4-dashboard-core.md) (M4-B03) | `dashboard_totals(...)`: the dashboard's sums as one jsonb value, security invoker | 0011 |
 | `0012_budgets.sql` | [M5](../../tasks/backlog/m5-budgets.md) | `budgets`, `budgets_unique_period`, `budgets_period_start_is_month_start`, RLS, `budgets_user_period_idx` | 0006 |
-| `0013_budgets_expense_only_guard.sql` | M5 | The expense-category-only trigger | 0012 |
+| `0013_budgets_expense_only_guard.sql` | M5 | The expense-category-only trigger, reading the category `for share`, and `categories_type_locked_when_used` extended to budgets, so a budgeted category cannot become income afterwards | 0012 |
+
+*As built (M5-B01/B02):* `20261210090000_create_budgets.sql`, `20261210090100_budgets_expense_category_guard.sql` and `20261210090200_enable_budgets_rls.sql`, one PR.
 | `0014_goals.sql` | [M6](../../tasks/backlog/m6-goals.md) | `goals` **without** `current_amount`, RLS, indexes, trigger | 0005 |
 | `0015_goal_contributions.sql` | M6 | `goal_contributions`, RLS (incl. cross-table `goal_id` check), `goal_contributions_goal_occurred_idx` | 0014, 0008 |
 | `0016_goal_progress_view.sql` | M6 | `goal_progress` view, `goals_mark_achieved` trigger | 0015 |

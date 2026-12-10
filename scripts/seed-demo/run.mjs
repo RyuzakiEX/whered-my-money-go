@@ -168,7 +168,22 @@ for (let start = 0; start < rows.length;) {
   start = end;
 }
 
+// 6. Budgets (M5-B01), on the categories as the sign-up trigger seeded them.
+await must(
+  admin.from('budgets').insert(
+    data.budgets.map((budget) => ({
+      user_id: userId,
+      category_id: categoryId(budget.category),
+      amount_minor: budget.amountMinor,
+      currency: CURRENCY,
+      period: 'monthly',
+      period_start: budget.periodStart,
+    })),
+  ),
+  'insert budgets',
+);
+
 console.log(
   `Seeded ${DEMO_EMAIL} on ${target}: ${String(accounts.length)} accounts, ` +
-    `${String(rows.length)} transactions, anchor ${anchor}.`,
+    `${String(rows.length)} transactions, ${String(data.budgets.length)} budgets, anchor ${anchor}.`,
 );
