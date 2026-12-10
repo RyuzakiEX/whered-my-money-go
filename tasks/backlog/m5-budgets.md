@@ -32,7 +32,7 @@ see [budget-forecasting.md](../../docs/domain/budget-forecasting.md).
 | [x] | M5-B02 | `[M5][BE] Add RLS with category ownership for budgets` |
 | [x] | M5-B03 | `[M5][SH] Define budget Zod schemas and domain types` |
 | [x] | M5-B04 | `[M5][BE] Implement budget progress computation in lib/core` |
-| [ ] | M5-B05 | `[M5][BE] Implement budget queries and Server Actions` |
+| [x] | M5-B05 | `[M5][BE] Implement budget queries and Server Actions` |
 | [ ] | M5-B06 | `[M5][BE] Implement copy-last-month and period rollover` |
 | [ ] | M5-F01 | `[M5][FE] Build the budget page with progress bars` |
 | [ ] | M5-F02 | `[M5][FE] Build the create and edit budget dialog` |

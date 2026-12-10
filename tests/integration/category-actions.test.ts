@@ -327,6 +327,34 @@ describe('updateCategory', () => {
     expect(updateTag).not.toHaveBeenCalled();
   });
 
+  it('refuses to change the type of a category a budget uses, explaining the budget', async () => {
+    const id = await category(owner.id, 'Budgeted hobby');
+    const { error } = await admin.from('budgets').insert({
+      user_id: owner.id,
+      category_id: id,
+      amount_minor: 100_000,
+      currency: 'PHP',
+      period_start: '2026-12-01',
+    });
+    if (error) throw error;
+    const result = await actions.updateCategory({
+      id,
+      name: 'Budgeted hobby',
+      type: 'income',
+      icon: 'tag',
+    });
+    expect(result).toEqual({
+      ok: false,
+      error: {
+        kind: 'conflict',
+        reason: 'category_in_use',
+        message: CATEGORY_MESSAGES.typeLockedByBudget('expense'),
+      },
+    });
+    expect((await categoryRow(id))?.type).toBe('expense');
+    expect(updateTag).not.toHaveBeenCalled();
+  });
+
   it('still renames a category in use when the type stays', async () => {
     const id = await category(owner.id, 'Hobbies');
     await expenseUnder(owner.id, wallet, id);

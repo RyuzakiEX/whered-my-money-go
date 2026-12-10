@@ -40,6 +40,12 @@ export const BUDGET_MESSAGES = {
   idInvalid: "We couldn't find that budget.",
   periodInvalid: 'Pick a month between 2000 and 2099.',
   periodNotMonthStart: 'Budgets run by calendar month. Pick the 1st.',
+  // Server-side checks (M5-B05): they need the category or budget row.
+  duplicate:
+    'You already have a budget for this category this month. Edit that one instead.',
+  categoryNotExpense:
+    'That category is for income. Budgets are for spending, so pick a spending category.',
+  categoryArchived: 'That category is archived. Pick another one.',
 } as const;
 
 /** A budget row's period, for the budget mapper (M5-B05) rather than for input. */

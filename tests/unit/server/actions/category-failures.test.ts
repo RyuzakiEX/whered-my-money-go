@@ -76,6 +76,15 @@ const TYPE_LOCKED = {
   },
 };
 
+const TYPE_LOCKED_BY_BUDGET = {
+  ok: false,
+  error: {
+    kind: 'conflict',
+    reason: 'category_in_use',
+    message: CATEGORY_MESSAGES.typeLockedByBudget('expense'),
+  },
+};
+
 let stderr: MockInstance<typeof console.error>;
 beforeEach(() => {
   getClaims.mockReset();
@@ -100,6 +109,16 @@ describe('the action checks before it writes', () => {
   it('refuses a type change on a category in use without attempting a write', async () => {
     results = [ownedExpense, { count: 2, error: null }];
     expect(await actions.updateCategory(update)).toEqual(TYPE_LOCKED);
+    expect(writes).toEqual([]);
+  });
+
+  it('refuses a type change on a category a budget uses without attempting a write', async () => {
+    results = [
+      ownedExpense,
+      { count: 0, error: null },
+      { count: 1, error: null },
+    ];
+    expect(await actions.updateCategory(update)).toEqual(TYPE_LOCKED_BY_BUDGET);
     expect(writes).toEqual([]);
   });
 
@@ -146,6 +165,7 @@ describe('when the database changes between the re-check and the write', () => {
     results = [
       ownedExpense,
       { count: 0, error: null },
+      { count: 0, error: null },
       {
         data: null,
         error: {
@@ -158,9 +178,27 @@ describe('when the database changes between the re-check and the write', () => {
     expect(updateTag).not.toHaveBeenCalled();
   });
 
+  it('a budget set on the category after the counts gets the budget conflict', async () => {
+    results = [
+      ownedExpense,
+      { count: 0, error: null },
+      { count: 0, error: null },
+      {
+        data: null,
+        error: {
+          code: '23514',
+          message: `category type cannot change while budgets use it (category ${ID})`,
+        },
+      },
+    ];
+    expect(await actions.updateCategory(update)).toEqual(TYPE_LOCKED_BY_BUDGET);
+    expect(updateTag).not.toHaveBeenCalled();
+  });
+
   it('an update whose row vanished answers not_found', async () => {
     results = [
       ownedExpense,
+      { count: 0, error: null },
       { count: 0, error: null },
       { data: [], error: null },
     ];
@@ -183,6 +221,7 @@ describe('when the database changes between the re-check and the write', () => {
   it('some other check violation is unexpected, not a guess', async () => {
     results = [
       ownedExpense,
+      { count: 0, error: null },
       { count: 0, error: null },
       {
         data: null,

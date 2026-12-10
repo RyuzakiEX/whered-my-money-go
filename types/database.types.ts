@@ -149,6 +149,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: true
       } },
+"budget_spend":
+{ Args: { "p_period_end": string,"p_period_start": string,"p_today": string }; Returns: Json
+                           },
 "dashboard_totals":
 { Args: { "p_period_end": string,"p_period_start": string,"p_prior_end": string,"p_prior_start": string,"p_range_from": string,"p_range_to": string,"p_today": string }; Returns: Json
                            },
