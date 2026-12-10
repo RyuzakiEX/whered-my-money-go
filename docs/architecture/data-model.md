@@ -734,6 +734,24 @@ budget's progress; categories in the result with no budget are the page's
 "unbudgeted spending" list. Security invoker, filters on `auth.uid()`,
 executable by `authenticated` only.
 
+### `copy_budgets(...)` — copy last month
+
+M5-B06. Copies the caller's budgets of `p_from` into `p_to` in **one SQL
+statement** (one transaction), with `on conflict on constraint
+budgets_unique_period do nothing`: a category already budgeted in the target
+is skipped, not overwritten and not an error, so a second run copies nothing.
+Only budgets in `p_currency` (the profile's) on an active expense category are
+copied; everything else counts as skipped, so the returned
+`{copied, skipped}` always adds up to the source period's budgets. Security
+invoker — the insert passes the same cross-table policy and expense-only
+trigger as any budget write.
+
+Which periods may be written is decided by the action in the user's timezone,
+not here: **this month and next** take new budgets (by create or copy); a past
+month is read-only history, and anything beyond next month is not plannable
+yet (`lib/core/budgets/period.ts`). Existing budgets can still be edited or
+deleted in any month.
+
 ### `goal_progress` — a goal's saved amount (M6)
 
 ```sql
@@ -917,6 +935,7 @@ lands, so a backend task is unambiguous about which file it creates. Protocol:
 | `0012_budgets.sql` | [M5](../../tasks/backlog/m5-budgets.md) | `budgets`, `budgets_unique_period`, `budgets_period_start_is_month_start`, RLS, `budgets_user_period_idx` | 0006 |
 | `0013_budgets_expense_only_guard.sql` | M5 | The expense-category-only trigger, reading the category `for share`, and `categories_type_locked_when_used` extended to budgets, so a budgeted category cannot become income afterwards | 0012 |
 | `0013b_budget_spend.sql` | M5 (M5-B05) | `budget_spend(...)`: a period's actual expense sums per category as one jsonb value, security invoker | 0013 |
+| `0013c_copy_budgets.sql` | M5 (M5-B06) | `copy_budgets(...)`: copy one period's budgets into another in one statement, skipping categories already budgeted | 0013 |
 
 | `0014_goals.sql` | [M6](../../tasks/backlog/m6-goals.md) | `goals` **without** `current_amount`, RLS, indexes, trigger | 0005 |
 | `0015_goal_contributions.sql` | M6 | `goal_contributions`, RLS (incl. cross-table `goal_id` check), `goal_contributions_goal_occurred_idx` | 0014, 0008 |
@@ -927,7 +946,8 @@ lands, so a backend task is unambiguous about which file it creates. Protocol:
 *As built (M5):* `20261210090000_create_budgets.sql`,
 `20261210090100_budgets_expense_category_guard.sql` and
 `20261210090200_enable_budgets_rls.sql` (M5-B01/B02, one PR);
-`20261211090000_create_budget_spend.sql` (M5-B05).
+`20261211090000_create_budget_spend.sql` (M5-B05);
+`20261211090100_create_copy_budgets.sql` (M5-B06).
 
 Three ordering rules that are non-obvious and cost real time when broken:
 

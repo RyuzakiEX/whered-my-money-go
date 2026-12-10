@@ -43,22 +43,35 @@ function query(): unknown {
 
 vi.mock('@/lib/server/supabase/server', () => ({
   createServerSupabaseClient: () =>
-    Promise.resolve({ auth: { getClaims }, from: () => query() }),
+    Promise.resolve({
+      auth: { getClaims },
+      from: () => query(),
+      rpc: () =>
+        Promise.resolve(results.shift() ?? { data: null, error: null }),
+    }),
 }));
 const updateTag = vi.fn();
 vi.mock('next/cache', () => ({ updateTag }));
 
 const actions = await import('@/lib/server/actions/budgets');
 const { BUDGET_MESSAGES } = await import('@/lib/validation/budgets');
+const { budgetPeriodOf } = await import('@/lib/core/budgets/period');
+const { todayIn } = await import('@/lib/utils/today');
+
+/** This month in the profile's timezone: inside the writable window. */
+const THIS_MONTH = budgetPeriodOf(todayIn('Asia/Manila')).periodStart;
 
 const ID = '0b6f3a4e-8f1c-4c2a-9d3e-5a7b8c9d0e1f';
 const CATEGORY = '5c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
 const create = {
   categoryId: CATEGORY,
   amount: '1,000',
-  periodStart: '2026-12-01',
+  periodStart: THIS_MONTH,
 };
-const profile = { data: { currency: 'PHP' }, error: null };
+const profile = {
+  data: { currency: 'PHP', timezone: 'Asia/Manila' },
+  error: null,
+};
 const expenseCategory = {
   data: { type: 'expense', archived_at: null },
   error: null,
@@ -246,5 +259,36 @@ describe('when the database refuses the write', () => {
     ];
     await actions.createBudget({ ...create, amount: '98,765.43' });
     expect(logged()).not.toMatch(/98765|98,765|9876543/);
+  });
+});
+
+describe('copyBudgetsFromPeriod', () => {
+  const copy = {
+    fromPeriodStart: budgetPeriodOf('2026-01-15').periodStart,
+    toPeriodStart: THIS_MONTH,
+  };
+
+  it('reports the counts the function returns', async () => {
+    results = [profile, { data: { copied: 3, skipped: 1 }, error: null }];
+    expect(await actions.copyBudgetsFromPeriod(copy)).toEqual({
+      ok: true,
+      data: { copied: 3, skipped: 1 },
+    });
+  });
+
+  it('answers unexpected when the copy fails, logging only the code', async () => {
+    results = [
+      profile,
+      { data: null, error: { code: '40001', message: 'serialization detail' } },
+    ];
+    expect(await actions.copyBudgetsFromPeriod(copy)).toEqual(UNEXPECTED);
+    expect(logged()).toContain('40001');
+    expect(logged()).not.toContain('serialization detail');
+    expect(updateTag).not.toHaveBeenCalled();
+  });
+
+  it('answers unexpected for a result it cannot read, rather than guessing counts', async () => {
+    results = [profile, { data: { copied: -1 }, error: null }];
+    expect(await actions.copyBudgetsFromPeriod(copy)).toEqual(UNEXPECTED);
   });
 });

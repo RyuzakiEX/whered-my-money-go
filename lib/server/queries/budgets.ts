@@ -15,11 +15,15 @@
 import { cache } from 'react';
 
 import {
+  budgetPeriodAccess,
+  budgetPeriodOf,
+  type BudgetPeriodAccess,
+} from '@/lib/core/budgets/period';
+import {
   budgetSpentByCategory,
   computeBudgetProgress,
 } from '@/lib/core/budgets/progress';
 import { assertCalendarDate, endOfMonth } from '@/lib/core/dates/calendar-date';
-import { presetRange } from '@/lib/core/dates/date-range';
 import { sumMinor } from '@/lib/core/money/arithmetic';
 import type { SupportedCurrency } from '@/lib/core/money/currency';
 import type { Minor } from '@/lib/core/money/parse';
@@ -40,6 +44,14 @@ export interface BudgetPeriodView {
   readonly currency: SupportedCurrency;
   readonly periodStart: string;
   readonly periodEnd: string;
+  /** Where the period stands against today: past, current, next, or beyond. */
+  readonly access: BudgetPeriodAccess;
+  /**
+   * The contract for the page (M5-B06): a past period — and one beyond next
+   * month — takes no new budgets, so it is shown read-only. Creating and
+   * copying hold the same rule server-side.
+   */
+  readonly readOnly: boolean;
   /** One per budget, ordered by category name. */
   readonly items: readonly BudgetListItem[];
   /**
@@ -60,6 +72,19 @@ export interface BudgetPeriodView {
     /** budget − spent; negative when over, never clamped. */
     readonly remainingMinor: Minor;
   };
+}
+
+/**
+ * The user's current budget period, resolved from their timezone — never the
+ * server's or UTC's: at 00:30 on the 1st in Manila it is already the new
+ * month, though UTC is still on the last day of the old one
+ * (docs/domain/recurrence.md#the-timezone-rule).
+ */
+export function currentBudgetPeriod(
+  timeZone: string,
+  now: Date = new Date(),
+): string {
+  return budgetPeriodOf(todayIn(timeZone, now)).periodStart;
 }
 
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -94,8 +119,7 @@ export const listBudgets = cache(async function listBudgets(
   if (!profile) return null;
 
   const today = todayIn(profile.timezone);
-  const periodStart =
-    requestedPeriodStart ?? presetRange('this-month', today).from;
+  const periodStart = requestedPeriodStart ?? budgetPeriodOf(today).periodStart;
   assertCalendarDate(periodStart, 'periodStart');
   if (!isMonthStart(periodStart)) {
     throw new RangeError(`periodStart must be the 1st: ${periodStart}`);
@@ -165,11 +189,15 @@ export const listBudgets = cache(async function listBudgets(
   const budgetMinor = sumMinor(items.map((i) => i.progress.budgetMinor));
   const spentMinor = sumMinor(items.map((i) => i.progress.spentMinor));
 
+  const access = budgetPeriodAccess(periodStart, today);
+
   return {
     today,
     currency,
     periodStart,
     periodEnd,
+    access,
+    readOnly: access === 'past' || access === 'beyond',
     items,
     unbudgeted,
     otherCurrency,

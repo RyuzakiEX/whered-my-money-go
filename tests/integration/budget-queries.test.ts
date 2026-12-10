@@ -10,7 +10,7 @@ import {
   vi,
 } from 'vitest';
 
-import { addDays } from '@/lib/core/dates/calendar-date';
+import { addDays, endOfMonth } from '@/lib/core/dates/calendar-date';
 import { presetRange } from '@/lib/core/dates/date-range';
 import { MixedCurrencyError } from '@/lib/core/money/arithmetic';
 import { todayIn } from '@/lib/utils/today';
@@ -38,7 +38,8 @@ vi.mock('next/headers', () => ({
 const { createAdminClient } = await import('@/lib/server/supabase/admin');
 const { createServerSupabaseClient } =
   await import('@/lib/server/supabase/server');
-const { listBudgets } = await import('@/lib/server/queries/budgets');
+const { currentBudgetPeriod, listBudgets } =
+  await import('@/lib/server/queries/budgets');
 
 const admin = createAdminClient();
 const password = `pw-${randomUUID()}`;
@@ -460,5 +461,60 @@ describe('listBudgets', () => {
       'aardvark care',
       'Food',
     ]);
+  });
+});
+
+describe('the current period (M5-B06)', () => {
+  // 2026-09-30T16:30Z is 00:30 on 1 October in Manila (UTC+8), and still the
+  // last evening of September in UTC.
+  const manilaMidnightPast = new Date('2026-09-30T16:30:00Z');
+  const justBefore = new Date('2026-09-30T15:59:59Z');
+
+  it("begins at the user's midnight, not UTC's", () => {
+    expect(currentBudgetPeriod('Asia/Manila', manilaMidnightPast)).toBe(
+      '2026-10-01',
+    );
+    expect(currentBudgetPeriod('UTC', manilaMidnightPast)).toBe('2026-09-01');
+  });
+
+  it('is still the old month one second before the user’s midnight', () => {
+    expect(currentBudgetPeriod('Asia/Manila', justBefore)).toBe('2026-09-01');
+  });
+
+  it('runs behind UTC for a user west of it', () => {
+    // 03:00Z on 1 October is still 30 September in New York.
+    expect(
+      currentBudgetPeriod('America/New_York', new Date('2026-10-01T03:00:00Z')),
+    ).toBe('2026-09-01');
+  });
+});
+
+describe('read-only periods (M5-B06)', () => {
+  beforeEach(async () => {
+    await signInAs(owner.email);
+  });
+
+  it('marks this month and next writable', async () => {
+    expect(await listBudgets()).toMatchObject({
+      access: 'current',
+      readOnly: false,
+    });
+    const next = addDays(period.to, 1);
+    expect(await listBudgets(next)).toMatchObject({
+      access: 'next',
+      readOnly: false,
+    });
+  });
+
+  it('marks a past period read-only, and one beyond next month too', async () => {
+    expect(await listBudgets(prior.from)).toMatchObject({
+      access: 'past',
+      readOnly: true,
+    });
+    const afterNext = addDays(endOfMonth(addDays(period.to, 1)), 1);
+    expect(await listBudgets(afterNext)).toMatchObject({
+      access: 'beyond',
+      readOnly: true,
+    });
   });
 });

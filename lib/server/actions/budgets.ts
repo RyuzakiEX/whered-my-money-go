@@ -17,8 +17,11 @@
 //
 // Writes name every column. Client input is never spread into a row.
 
+import { z } from 'zod';
+
 import { isSupportedCurrency } from '@/lib/core/money/currency';
 import type { SupportedCurrency } from '@/lib/core/money/currency';
+import { budgetPeriodAccess } from '@/lib/core/budgets/period';
 import { SessionError, sessionUserId } from '@/lib/server/auth/session';
 import { revalidateForBudgetChange } from '@/lib/server/cache/revalidate';
 import { logger, newRequestId } from '@/lib/server/logger';
@@ -29,19 +32,34 @@ import {
   type ActionResult,
 } from '@/lib/server/result';
 import { createServerSupabaseClient } from '@/lib/server/supabase/server';
+import { todayIn } from '@/lib/utils/today';
 import {
   BUDGET_MESSAGES,
+  budgetCopySchema,
   budgetCreateSchema,
   budgetIdSchema,
   budgetUpdateSchema,
 } from '@/lib/validation/budgets';
 
 type ServerClient = Awaited<ReturnType<typeof createServerSupabaseClient>>;
-type BudgetAction = 'createBudget' | 'updateBudget' | 'deleteBudget';
+type BudgetAction =
+  'createBudget' | 'updateBudget' | 'deleteBudget' | 'copyBudgetsFromPeriod';
 
 /** What every budget action returns: the budget it acted on. */
 export interface BudgetRef {
   id: string;
+}
+
+/** What copying a period returns, for the UI to report. */
+export interface BudgetCopyResult {
+  /** Budgets created in the target period. */
+  copied: number;
+  /**
+   * Source budgets not copied: the category was already budgeted in the
+   * target, or is no longer an active expense category, or the budget is in
+   * a currency other than the profile's.
+   */
+  skipped: number;
 }
 
 /** A step either produces its value or the envelope to return instead. */
@@ -94,11 +112,7 @@ async function start(action: BudgetAction): Promise<Step<Context>> {
   return { value: { ...base, userId } };
 }
 
-function succeeded(
-  ctx: Context,
-  event: string,
-  id: string,
-): ActionResult<BudgetRef> {
+function succeeded<T>(ctx: Context, event: string, data: T): ActionResult<T> {
   revalidateForBudgetChange(ctx.userId);
   logger.info(event, {
     requestId: ctx.requestId,
@@ -106,17 +120,23 @@ function succeeded(
     action: ctx.action,
     outcome: 'success',
   });
-  return ok({ id });
+  return ok(data);
 }
 
 const fieldError = (field: string, message: string) =>
   fail({ kind: 'validation', fields: { [field]: [message] } });
 
-/** A new budget takes the profile's currency, never the client's. */
-async function profileCurrency(ctx: Context): Promise<Step<SupportedCurrency>> {
+/**
+ * A new budget takes the profile's currency, never the client's, and the
+ * profile's timezone decides the user's today — so which months are writable
+ * turns over at the user's midnight, not the server's.
+ */
+async function profileSettings(
+  ctx: Context,
+): Promise<Step<{ currency: SupportedCurrency; today: string }>> {
   const { data, error } = await ctx.supabase
     .from('profiles')
-    .select('currency')
+    .select('currency, timezone')
     .eq('id', ctx.userId)
     .maybeSingle();
   if (error || !data || !isSupportedCurrency(data.currency)) {
@@ -128,7 +148,28 @@ async function profileCurrency(ctx: Context): Promise<Step<SupportedCurrency>> {
       ),
     };
   }
-  return { value: data.currency };
+  return {
+    value: { currency: data.currency, today: todayIn(data.timezone) },
+  };
+}
+
+/**
+ * The writable window: this month or next. A past month is history, and a
+ * month further ahead is not plannable yet (M5-B06).
+ */
+function closedPeriod(
+  periodStart: string,
+  today: string,
+  field: string,
+): ActionResult<never> | null {
+  switch (budgetPeriodAccess(periodStart, today)) {
+    case 'past':
+      return fieldError(field, BUDGET_MESSAGES.periodClosed);
+    case 'beyond':
+      return fieldError(field, BUDGET_MESSAGES.periodTooFar);
+    default:
+      return null;
+  }
 }
 
 /**
@@ -204,12 +245,16 @@ export async function createBudget(
   if ('failure' in started) return started.failure;
   const ctx = started.value;
 
-  const currency = await profileCurrency(ctx);
-  if ('failure' in currency) return currency.failure;
+  const settings = await profileSettings(ctx);
+  if ('failure' in settings) return settings.failure;
+  const { currency, today } = settings.value;
 
-  const parsed = budgetCreateSchema(currency.value).safeParse(input);
+  const parsed = budgetCreateSchema(currency).safeParse(input);
   if (!parsed.success) return validationError(parsed.error);
   const { categoryId, amountMinor, periodStart } = parsed.data;
+
+  const closed = closedPeriod(periodStart, today, 'periodStart');
+  if (closed) return closed;
 
   const refused = await checkCategory(ctx, categoryId);
   if (refused) return refused;
@@ -220,14 +265,14 @@ export async function createBudget(
       user_id: ctx.userId,
       category_id: categoryId,
       amount_minor: amountMinor,
-      currency: currency.value,
+      currency,
       period: 'monthly',
       period_start: periodStart,
     })
     .select('id')
     .single();
   if (error) return writeFailure(ctx, error, categoryId);
-  return succeeded(ctx, 'budget.created', data.id);
+  return succeeded(ctx, 'budget.created', { id: data.id });
 }
 
 /**
@@ -278,7 +323,7 @@ export async function updateBudget(
   }
   // Deleted between the re-check and the write.
   if (data.length !== 1) return BUDGET_NOT_FOUND;
-  return succeeded(ctx, 'budget.updated', id);
+  return succeeded(ctx, 'budget.updated', { id });
 }
 
 /** Deletes a budget. Its category and every transaction are untouched. */
@@ -303,5 +348,52 @@ export async function deleteBudget(
     .select('id');
   if (error) return unexpected(ctx, 'budget.write_failed', error.code);
   if (data.length !== 1) return BUDGET_NOT_FOUND;
-  return succeeded(ctx, 'budget.deleted', id);
+  return succeeded(ctx, 'budget.deleted', { id });
+}
+
+/** copy_budgets' result: two non-negative counts, parsed rather than cast. */
+const copyResultSchema = z.object({
+  copied: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative(),
+});
+
+/**
+ * "Copy last month": duplicates `fromPeriodStart`'s budgets into
+ * `toPeriodStart`, skipping any category already budgeted there instead of
+ * failing, and reports how many were copied and skipped. One SQL statement
+ * (copy_budgets), so the copy lands whole or not at all; idempotent, because
+ * a second run finds every category already budgeted. The source rows are the
+ * caller's own — RLS and the function's auth.uid() filter both see to it.
+ */
+export async function copyBudgetsFromPeriod(
+  input: unknown,
+): Promise<ActionResult<BudgetCopyResult>> {
+  const started = await start('copyBudgetsFromPeriod');
+  if ('failure' in started) return started.failure;
+  const ctx = started.value;
+
+  const settings = await profileSettings(ctx);
+  if ('failure' in settings) return settings.failure;
+  const { currency, today } = settings.value;
+
+  const parsed = budgetCopySchema.safeParse(input);
+  if (!parsed.success) return validationError(parsed.error);
+  const { fromPeriodStart, toPeriodStart } = parsed.data;
+
+  const closed = closedPeriod(toPeriodStart, today, 'toPeriodStart');
+  if (closed) return closed;
+
+  const { data, error } = await ctx.supabase.rpc('copy_budgets', {
+    p_from: fromPeriodStart,
+    p_to: toPeriodStart,
+    p_currency: currency,
+  });
+  if (error) return unexpected(ctx, 'budget.copy_failed', error.code);
+  const counts = copyResultSchema.safeParse(data);
+  if (!counts.success) {
+    return unexpected(ctx, 'budget.copy_unreadable', 'bad_shape');
+  }
+  // Invalidated even when nothing was copied, so a page showing a stale
+  // target refreshes to the truth.
+  return succeeded(ctx, 'budget.copied', counts.data);
 }

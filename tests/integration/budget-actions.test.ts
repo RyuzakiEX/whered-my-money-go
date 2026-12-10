@@ -39,6 +39,15 @@ const actions = await import('@/lib/server/actions/budgets');
 const { tags } = await import('@/lib/server/cache/tags');
 const { BUDGET_MESSAGES } = await import('@/lib/validation/budgets');
 const { AMOUNT_MESSAGES } = await import('@/lib/validation/money');
+const { budgetPeriodOf, shiftPeriod } =
+  await import('@/lib/core/budgets/period');
+const { todayIn } = await import('@/lib/utils/today');
+
+// The profile's timezone is Asia/Manila (the default), so its months are
+// the writable window's: this month and next.
+const THIS_MONTH = budgetPeriodOf(todayIn('Asia/Manila')).periodStart;
+const NEXT_MONTH = shiftPeriod(THIS_MONTH, 1);
+const LAST_MONTH = shiftPeriod(THIS_MONTH, -1);
 
 const admin = createAdminClient();
 const password = `pw-${randomUUID()}`;
@@ -115,6 +124,7 @@ let other: { id: string; email: string };
 let food: string;
 let transport: string;
 let salary: string;
+let shopping: string;
 let otherFood: string;
 
 beforeAll(async () => {
@@ -123,6 +133,7 @@ beforeAll(async () => {
   food = await seeded(owner.id, 'Food');
   transport = await seeded(owner.id, 'Transportation');
   salary = await seeded(owner.id, 'Salary');
+  shopping = await seeded(owner.id, 'Shopping');
   otherFood = await seeded(other.id, 'Food');
 });
 
@@ -165,7 +176,7 @@ describe('createBudget', () => {
     const result = await actions.createBudget({
       categoryId: food,
       amount: '10,000',
-      periodStart: '2026-11-01',
+      periodStart: NEXT_MONTH,
     });
     if (!result.ok) throw new Error(JSON.stringify(result.error));
     expect(await budgetRow(result.data.id)).toEqual({
@@ -174,17 +185,17 @@ describe('createBudget', () => {
       amount_minor: 1_000_000,
       currency: 'PHP',
       period: 'monthly',
-      period_start: '2026-11-01',
+      period_start: NEXT_MONTH,
     });
     expectInvalidated(owner.id);
   });
 
   it('maps a duplicate to a friendly field error, not the constraint name', async () => {
-    await budget(owner.id, transport, '2026-10-01');
+    await budget(owner.id, transport, THIS_MONTH);
     const result = await actions.createBudget({
       categoryId: transport,
       amount: '4,000',
-      periodStart: '2026-10-01',
+      periodStart: THIS_MONTH,
     });
     expect(result).toEqual(fieldError('categoryId', BUDGET_MESSAGES.duplicate));
     expect(JSON.stringify(result)).not.toContain('budgets_unique_period');
@@ -195,7 +206,7 @@ describe('createBudget', () => {
     const result = await actions.createBudget({
       categoryId: salary,
       amount: '1,000',
-      periodStart: '2026-12-01',
+      periodStart: THIS_MONTH,
     });
     expect(result).toEqual(
       fieldError('categoryId', BUDGET_MESSAGES.categoryNotExpense),
@@ -211,7 +222,7 @@ describe('createBudget', () => {
     const result = await actions.createBudget({
       categoryId: otherFood,
       amount: '1,000',
-      periodStart: '2026-12-01',
+      periodStart: THIS_MONTH,
     });
     expect(result).toEqual(CATEGORY_NOT_FOUND);
     const { count } = await admin
@@ -226,7 +237,7 @@ describe('createBudget', () => {
       await actions.createBudget({
         categoryId: randomUUID(),
         amount: '1,000',
-        periodStart: '2026-12-01',
+        periodStart: THIS_MONTH,
       }),
     ).toEqual(CATEGORY_NOT_FOUND);
   });
@@ -248,7 +259,7 @@ describe('createBudget', () => {
       await actions.createBudget({
         categoryId: data.id,
         amount: '1,000',
-        periodStart: '2026-12-01',
+        periodStart: THIS_MONTH,
       }),
     ).toEqual(fieldError('categoryId', BUDGET_MESSAGES.categoryArchived));
   });
@@ -258,7 +269,7 @@ describe('createBudget', () => {
       await actions.createBudget({
         categoryId: food,
         amount: '0',
-        periodStart: '2026-12-01',
+        periodStart: THIS_MONTH,
       }),
     ).toEqual(fieldError('amount', AMOUNT_MESSAGES.notPositive));
   });
@@ -266,9 +277,9 @@ describe('createBudget', () => {
   it('refuses a submitted user_id or currency: neither is input', async () => {
     for (const extra of [{ user_id: other.id }, { currency: 'USD' }]) {
       const result = await actions.createBudget({
-        categoryId: food,
+        categoryId: shopping,
         amount: '1,000',
-        periodStart: '2026-09-01',
+        periodStart: THIS_MONTH,
         ...extra,
       });
       expect(result.ok).toBe(false);
@@ -276,8 +287,7 @@ describe('createBudget', () => {
     const { count } = await admin
       .from('budgets')
       .select('id', { count: 'exact', head: true })
-      .eq('user_id', owner.id)
-      .eq('period_start', '2026-09-01');
+      .eq('category_id', shopping);
     expect(count).toBe(0);
   });
 
@@ -287,7 +297,7 @@ describe('createBudget', () => {
       await actions.createBudget({
         categoryId: food,
         amount: '1,000',
-        periodStart: '2026-12-01',
+        periodStart: THIS_MONTH,
       }),
     ).toEqual({ ok: false, error: { kind: 'unauthenticated' } });
   });
@@ -408,5 +418,174 @@ describe('deleteBudget', () => {
   it('refuses a malformed id as a validation error', async () => {
     const result = await actions.deleteBudget({ id: 'nope' });
     expect(result).toEqual(fieldError('id', BUDGET_MESSAGES.idInvalid));
+  });
+});
+
+describe('the writable window (M5-B06)', () => {
+  it('refuses a budget more than one month ahead', async () => {
+    const result = await actions.createBudget({
+      categoryId: shopping,
+      amount: '1,000',
+      periodStart: shiftPeriod(THIS_MONTH, 2),
+    });
+    expect(result).toEqual(
+      fieldError('periodStart', BUDGET_MESSAGES.periodTooFar),
+    );
+    expect(updateTag).not.toHaveBeenCalled();
+  });
+
+  it('refuses a new budget in a month that is over', async () => {
+    expect(
+      await actions.createBudget({
+        categoryId: shopping,
+        amount: '1,000',
+        periodStart: LAST_MONTH,
+      }),
+    ).toEqual(fieldError('periodStart', BUDGET_MESSAGES.periodClosed));
+  });
+});
+
+describe('copyBudgetsFromPeriod', () => {
+  let copier: { id: string; email: string };
+  let copierFood: string;
+  let copierTransport: string;
+  let copierShopping: string;
+  let retired: string;
+
+  beforeAll(async () => {
+    copier = await createUser();
+    copierFood = await seeded(copier.id, 'Food');
+    copierTransport = await seeded(copier.id, 'Transportation');
+    copierShopping = await seeded(copier.id, 'Shopping');
+    const { data, error } = await admin
+      .from('categories')
+      .insert({
+        user_id: copier.id,
+        name: 'Retired',
+        type: 'expense',
+        icon: 'tag',
+      })
+      .select('id')
+      .single();
+    if (error) throw error;
+    retired = data.id;
+
+    // Last month: four budgets, only one of which can be copied.
+    await budget(copier.id, copierFood, LAST_MONTH, 1_000_000);
+    await budget(copier.id, copierTransport, LAST_MONTH, 400_000);
+    await budget(copier.id, copierShopping, LAST_MONTH, 50_000, 'USD');
+    await budget(copier.id, retired, LAST_MONTH, 30_000);
+    await admin
+      .from('categories')
+      .update({ archived_at: new Date().toISOString() })
+      .eq('id', retired);
+    // This month already budgets Transportation, differently.
+    await budget(copier.id, copierTransport, THIS_MONTH, 999);
+  });
+
+  beforeEach(async () => {
+    await signInAs(copier.email);
+  });
+
+  async function amounts(periodStart: string) {
+    const { data, error } = await admin
+      .from('budgets')
+      .select('category_id, amount_minor, currency')
+      .eq('user_id', copier.id)
+      .eq('period_start', periodStart);
+    if (error) throw error;
+    return new Map(data.map((r) => [r.category_id, r]));
+  }
+
+  it('copies last month into this one, skipping what it cannot or need not copy', async () => {
+    const result = await actions.copyBudgetsFromPeriod({
+      fromPeriodStart: LAST_MONTH,
+      toPeriodStart: THIS_MONTH,
+    });
+    // Food copied; Transportation already budgeted, Shopping in USD, and the
+    // archived category skipped.
+    expect(result).toEqual({ ok: true, data: { copied: 1, skipped: 3 } });
+    const now = await amounts(THIS_MONTH);
+    expect(now.get(copierFood)).toEqual({
+      category_id: copierFood,
+      amount_minor: 1_000_000,
+      currency: 'PHP',
+    });
+    // The existing budget is kept, not overwritten.
+    expect(now.get(copierTransport)?.amount_minor).toBe(999);
+    expect(now.has(copierShopping)).toBe(false);
+    expect(now.has(retired)).toBe(false);
+    expectInvalidated(copier.id);
+  });
+
+  it('is idempotent: a second run copies nothing', async () => {
+    const before = await amounts(THIS_MONTH);
+    expect(
+      await actions.copyBudgetsFromPeriod({
+        fromPeriodStart: LAST_MONTH,
+        toPeriodStart: THIS_MONTH,
+      }),
+    ).toEqual({ ok: true, data: { copied: 0, skipped: 4 } });
+    expect(await amounts(THIS_MONTH)).toEqual(before);
+  });
+
+  it('copies into next month too', async () => {
+    expect(
+      await actions.copyBudgetsFromPeriod({
+        fromPeriodStart: THIS_MONTH,
+        toPeriodStart: NEXT_MONTH,
+      }),
+    ).toEqual({ ok: true, data: { copied: 2, skipped: 0 } });
+  });
+
+  it('refuses a target in the past or more than a month ahead, writing nothing', async () => {
+    expect(
+      await actions.copyBudgetsFromPeriod({
+        fromPeriodStart: THIS_MONTH,
+        toPeriodStart: LAST_MONTH,
+      }),
+    ).toEqual(fieldError('toPeriodStart', BUDGET_MESSAGES.periodClosed));
+    expect(
+      await actions.copyBudgetsFromPeriod({
+        fromPeriodStart: THIS_MONTH,
+        toPeriodStart: shiftPeriod(THIS_MONTH, 2),
+      }),
+    ).toEqual(fieldError('toPeriodStart', BUDGET_MESSAGES.periodTooFar));
+    expect((await amounts(shiftPeriod(THIS_MONTH, 2))).size).toBe(0);
+  });
+
+  it('refuses copying a month onto itself', async () => {
+    expect(
+      await actions.copyBudgetsFromPeriod({
+        fromPeriodStart: THIS_MONTH,
+        toPeriodStart: THIS_MONTH,
+      }),
+    ).toEqual(fieldError('fromPeriodStart', BUDGET_MESSAGES.copySamePeriod));
+  });
+
+  it("copies only the caller's own budgets: another user gets nothing of the copier's", async () => {
+    const stranger = await createUser();
+    await signInAs(stranger.email);
+    expect(
+      await actions.copyBudgetsFromPeriod({
+        fromPeriodStart: LAST_MONTH,
+        toPeriodStart: NEXT_MONTH,
+      }),
+    ).toEqual({ ok: true, data: { copied: 0, skipped: 0 } });
+    const { count } = await admin
+      .from('budgets')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', stranger.id);
+    expect(count).toBe(0);
+  });
+
+  it('answers unauthenticated when signed out', async () => {
+    jar.clear();
+    expect(
+      await actions.copyBudgetsFromPeriod({
+        fromPeriodStart: LAST_MONTH,
+        toPeriodStart: THIS_MONTH,
+      }),
+    ).toEqual({ ok: false, error: { kind: 'unauthenticated' } });
   });
 });
