@@ -83,6 +83,15 @@ presentation only, never fed back into further arithmetic. `remainingMinor` is
 exact and may be negative — that negative *is* the overspend, and clamping it to
 zero would hide the thing the user most needs to see.
 
+Implemented in `lib/core/budgets/progress.ts` (M5-B04):
+`computeBudgetProgress` takes the spend already summed, and
+`budgetSpentByCategory` sums it — every category in one pass over the period's
+transactions, expenses only, with transfers, income, uncategorised rows and
+anything after `today` excluded. The 90% `at_risk` test compares integers
+(`spent × 10 >= budget × 9`), so a spend that would *display* as 90% while
+being 89.99% stays `on_track`. `spentMinor === budgetMinor` is `at_risk`, not
+`exceeded`: the limit is reached, not passed.
+
 Note rows 2 and 4 of the spec's example are already over budget. The MVP must
 render over-budget states correctly from day one; it is not an edge case, it is
 the normal condition of a real budget.
