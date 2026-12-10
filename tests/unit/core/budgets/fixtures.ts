@@ -3,7 +3,8 @@ import type { BudgetStatus } from '@/lib/core/types';
 
 /**
  * Canonical budget fixtures (docs/domain/budget-forecasting.md#canonical-unit-test-fixtures).
- * The forecast fixtures arrive with V2; these are the MVP's.
+ * These are the ones progress can assert; the forecast-only ones (day-2
+ * grocery, history, blend weight, refund) arrive with V2's forecastBudget.
  */
 
 interface SpecRow {
@@ -52,3 +53,53 @@ export const BUDGET_FIXTURE_SPEC_S11: readonly SpecRow[] = [
     expected: { remainingMinor: -40_000, percentUsed: 108, status: 'exceeded' },
   },
 ];
+
+const september = {
+  today: '2026-09-20',
+  periodStart: '2026-09-01',
+  periodEnd: '2026-09-30',
+  budgetMinor: 1_000_000,
+} as const;
+
+/** A 28-day period: never a hardcoded 30. */
+export const BUDGET_FIXTURE_FEBRUARY: BudgetProgressInput = {
+  today: '2026-02-14',
+  periodStart: '2026-02-01',
+  periodEnd: '2026-02-28',
+  budgetMinor: 1_000_000,
+  spentToDateMinor: 250_000,
+};
+
+/** A 29-day period. */
+export const BUDGET_FIXTURE_LEAP_FEBRUARY: BudgetProgressInput = {
+  today: '2028-02-14',
+  periodStart: '2028-02-01',
+  periodEnd: '2028-02-29',
+  budgetMinor: 1_000_000,
+  spentToDateMinor: 250_000,
+};
+
+/** Nothing spent yet. */
+export const BUDGET_FIXTURE_ZERO_SPEND: BudgetProgressInput = {
+  ...september,
+  spentToDateMinor: 0,
+};
+
+/** Spent exactly 90%: the MVP's at-risk threshold, inclusive. */
+export const BUDGET_FIXTURE_AT_RISK_BOUNDARY: BudgetProgressInput = {
+  ...september,
+  spentToDateMinor: 900_000,
+};
+
+/** One centavo past the limit: fact outranks every other band. */
+export const BUDGET_FIXTURE_EXCEEDED_DOMINANCE: BudgetProgressInput = {
+  ...september,
+  spentToDateMinor: 1_000_001,
+};
+
+/** A zero budget: percent used is undefined. */
+export const BUDGET_FIXTURE_ZERO_BUDGET: BudgetProgressInput = {
+  ...september,
+  budgetMinor: 0,
+  spentToDateMinor: 0,
+};

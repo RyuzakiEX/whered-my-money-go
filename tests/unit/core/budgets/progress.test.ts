@@ -15,7 +15,15 @@ import type {
   TransferLeg,
 } from '@/lib/core/types';
 
-import { BUDGET_FIXTURE_SPEC_S11 } from './fixtures';
+import {
+  BUDGET_FIXTURE_AT_RISK_BOUNDARY,
+  BUDGET_FIXTURE_EXCEEDED_DOMINANCE,
+  BUDGET_FIXTURE_FEBRUARY,
+  BUDGET_FIXTURE_LEAP_FEBRUARY,
+  BUDGET_FIXTURE_SPEC_S11,
+  BUDGET_FIXTURE_ZERO_BUDGET,
+  BUDGET_FIXTURE_ZERO_SPEND,
+} from './fixtures';
 
 /**
  * M5-B04: budget progress, per docs/domain/budget-forecasting.md#progress-mvp.
@@ -55,6 +63,49 @@ describe('computeBudgetProgress — spec §11 (BUDGET_FIXTURE_SPEC_S11)', () => 
       (row) => computeBudgetProgress(row.input).status,
     );
     expect(statuses.filter((s) => s === 'exceeded')).toHaveLength(2);
+  });
+});
+
+describe('companion fixtures (MVP)', () => {
+  it('BUDGET_FIXTURE_FEBRUARY: 28 days, not 30', () => {
+    expect(computeBudgetProgress(BUDGET_FIXTURE_FEBRUARY).daysInPeriod).toBe(
+      28,
+    );
+  });
+
+  it('BUDGET_FIXTURE_LEAP_FEBRUARY: 29 days', () => {
+    expect(
+      computeBudgetProgress(BUDGET_FIXTURE_LEAP_FEBRUARY).daysInPeriod,
+    ).toBe(29);
+  });
+
+  it('BUDGET_FIXTURE_ZERO_SPEND: on track', () => {
+    expect(computeBudgetProgress(BUDGET_FIXTURE_ZERO_SPEND)).toMatchObject({
+      spentMinor: 0,
+      percentUsed: 0,
+      status: 'on_track',
+    });
+  });
+
+  it('BUDGET_FIXTURE_AT_RISK_BOUNDARY: exactly 90% is at risk', () => {
+    expect(
+      computeBudgetProgress(BUDGET_FIXTURE_AT_RISK_BOUNDARY),
+    ).toMatchObject({
+      percentUsed: 90,
+      status: 'at_risk',
+    });
+  });
+
+  it('BUDGET_FIXTURE_EXCEEDED_DOMINANCE: past the limit is exceeded, not at risk', () => {
+    expect(
+      computeBudgetProgress(BUDGET_FIXTURE_EXCEEDED_DOMINANCE).status,
+    ).toBe('exceeded');
+  });
+
+  it('BUDGET_FIXTURE_ZERO_BUDGET: throws InvalidBudgetError', () => {
+    expect(() => computeBudgetProgress(BUDGET_FIXTURE_ZERO_BUDGET)).toThrow(
+      InvalidBudgetError,
+    );
   });
 });
 
@@ -178,14 +229,29 @@ describe('period arithmetic', () => {
     expect(r.daysRemaining).toBe(0);
   });
 
-  it('throws InvalidPeriodError when today is before the period', () => {
-    expect(() => progress({ today: '2026-08-31' })).toThrow(InvalidPeriodError);
+  it('treats a future period as not started: day 0, nothing elapsed', () => {
+    // A budget set up for next month (M5-B06 allows one month ahead).
+    const r = progress({ today: '2026-08-31', spentToDateMinor: 0 });
+    expect(r).toMatchObject({
+      daysElapsed: 0,
+      daysRemaining: 30,
+      daysInPeriod: 30,
+      spentMinor: 0,
+      remainingMinor: 1_000_000,
+      status: 'on_track',
+    });
   });
 
   it('throws InvalidPeriodError on an inverted period', () => {
     expect(() =>
       progress({ periodStart: '2026-09-30', periodEnd: '2026-09-01' }),
     ).toThrow(InvalidPeriodError);
+  });
+
+  it('makes InvalidPeriodError a RangeError, like a malformed date', () => {
+    expect(() =>
+      progress({ periodStart: '2026-09-30', periodEnd: '2026-09-01' }),
+    ).toThrow(RangeError);
   });
 
   it.each([
@@ -340,6 +406,22 @@ describe('budgetSpentByCategory', () => {
       { ...september, today: '2026-09-30' },
     );
     expect(spent.get(FOOD)).toBe(3);
+  });
+
+  it('throws on an inverted period rather than answering with no spend', () => {
+    expect(() =>
+      budgetSpentByCategory([expense(100, '2026-09-05')], {
+        ...september,
+        periodStart: '2026-09-30',
+        periodEnd: '2026-09-01',
+      }),
+    ).toThrow(InvalidPeriodError);
+  });
+
+  it('refuses a malformed date', () => {
+    expect(() =>
+      budgetSpentByCategory([], { ...september, today: '2026-02-30' }),
+    ).toThrow(RangeError);
   });
 
   it('throws on a counted row in another currency', () => {

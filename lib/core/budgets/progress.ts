@@ -31,8 +31,11 @@ export class InvalidBudgetError extends Error {
   }
 }
 
-/** An inverted period, or a `today` before it starts: a caller bug. */
-export class InvalidPeriodError extends Error {
+/**
+ * An inverted period: a caller bug. A RangeError, like a malformed date, so
+ * one catch handles every bad-period input.
+ */
+export class InvalidPeriodError extends RangeError {
   constructor(message: string) {
     super(message);
     this.name = 'InvalidPeriodError';
@@ -55,12 +58,32 @@ export interface BudgetProgressInput {
   readonly periodEnd: string;
   /** > 0. */
   readonly budgetMinor: Minor;
-  /** Actuals only, >= 0: see `budgetSpentByCategory`. */
+  /**
+   * Actuals only, >= 0: see `budgetSpentByCategory`. Never negative in the
+   * MVP — a refund is income, and income cannot be filed under the expense
+   * category a budget covers — so a negative is a caller bug and throws.
+   */
   readonly spentToDateMinor: Minor;
   /** V2 only; progress ignores it. Prior periods, newest first. */
   readonly history?: readonly BudgetPeriodHistory[];
   /** V2 only; progress ignores it. Day-of-month → spend, this period. */
   readonly dailySpendThisPeriod?: Readonly<Record<number, Minor>>;
+}
+
+/** Throws RangeError on a malformed date, InvalidPeriodError on an inverted period. */
+function assertBudgetPeriod(period: {
+  readonly today: string;
+  readonly periodStart: string;
+  readonly periodEnd: string;
+}): void {
+  assertCalendarDate(period.today, 'today');
+  assertCalendarDate(period.periodStart, 'periodStart');
+  assertCalendarDate(period.periodEnd, 'periodEnd');
+  if (period.periodStart > period.periodEnd) {
+    throw new InvalidPeriodError(
+      `periodStart ${period.periodStart} is after periodEnd ${period.periodEnd}`,
+    );
+  }
 }
 
 /** `at_risk` from 90% used (budget-forecasting.md#status-bands, MVP rule). */
@@ -85,19 +108,7 @@ export function computeBudgetProgress(
 ): BudgetProgress {
   const { today, periodStart, periodEnd, budgetMinor, spentToDateMinor } =
     input;
-  assertCalendarDate(today, 'today');
-  assertCalendarDate(periodStart, 'periodStart');
-  assertCalendarDate(periodEnd, 'periodEnd');
-  if (periodStart > periodEnd) {
-    throw new InvalidPeriodError(
-      `periodStart ${periodStart} is after periodEnd ${periodEnd}`,
-    );
-  }
-  if (today < periodStart) {
-    throw new InvalidPeriodError(
-      `today ${today} is before the period starting ${periodStart}`,
-    );
-  }
+  assertBudgetPeriod(input);
   if (!Number.isSafeInteger(budgetMinor) || budgetMinor <= 0) {
     throw new InvalidBudgetError(budgetMinor);
   }
@@ -108,9 +119,13 @@ export function computeBudgetProgress(
   }
 
   // A past period is closed: viewed after its end, every day has elapsed.
-  const effectiveToday = today > periodEnd ? periodEnd : today;
+  // A future one (a budget set up for next month) has not started: no day
+  // has elapsed, and nothing can have been spent in it yet.
   const daysInPeriod = daysInclusive(periodStart, periodEnd);
-  const daysElapsed = daysInclusive(periodStart, effectiveToday);
+  const daysElapsed =
+    today < periodStart
+      ? 0
+      : daysInclusive(periodStart, today > periodEnd ? periodEnd : today);
 
   // Both operands are safe integers of the same sign, so the difference is too.
   const remainingMinor = budgetMinor - spentToDateMinor;
@@ -147,9 +162,7 @@ export function budgetSpentByCategory(
   transactions: readonly Transaction[],
   period: BudgetSpendPeriod,
 ): ReadonlyMap<string, Minor> {
-  assertCalendarDate(period.periodStart, 'periodStart');
-  assertCalendarDate(period.periodEnd, 'periodEnd');
-  assertCalendarDate(period.today, 'today');
+  assertBudgetPeriod(period);
 
   const counted = transactions.filter(
     (t): t is IncomeOrExpense & { categoryId: string } =>
