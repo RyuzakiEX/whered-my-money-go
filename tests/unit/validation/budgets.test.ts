@@ -6,6 +6,7 @@ import {
   BUDGET_MESSAGES,
   budgetCreateSchema,
   budgetIdSchema,
+  budgetPeriodSchema,
   budgetUpdateSchema,
   isMonthStart,
 } from '@/lib/validation/budgets';
@@ -127,6 +128,20 @@ describe('budgetCreateSchema', () => {
     }
   });
 
+  it.each([
+    ['categoryId', BUDGET_MESSAGES.categoryRequired],
+    ['amount', AMOUNT_MESSAGES.empty],
+    ['periodStart', BUDGET_MESSAGES.periodInvalid],
+  ] as const)(
+    'a missing %s gets a message the field can show',
+    (field, message) => {
+      const input = Object.fromEntries(
+        Object.entries(valid).filter(([key]) => key !== field),
+      );
+      expect(messageFor(php.safeParse(input), field)).toBe(message);
+    },
+  );
+
   it('requires every field', () => {
     for (const field of ['categoryId', 'amount', 'periodStart'] as const) {
       const input = Object.fromEntries(
@@ -198,6 +213,11 @@ describe('isMonthStart', () => {
 describe('domain constants', () => {
   it('lists the one MVP period', () => {
     expect(BUDGET_PERIODS).toEqual(['monthly']);
+  });
+
+  it('maps a stored period, and refuses one the domain does not know', () => {
+    expect(budgetPeriodSchema.parse('monthly')).toBe('monthly');
+    expect(budgetPeriodSchema.safeParse('weekly').success).toBe(false);
   });
 
   it('lists every status band, including the V2 forecast band', () => {

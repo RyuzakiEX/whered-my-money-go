@@ -244,6 +244,10 @@ export interface BudgetProgress {
   readonly status: BudgetStatus;
   /** Inclusive of today: 1 on the first of the month, never 0. */
   readonly daysElapsed: number;
+  /**
+   * `daysInPeriod − daysElapsed`: the days after today, so 0 on the last day
+   * (budget-forecasting.md#period-arithmetic).
+   */
   readonly daysRemaining: number;
   /** The real length of the real period: 28 to 31 for a month. */
   readonly daysInPeriod: number;

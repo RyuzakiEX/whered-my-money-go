@@ -21,14 +21,14 @@ import { BUDGET_PERIODS, type BudgetPeriod } from '@/lib/core/types';
 import type { Database } from '@/types/database';
 
 import { isCalendarDateInRange } from '@/lib/validation/calendar-date';
-import { parsePositiveAmount } from '@/lib/validation/money';
+import { AMOUNT_MESSAGES, parsePositiveAmount } from '@/lib/validation/money';
 import type { SameSet } from '@/lib/validation/same-set';
 
 /**
  * `BUDGET_PERIODS`, typed so this file stops compiling when the domain union
  * and the generated database enum differ in either direction.
  */
-export const budgetPeriods: SameSet<
+const budgetPeriods: SameSet<
   BudgetPeriod,
   Database['public']['Enums']['budget_period']
 > extends true
@@ -41,6 +41,9 @@ export const BUDGET_MESSAGES = {
   periodInvalid: 'Pick a month between 2000 and 2099.',
   periodNotMonthStart: 'Budgets run by calendar month. Pick the 1st.',
 } as const;
+
+/** A budget row's period, for the budget mapper (M5-B05) rather than for input. */
+export const budgetPeriodSchema = z.enum(budgetPeriods);
 
 /**
  * True for `YYYY-MM-01`, a real date in range. Mirrors the database check
@@ -59,7 +62,7 @@ const categoryId = z.uuid({ error: BUDGET_MESSAGES.categoryRequired });
  * check aborts, so the field never shows two messages that contradict.
  */
 const periodStart = z
-  .string()
+  .string({ error: BUDGET_MESSAGES.periodInvalid })
   .refine(isCalendarDateInRange, {
     error: BUDGET_MESSAGES.periodInvalid,
     abort: true,
@@ -72,7 +75,7 @@ const periodStart = z
  * dialog shows against the field.
  */
 function amountMinor(currency: SupportedCurrency) {
-  return z.string().transform((text, ctx) => {
+  return z.string({ error: AMOUNT_MESSAGES.empty }).transform((text, ctx) => {
     const parsed = parsePositiveAmount(text, currency);
     if (!parsed.ok) {
       ctx.issues.push({ code: 'custom', message: parsed.message, input: text });
