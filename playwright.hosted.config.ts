@@ -29,11 +29,15 @@ export default defineConfig({
   retries: 0,
   timeout: 60_000,
   expect: { timeout: 15_000 },
-  reporter: [['list'], ['html', { open: 'never' }]],
+  reporter: process.env['CI']
+    ? [['list'], ['github']]
+    : [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: SITE_URLS[target],
-    trace: 'retain-on-failure',
-    screenshot: 'only-on-failure',
+    // No traces or screenshots in CI: the repository is public, so its
+    // artifacts are too, and a trace records the typed password (M9-B10).
+    trace: process.env['CI'] ? 'off' : 'retain-on-failure',
+    screenshot: process.env['CI'] ? 'off' : 'only-on-failure',
   },
   projects:
     target === 'preview'

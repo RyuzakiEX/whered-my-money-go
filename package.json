@@ -31,7 +31,8 @@
     "prepare": "husky",
     "test:e2e:preview": "node scripts/e2e-hosted.mjs preview",
     "test:e2e:production": "node scripts/e2e-hosted.mjs production",
-    "db:seed:smoke": "node scripts/seed-smoke/run.mjs"
+    "db:seed:smoke": "node scripts/seed-smoke/run.mjs",
+    "ping:hosted": "node scripts/hosted/ping.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",

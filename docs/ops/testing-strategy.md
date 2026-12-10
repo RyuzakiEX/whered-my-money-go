@@ -285,6 +285,23 @@ npm run test:e2e:production   # the deployed site: live smoke only
   and `production` to their project hosts and refuses any other name. The
   smoke seed only ever deletes and recreates its own user. The demo seed still
   refuses production.
+- **It runs on a schedule** (M9-B10, [`live-smoke.yml`](../../.github/workflows/live-smoke.yml)).
+  Every two days at 01:17 UTC, and on demand from the Actions tab, it runs
+  `npm run test:e2e:production` and `npm run ping:hosted -- preview`. The ping
+  signs in as the smoke account and reads its account, without a browser or
+  a build. A failure emails the maintainer.
+  - **Why:** free-tier Supabase projects pause after about a week without
+    activity, which took production down twice. The schedule keeps both
+    awake until the Pro plan at launch (M9-B06). This is a workaround that
+    Supabase does not promise to honour, because Supabase decides what
+    counts as activity.
+  - **Secrets:** `PRODUCTION_SUPABASE_ANON_KEY`, `PREVIEW_SUPABASE_ANON_KEY`
+    and `SMOKE_PASSWORD` only. There is never a service-role key.
+  - **No artifacts:** the repository is public, and a Playwright trace records
+    the typed password, so CI turns traces and screenshots off.
+  - **Caveats:** GitHub disables scheduled workflows in a repository with no
+    commits for 60 days. Reseeding the smoke account with a new
+    `SMOKE_PASSWORD` means updating that secret too.
 - `test:e2e:preview` replaces any local production build in `.next`. Run
   `npm run build` again before a local `npm run start`.
 

@@ -27,6 +27,7 @@ aggregate, and the aggregate is what branch protection requires.
 | [`e2e.yml`](../.github/workflows/e2e.yml) | **`e2e`** | playwright (chromium) |
 | [`schema-drift.yml`](../.github/workflows/schema-drift.yml) | **`schema`** | schema drift (4 gates in one job) |
 | [`codeql.yml`](../.github/workflows/codeql.yml) | — (reports only) | codeql (javascript-typescript) · codeql (actions) |
+| [`live-smoke.yml`](../.github/workflows/live-smoke.yml) | — (scheduled, never on PRs) | production (deployed site) · preview (ping). Every two days and on demand: keeps the free-tier Supabase projects from pausing and checks the live site (M9-B10). Reproduce with `npm run test:e2e:production` and `npm run ping:hosted -- preview` |
 
 ## Every job
 
