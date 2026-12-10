@@ -320,7 +320,7 @@ describe('listBudgets', () => {
 
   it('shows a past period with its own spend', async () => {
     await budget(owner.id, food, prior.from, 8_000_000);
-    const view = await listBudgets({ periodStart: prior.from });
+    const view = await listBudgets(prior.from);
     expect(view?.periodEnd).toBe(prior.to);
     expect(
       view?.items.map((i) => [
@@ -332,9 +332,9 @@ describe('listBudgets', () => {
   });
 
   it('throws on a period start that is not the 1st: a caller bug', async () => {
-    await expect(
-      listBudgets({ periodStart: addDays(period.from, 1) }),
-    ).rejects.toThrow(RangeError);
+    await expect(listBudgets(addDays(period.from, 1))).rejects.toThrow(
+      RangeError,
+    );
   });
 
   it("shows none of another user's budgets or spend", async () => {
@@ -396,12 +396,69 @@ describe('listBudgets', () => {
     expect(bigCalls).toBe(smallCalls);
   });
 
-  it('refuses to compare a budget in another currency against this one’s spend', async () => {
+  it('lists a budget in another currency separately, uncompared, instead of failing', async () => {
     const switcher = await createUser();
     const switcherFood = await seeded(switcher.id, 'Food');
+    const switcherTransport = await seeded(switcher.id, 'Transportation');
     // Set before the profile's currency changed (here: inserted as USD).
     await budget(switcher.id, switcherFood, period.from, 50_000, 'USD');
+    await budget(switcher.id, switcherTransport, period.from, 70_000);
     await signInAs(switcher.email);
+    const view = await listBudgets();
+    expect(view?.items.map((i) => i.category.name)).toEqual(['Transportation']);
+    expect(
+      view?.otherCurrency.map((o) => [o.category.name, o.budget.currency]),
+    ).toEqual([['Food', 'USD']]);
+    expect(view?.totals.budgetMinor).toBe(70_000);
+  });
+
+  it('refuses to add spend in another currency to this one', async () => {
+    const mixed = await createUser();
+    const mixedFood = await seeded(mixed.id, 'Food');
+    const usd = await admin
+      .from('accounts')
+      .insert({
+        user_id: mixed.id,
+        name: 'Dollars',
+        type: 'cash',
+        currency: 'USD',
+      })
+      .select('id')
+      .single();
+    if (usd.error) throw usd.error;
+    const { error } = await admin.from('transactions').insert({
+      user_id: mixed.id,
+      account_id: usd.data.id,
+      type: 'expense',
+      category_id: mixedFood,
+      amount_minor: 1_000,
+      currency: 'USD',
+      occurred_on: period.from,
+    });
+    if (error) throw error;
+    await signInAs(mixed.email);
     await expect(listBudgets()).rejects.toThrow(MixedCurrencyError);
+  });
+
+  it('orders categories case-insensitively', async () => {
+    const lower = await createUser();
+    const { data, error } = await admin
+      .from('categories')
+      .insert({
+        user_id: lower.id,
+        name: 'aardvark care',
+        type: 'expense',
+        icon: 'tag',
+      })
+      .select('id')
+      .single();
+    if (error) throw error;
+    await budget(lower.id, data.id, period.from, 1_000);
+    await budget(lower.id, await seeded(lower.id, 'Food'), period.from, 1_000);
+    await signInAs(lower.email);
+    expect((await listBudgets())?.items.map((i) => i.category.name)).toEqual([
+      'aardvark care',
+      'Food',
+    ]);
   });
 });
