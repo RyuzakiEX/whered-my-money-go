@@ -46,6 +46,13 @@ export const BUDGET_MESSAGES = {
   categoryNotExpense:
     'That category is for income. Budgets are for spending, so pick a spending category.',
   categoryArchived: 'That category is archived. Pick another one.',
+  // The writable window (M5-B06), decided in the user's timezone.
+  periodClosed:
+    "That month is over, so it can't take new budgets. Pick this month or next.",
+  periodTooFar: 'You can plan one month ahead. Pick this month or next.',
+  periodClosedForChanges:
+    "That month is over, so its budgets can't change. They stay as a record of what you planned.",
+  copySamePeriod: 'Pick a different month to copy from.',
 } as const;
 
 /** A budget row's period, for the budget mapper (M5-B05) rather than for input. */
@@ -123,6 +130,18 @@ export function budgetUpdateSchema(currency: SupportedCurrency) {
     .transform(withMinorAmount);
 }
 
+/**
+ * Copy one period's budgets into another (M5-B06). The window — the target
+ * must be this month or next — needs the user's today, so the action checks
+ * it; this checks what the input alone can say.
+ */
+export const budgetCopySchema = z
+  .strictObject({ fromPeriodStart: periodStart, toPeriodStart: periodStart })
+  .refine((value) => value.fromPeriodStart !== value.toPeriodStart, {
+    error: BUDGET_MESSAGES.copySamePeriod,
+    path: ['fromPeriodStart'],
+  });
+
 /** Delete names a budget and nothing else. */
 export const budgetIdSchema = z.strictObject({ id: budgetId });
 
@@ -131,3 +150,4 @@ export type BudgetCreate = z.output<ReturnType<typeof budgetCreateSchema>>;
 export type BudgetUpdateInput = z.input<ReturnType<typeof budgetUpdateSchema>>;
 export type BudgetUpdate = z.output<ReturnType<typeof budgetUpdateSchema>>;
 export type BudgetIdInput = z.input<typeof budgetIdSchema>;
+export type BudgetCopyInput = z.input<typeof budgetCopySchema>;

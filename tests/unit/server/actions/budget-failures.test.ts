@@ -43,22 +43,35 @@ function query(): unknown {
 
 vi.mock('@/lib/server/supabase/server', () => ({
   createServerSupabaseClient: () =>
-    Promise.resolve({ auth: { getClaims }, from: () => query() }),
+    Promise.resolve({
+      auth: { getClaims },
+      from: () => query(),
+      rpc: () =>
+        Promise.resolve(results.shift() ?? { data: null, error: null }),
+    }),
 }));
 const updateTag = vi.fn();
 vi.mock('next/cache', () => ({ updateTag }));
 
 const actions = await import('@/lib/server/actions/budgets');
 const { BUDGET_MESSAGES } = await import('@/lib/validation/budgets');
+const { budgetPeriodOf } = await import('@/lib/core/budgets/period');
+const { todayIn } = await import('@/lib/utils/today');
+
+/** This month in the profile's timezone: inside the writable window. */
+const THIS_MONTH = budgetPeriodOf(todayIn('Asia/Manila')).periodStart;
 
 const ID = '0b6f3a4e-8f1c-4c2a-9d3e-5a7b8c9d0e1f';
 const CATEGORY = '5c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
 const create = {
   categoryId: CATEGORY,
   amount: '1,000',
-  periodStart: '2026-12-01',
+  periodStart: THIS_MONTH,
 };
-const profile = { data: { currency: 'PHP' }, error: null };
+const profile = {
+  data: { currency: 'PHP', timezone: 'Asia/Manila' },
+  error: null,
+};
 const expenseCategory = {
   data: { type: 'expense', archived_at: null },
   error: null,
@@ -67,6 +80,14 @@ const fieldError = (field: string, message: string) => ({
   ok: false,
   error: { kind: 'validation', fields: { [field]: [message] } },
 });
+const PERIOD_CLOSED = {
+  ok: false,
+  error: {
+    kind: 'conflict',
+    reason: 'period_closed',
+    message: BUDGET_MESSAGES.periodClosedForChanges,
+  },
+};
 const UNEXPECTED = {
   ok: false,
   error: { kind: 'unexpected', correlationId: expect.any(String) },
@@ -113,7 +134,15 @@ describe('the action checks the category before it writes', () => {
 
   it('refuses a move to an income category without attempting the update', async () => {
     results = [
-      { data: { category_id: CATEGORY, currency: 'PHP' }, error: null },
+      {
+        data: {
+          category_id: CATEGORY,
+          currency: 'PHP',
+          period_start: THIS_MONTH,
+        },
+        error: null,
+      },
+      profile,
       { data: { type: 'income', archived_at: null }, error: null },
     ];
     expect(
@@ -128,7 +157,15 @@ describe('the action checks the category before it writes', () => {
       error: null,
     };
     results = [
-      { data: { category_id: CATEGORY, currency: 'PHP' }, error: null },
+      {
+        data: {
+          category_id: CATEGORY,
+          currency: 'PHP',
+          period_start: THIS_MONTH,
+        },
+        error: null,
+      },
+      profile,
       archived,
       { data: [{ id: ID }], error: null },
     ];
@@ -137,12 +174,100 @@ describe('the action checks the category before it writes', () => {
     ).toEqual({ ok: true, data: { id: ID } });
 
     results = [
-      { data: { category_id: ID, currency: 'PHP' }, error: null },
+      {
+        data: { category_id: ID, currency: 'PHP', period_start: THIS_MONTH },
+        error: null,
+      },
+      profile,
       archived,
     ];
     expect(
       await actions.updateBudget({ id: ID, categoryId: CATEGORY, amount: '1' }),
     ).toEqual(fieldError('categoryId', BUDGET_MESSAGES.categoryArchived));
+  });
+
+  it("refuses to change a past month's budget without attempting the update", async () => {
+    results = [
+      {
+        data: {
+          category_id: CATEGORY,
+          currency: 'PHP',
+          period_start: '2020-01-01',
+        },
+        error: null,
+      },
+      profile,
+    ];
+    expect(
+      await actions.updateBudget({ id: ID, categoryId: CATEGORY, amount: '1' }),
+    ).toEqual(PERIOD_CLOSED);
+    expect(writes).toEqual([]);
+  });
+
+  it("refuses to delete a past month's budget without attempting the delete", async () => {
+    results = [
+      {
+        data: {
+          category_id: CATEGORY,
+          currency: 'PHP',
+          period_start: '2020-01-01',
+        },
+        error: null,
+      },
+      profile,
+    ];
+    expect(await actions.deleteBudget({ id: ID })).toEqual(PERIOD_CLOSED);
+    expect(writes).toEqual([]);
+  });
+
+  it('deletes a budget even when the profile currency is unreadable: only the timezone matters', async () => {
+    results = [
+      {
+        data: {
+          category_id: CATEGORY,
+          currency: 'PHP',
+          period_start: THIS_MONTH,
+        },
+        error: null,
+      },
+      { data: { currency: 'XXX', timezone: 'Asia/Manila' }, error: null },
+      { data: [{ id: ID }], error: null },
+    ];
+    expect(await actions.deleteBudget({ id: ID })).toEqual({
+      ok: true,
+      data: { id: ID },
+    });
+  });
+
+  it('refuses to change a budget beyond next month, as the page shows it read-only', async () => {
+    results = [
+      {
+        data: {
+          category_id: CATEGORY,
+          currency: 'PHP',
+          period_start: '2099-01-01',
+        },
+        error: null,
+      },
+      profile,
+    ];
+    expect(await actions.deleteBudget({ id: ID })).toEqual({
+      ok: false,
+      error: {
+        kind: 'conflict',
+        reason: 'period_closed',
+        message: BUDGET_MESSAGES.periodTooFar,
+      },
+    });
+    expect(writes).toEqual([]);
+  });
+
+  it('answers unexpected for a timezone the runtime does not know, instead of throwing', async () => {
+    results = [
+      { data: { currency: 'PHP', timezone: 'Not/AZone' }, error: null },
+    ];
+    expect(await actions.createBudget(create)).toEqual(UNEXPECTED);
+    expect(writes).toEqual([]);
   });
 
   it('answers unauthenticated before reading the input', async () => {
@@ -229,7 +354,15 @@ describe('when the database refuses the write', () => {
 
   it('answers not_found for an update whose row vanished', async () => {
     results = [
-      { data: { category_id: CATEGORY, currency: 'PHP' }, error: null },
+      {
+        data: {
+          category_id: CATEGORY,
+          currency: 'PHP',
+          period_start: THIS_MONTH,
+        },
+        error: null,
+      },
+      profile,
       expenseCategory,
       { data: [], error: null },
     ];
@@ -246,5 +379,36 @@ describe('when the database refuses the write', () => {
     ];
     await actions.createBudget({ ...create, amount: '98,765.43' });
     expect(logged()).not.toMatch(/98765|98,765|9876543/);
+  });
+});
+
+describe('copyBudgetsFromPeriod', () => {
+  const copy = {
+    fromPeriodStart: budgetPeriodOf('2026-01-15').periodStart,
+    toPeriodStart: THIS_MONTH,
+  };
+
+  it('reports the counts the function returns', async () => {
+    results = [profile, { data: { copied: 3, skipped: 1 }, error: null }];
+    expect(await actions.copyBudgetsFromPeriod(copy)).toEqual({
+      ok: true,
+      data: { copied: 3, skipped: 1 },
+    });
+  });
+
+  it('answers unexpected when the copy fails, logging only the code', async () => {
+    results = [
+      profile,
+      { data: null, error: { code: '40001', message: 'serialization detail' } },
+    ];
+    expect(await actions.copyBudgetsFromPeriod(copy)).toEqual(UNEXPECTED);
+    expect(logged()).toContain('40001');
+    expect(logged()).not.toContain('serialization detail');
+    expect(updateTag).not.toHaveBeenCalled();
+  });
+
+  it('answers unexpected for a result it cannot read, rather than guessing counts', async () => {
+    results = [profile, { data: { copied: -1 }, error: null }];
+    expect(await actions.copyBudgetsFromPeriod(copy)).toEqual(UNEXPECTED);
   });
 });

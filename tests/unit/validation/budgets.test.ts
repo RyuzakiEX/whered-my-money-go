@@ -4,6 +4,7 @@ import { BUDGET_PERIODS, BUDGET_STATUSES } from '@/lib/core/types';
 import { AMOUNT_MESSAGES } from '@/lib/validation/money';
 import {
   BUDGET_MESSAGES,
+  budgetCopySchema,
   budgetCreateSchema,
   budgetIdSchema,
   budgetPeriodSchema,
@@ -182,6 +183,39 @@ describe('budgetUpdateSchema', () => {
     expect(
       messageFor(update.safeParse({ ...validUpdate, id: 'x' }), 'id'),
     ).toBe(BUDGET_MESSAGES.idInvalid);
+  });
+});
+
+describe('budgetCopySchema', () => {
+  const valid = { fromPeriodStart: '2026-11-01', toPeriodStart: '2026-12-01' };
+
+  it('parses two month starts', () => {
+    expect(budgetCopySchema.safeParse(valid).data).toEqual(valid);
+  });
+
+  it('refuses copying a month onto itself, against the source field', () => {
+    const result = budgetCopySchema.safeParse({
+      ...valid,
+      fromPeriodStart: '2026-12-01',
+    });
+    expect(messageFor(result, 'fromPeriodStart')).toBe(
+      BUDGET_MESSAGES.copySamePeriod,
+    );
+  });
+
+  it('refuses a period that is not the 1st', () => {
+    expect(
+      messageFor(
+        budgetCopySchema.safeParse({ ...valid, toPeriodStart: '2026-12-15' }),
+        'toPeriodStart',
+      ),
+    ).toBe(BUDGET_MESSAGES.periodNotMonthStart);
+  });
+
+  it('is strict', () => {
+    expect(budgetCopySchema.safeParse({ ...valid, user_id: ID }).success).toBe(
+      false,
+    );
   });
 });
 
