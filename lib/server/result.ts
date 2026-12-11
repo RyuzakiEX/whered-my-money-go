@@ -41,7 +41,11 @@ export type EntityName = 'account' | 'budget' | 'category' | 'transaction';
 
 /** Why a `conflict` refused a change. Grows with each aggregate's actions. */
 export type ConflictReason =
-  'account_archived' | 'transfer_leg' | 'default_category' | 'category_in_use';
+  | 'account_archived'
+  | 'transfer_leg'
+  | 'default_category'
+  | 'category_in_use'
+  | 'period_closed';
 
 export function ok<T>(data: T): ActionResult<T> {
   return { ok: true, data };

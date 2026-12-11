@@ -47,9 +47,9 @@ export interface BudgetPeriodView {
   /** Where the period stands against today: past, current, next, or beyond. */
   readonly access: BudgetPeriodAccess;
   /**
-   * The contract for the page (M5-B06): a past period — and one beyond next
-   * month — takes no new budgets, so it is shown read-only. Creating and
-   * copying hold the same rule server-side.
+   * The contract for the page (M5-B06): a past period is read-only — its
+   * budgets can be neither added, changed, nor deleted — and one beyond next
+   * month takes no budgets yet. The actions hold the same rules server-side.
    */
   readonly readOnly: boolean;
   /** One per budget, ordered by category name. */
@@ -118,8 +118,11 @@ export const listBudgets = cache(async function listBudgets(
   const profile = await getProfile();
   if (!profile) return null;
 
-  const today = todayIn(profile.timezone);
-  const periodStart = requestedPeriodStart ?? budgetPeriodOf(today).periodStart;
+  // One reading of the clock for both, so they cannot straddle midnight.
+  const now = new Date();
+  const today = todayIn(profile.timezone, now);
+  const periodStart =
+    requestedPeriodStart ?? currentBudgetPeriod(profile.timezone, now);
   assertCalendarDate(periodStart, 'periodStart');
   if (!isMonthStart(periodStart)) {
     throw new RangeError(`periodStart must be the 1st: ${periodStart}`);

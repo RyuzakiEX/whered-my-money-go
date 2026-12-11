@@ -126,6 +126,13 @@ function succeeded<T>(ctx: Context, event: string, data: T): ActionResult<T> {
 const fieldError = (field: string, message: string) =>
   fail({ kind: 'validation', fields: { [field]: [message] } });
 
+/** A past month is read-only: its budgets are a record of what was planned. */
+const PERIOD_CLOSED = fail({
+  kind: 'conflict',
+  reason: 'period_closed',
+  message: BUDGET_MESSAGES.periodClosedForChanges,
+});
+
 /**
  * A new budget takes the profile's currency, never the client's, and the
  * profile's timezone decides the user's today — so which months are writable
@@ -148,14 +155,22 @@ async function profileSettings(
       ),
     };
   }
-  return {
-    value: { currency: data.currency, today: todayIn(data.timezone) },
-  };
+  let today: string;
+  try {
+    today = todayIn(data.timezone);
+  } catch {
+    // A zone the database accepts but this runtime's ICU does not know
+    // (pg_timezone_names includes aliases such as posix/...).
+    return {
+      failure: unexpected(ctx, 'budget.timezone_unknown', 'bad_timezone'),
+    };
+  }
+  return { value: { currency: data.currency, today } };
 }
 
 /**
- * The writable window: this month or next. A past month is history, and a
- * month further ahead is not plannable yet (M5-B06).
+ * The writable window for new budgets: this month or next. A past month is
+ * history, and a month further ahead is not plannable yet (M5-B06).
  */
 function closedPeriod(
   periodStart: string,
@@ -170,6 +185,28 @@ function closedPeriod(
     default:
       return null;
   }
+}
+
+/**
+ * The ownership re-check: the budget as this user can see it. A missing
+ * budget and another user's answer the same `not_found`.
+ */
+async function ownedBudget(
+  ctx: Context,
+  id: string,
+): Promise<
+  Step<{ category_id: string; currency: string; period_start: string }>
+> {
+  const { data, error } = await ctx.supabase
+    .from('budgets')
+    .select('category_id, currency, period_start')
+    .eq('id', id)
+    .eq('user_id', ctx.userId)
+    .maybeSingle();
+  if (error) {
+    return { failure: unexpected(ctx, 'budget.read_failed', error.code) };
+  }
+  return data ? { value: data } : { failure: BUDGET_NOT_FOUND };
 }
 
 /**
@@ -276,9 +313,9 @@ export async function createBudget(
 }
 
 /**
- * Changes the limit or the category; never the month. The amount is parsed
- * in the budget's own currency, which may differ from the profile's if that
- * changed after the budget was set.
+ * Changes the limit or the category; never the month, and nothing in a month
+ * that is over. The amount is parsed in the budget's own currency, which may
+ * differ from the profile's if that changed after the budget was set.
  */
 export async function updateBudget(
   input: unknown,
@@ -292,17 +329,17 @@ export async function updateBudget(
   });
   if (!target.success) return validationError(target.error);
 
-  const { data: current, error: readError } = await ctx.supabase
-    .from('budgets')
-    .select('category_id, currency')
-    .eq('id', target.data.id)
-    .eq('user_id', ctx.userId)
-    .maybeSingle();
-  if (readError) {
-    return unexpected(ctx, 'budget.read_failed', readError.code);
-  }
-  if (!current || !isSupportedCurrency(current.currency)) {
-    return BUDGET_NOT_FOUND;
+  const owned = await ownedBudget(ctx, target.data.id);
+  if ('failure' in owned) return owned.failure;
+  const current = owned.value;
+  if (!isSupportedCurrency(current.currency)) return BUDGET_NOT_FOUND;
+
+  const settings = await profileSettings(ctx);
+  if ('failure' in settings) return settings.failure;
+  if (
+    budgetPeriodAccess(current.period_start, settings.value.today) === 'past'
+  ) {
+    return PERIOD_CLOSED;
   }
 
   const parsed = budgetUpdateSchema(current.currency).safeParse(input);
@@ -317,6 +354,8 @@ export async function updateBudget(
     .update({ category_id: categoryId, amount_minor: amountMinor })
     .eq('id', id)
     .eq('user_id', ctx.userId)
+    // The month checked above, held at the write too.
+    .eq('period_start', current.period_start)
     .select('id');
   if (error) {
     return writeFailure(ctx, error, categoryId, current.category_id);
@@ -326,7 +365,10 @@ export async function updateBudget(
   return succeeded(ctx, 'budget.updated', { id });
 }
 
-/** Deletes a budget. Its category and every transaction are untouched. */
+/**
+ * Deletes a budget in this month or a later one; a past month's budgets are
+ * read-only. Its category and every transaction are untouched.
+ */
 export async function deleteBudget(
   input: unknown,
 ): Promise<ActionResult<BudgetRef>> {
@@ -338,13 +380,22 @@ export async function deleteBudget(
   if (!parsed.success) return validationError(parsed.error);
   const { id } = parsed.data;
 
-  // Scoped by user_id as well as RLS: another user's id deletes nothing and
-  // answers like an id that never existed.
+  const owned = await ownedBudget(ctx, id);
+  if ('failure' in owned) return owned.failure;
+  const settings = await profileSettings(ctx);
+  if ('failure' in settings) return settings.failure;
+  const { period_start: periodStart } = owned.value;
+  if (budgetPeriodAccess(periodStart, settings.value.today) === 'past') {
+    return PERIOD_CLOSED;
+  }
+
+  // Scoped by user_id as well as RLS, and by the month checked above.
   const { data, error } = await ctx.supabase
     .from('budgets')
     .delete()
     .eq('id', id)
     .eq('user_id', ctx.userId)
+    .eq('period_start', periodStart)
     .select('id');
   if (error) return unexpected(ctx, 'budget.write_failed', error.code);
   if (data.length !== 1) return BUDGET_NOT_FOUND;

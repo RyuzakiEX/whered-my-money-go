@@ -736,8 +736,8 @@ executable by `authenticated` only.
 
 ### `copy_budgets(...)` — copy last month
 
-M5-B06. Copies the caller's budgets of `p_from` into `p_to` in **one SQL
-statement** (one transaction), with `on conflict on constraint
+M5-B06. Copies the caller's budgets of `p_from` into `p_to` in **one function
+call** (one transaction), with `on conflict on constraint
 budgets_unique_period do nothing`: a category already budgeted in the target
 is skipped, not overwritten and not an error, so a second run copies nothing.
 Only budgets in `p_currency` (the profile's) on an active expense category are
@@ -749,8 +749,11 @@ trigger as any budget write.
 Which periods may be written is decided by the action in the user's timezone,
 not here: **this month and next** take new budgets (by create or copy); a past
 month is read-only history, and anything beyond next month is not plannable
-yet (`lib/core/budgets/period.ts`). Existing budgets can still be edited or
-deleted in any month.
+yet (`lib/core/budgets/period.ts`). A past month is read-only throughout: its
+budgets cannot be edited or deleted either, and `copy_budgets` refuses
+`p_from = p_to`. The window is a product rule, not an access boundary — a
+direct API call can reach a month the action refuses, but only with the
+caller's own rows.
 
 ### `goal_progress` — a goal's saved amount (M6)
 

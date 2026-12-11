@@ -50,6 +50,8 @@ export const BUDGET_MESSAGES = {
   periodClosed:
     "That month is over, so it can't take new budgets. Pick this month or next.",
   periodTooFar: 'You can plan one month ahead. Pick this month or next.',
+  periodClosedForChanges:
+    "That month is over, so its budgets can't change. They stay as a record of what you planned.",
   copySamePeriod: 'Pick a different month to copy from.',
 } as const;
 

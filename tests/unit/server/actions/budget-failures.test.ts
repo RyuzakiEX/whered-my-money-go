@@ -80,6 +80,14 @@ const fieldError = (field: string, message: string) => ({
   ok: false,
   error: { kind: 'validation', fields: { [field]: [message] } },
 });
+const PERIOD_CLOSED = {
+  ok: false,
+  error: {
+    kind: 'conflict',
+    reason: 'period_closed',
+    message: BUDGET_MESSAGES.periodClosedForChanges,
+  },
+};
 const UNEXPECTED = {
   ok: false,
   error: { kind: 'unexpected', correlationId: expect.any(String) },
@@ -126,7 +134,15 @@ describe('the action checks the category before it writes', () => {
 
   it('refuses a move to an income category without attempting the update', async () => {
     results = [
-      { data: { category_id: CATEGORY, currency: 'PHP' }, error: null },
+      {
+        data: {
+          category_id: CATEGORY,
+          currency: 'PHP',
+          period_start: THIS_MONTH,
+        },
+        error: null,
+      },
+      profile,
       { data: { type: 'income', archived_at: null }, error: null },
     ];
     expect(
@@ -141,7 +157,15 @@ describe('the action checks the category before it writes', () => {
       error: null,
     };
     results = [
-      { data: { category_id: CATEGORY, currency: 'PHP' }, error: null },
+      {
+        data: {
+          category_id: CATEGORY,
+          currency: 'PHP',
+          period_start: THIS_MONTH,
+        },
+        error: null,
+      },
+      profile,
       archived,
       { data: [{ id: ID }], error: null },
     ];
@@ -150,12 +174,58 @@ describe('the action checks the category before it writes', () => {
     ).toEqual({ ok: true, data: { id: ID } });
 
     results = [
-      { data: { category_id: ID, currency: 'PHP' }, error: null },
+      {
+        data: { category_id: ID, currency: 'PHP', period_start: THIS_MONTH },
+        error: null,
+      },
+      profile,
       archived,
     ];
     expect(
       await actions.updateBudget({ id: ID, categoryId: CATEGORY, amount: '1' }),
     ).toEqual(fieldError('categoryId', BUDGET_MESSAGES.categoryArchived));
+  });
+
+  it("refuses to change a past month's budget without attempting the update", async () => {
+    results = [
+      {
+        data: {
+          category_id: CATEGORY,
+          currency: 'PHP',
+          period_start: '2020-01-01',
+        },
+        error: null,
+      },
+      profile,
+    ];
+    expect(
+      await actions.updateBudget({ id: ID, categoryId: CATEGORY, amount: '1' }),
+    ).toEqual(PERIOD_CLOSED);
+    expect(writes).toEqual([]);
+  });
+
+  it("refuses to delete a past month's budget without attempting the delete", async () => {
+    results = [
+      {
+        data: {
+          category_id: CATEGORY,
+          currency: 'PHP',
+          period_start: '2020-01-01',
+        },
+        error: null,
+      },
+      profile,
+    ];
+    expect(await actions.deleteBudget({ id: ID })).toEqual(PERIOD_CLOSED);
+    expect(writes).toEqual([]);
+  });
+
+  it('answers unexpected for a timezone the runtime does not know, instead of throwing', async () => {
+    results = [
+      { data: { currency: 'PHP', timezone: 'Not/AZone' }, error: null },
+    ];
+    expect(await actions.createBudget(create)).toEqual(UNEXPECTED);
+    expect(writes).toEqual([]);
   });
 
   it('answers unauthenticated before reading the input', async () => {
@@ -242,7 +312,15 @@ describe('when the database refuses the write', () => {
 
   it('answers not_found for an update whose row vanished', async () => {
     results = [
-      { data: { category_id: CATEGORY, currency: 'PHP' }, error: null },
+      {
+        data: {
+          category_id: CATEGORY,
+          currency: 'PHP',
+          period_start: THIS_MONTH,
+        },
+        error: null,
+      },
+      profile,
       expenseCategory,
       { data: [], error: null },
     ];

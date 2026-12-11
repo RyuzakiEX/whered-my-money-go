@@ -119,6 +119,24 @@ async function budget(
   return data.id;
 }
 
+let freshCount = 0;
+/** A new expense category of the owner's, so each test budgets its own. */
+async function fresh() {
+  freshCount += 1;
+  const { data, error } = await admin
+    .from('categories')
+    .insert({
+      user_id: owner.id,
+      name: `Budget test ${String(freshCount)}`,
+      type: 'expense',
+      icon: 'tag',
+    })
+    .select('id')
+    .single();
+  if (error) throw error;
+  return data.id;
+}
+
 let owner: { id: string; email: string };
 let other: { id: string; email: string };
 let food: string;
@@ -305,54 +323,59 @@ describe('createBudget', () => {
 
 describe('updateBudget', () => {
   it('changes the amount and invalidates budgets and dashboard', async () => {
-    const id = await budget(owner.id, food, '2026-08-01');
+    const category = await fresh();
+    const id = await budget(owner.id, category, THIS_MONTH);
     const result = await actions.updateBudget({
       id,
-      categoryId: food,
+      categoryId: category,
       amount: '12,500.50',
     });
     expect(result).toEqual({ ok: true, data: { id } });
     expect(await budgetRow(id)).toMatchObject({
       amount_minor: 1_250_050,
-      period_start: '2026-08-01',
+      period_start: THIS_MONTH,
     });
     expectInvalidated(owner.id);
   });
 
   it('moves the budget to another expense category', async () => {
-    const id = await budget(owner.id, food, '2026-07-01');
+    const id = await budget(owner.id, await fresh(), THIS_MONTH);
+    const target = await fresh();
     expect(
-      await actions.updateBudget({ id, categoryId: transport, amount: '100' }),
+      await actions.updateBudget({ id, categoryId: target, amount: '100' }),
     ).toEqual({ ok: true, data: { id } });
-    expect((await budgetRow(id))?.category_id).toBe(transport);
+    expect((await budgetRow(id))?.category_id).toBe(target);
   });
 
   it('maps a move onto a category already budgeted that month to the duplicate message', async () => {
-    const id = await budget(owner.id, food, '2026-06-01');
-    await budget(owner.id, transport, '2026-06-01');
+    const source = await fresh();
+    const taken = await fresh();
+    const id = await budget(owner.id, source, NEXT_MONTH);
+    await budget(owner.id, taken, NEXT_MONTH);
     expect(
-      await actions.updateBudget({ id, categoryId: transport, amount: '100' }),
+      await actions.updateBudget({ id, categoryId: taken, amount: '100' }),
     ).toEqual(fieldError('categoryId', BUDGET_MESSAGES.duplicate));
-    expect((await budgetRow(id))?.category_id).toBe(food);
+    expect((await budgetRow(id))?.category_id).toBe(source);
   });
 
   it('refuses a move to an income category', async () => {
-    const id = await budget(owner.id, food, '2026-05-01');
+    const id = await budget(owner.id, await fresh(), THIS_MONTH);
     expect(
       await actions.updateBudget({ id, categoryId: salary, amount: '100' }),
     ).toEqual(fieldError('categoryId', BUDGET_MESSAGES.categoryNotExpense));
   });
 
   it("answers not_found for a move to another user's category, and changes nothing", async () => {
-    const id = await budget(owner.id, food, '2026-04-01');
+    const category = await fresh();
+    const id = await budget(owner.id, category, THIS_MONTH);
     expect(
       await actions.updateBudget({ id, categoryId: otherFood, amount: '100' }),
     ).toEqual(CATEGORY_NOT_FOUND);
-    expect((await budgetRow(id))?.category_id).toBe(food);
+    expect((await budgetRow(id))?.category_id).toBe(category);
   });
 
   it("answers not_found for another user's budget, and leaves it alone", async () => {
-    const theirs = await budget(other.id, otherFood, '2026-12-01', 777);
+    const theirs = await budget(other.id, otherFood, THIS_MONTH, 777);
     expect(
       await actions.updateBudget({
         id: theirs,
@@ -364,12 +387,13 @@ describe('updateBudget', () => {
   });
 
   it('parses the amount in the budget’s own currency', async () => {
-    const id = await budget(owner.id, food, '2026-03-01', 5000, 'JPY');
+    const category = await fresh();
+    const id = await budget(owner.id, category, THIS_MONTH, 5000, 'JPY');
     expect(
-      await actions.updateBudget({ id, categoryId: food, amount: '15.5' }),
+      await actions.updateBudget({ id, categoryId: category, amount: '15.5' }),
     ).toEqual(fieldError('amount', AMOUNT_MESSAGES.too_many_decimals('JPY')));
     expect(
-      await actions.updateBudget({ id, categoryId: food, amount: '6000' }),
+      await actions.updateBudget({ id, categoryId: category, amount: '6000' }),
     ).toEqual({ ok: true, data: { id } });
     expect(await budgetRow(id)).toMatchObject({
       amount_minor: 6000,
@@ -378,21 +402,22 @@ describe('updateBudget', () => {
   });
 
   it('refuses a change of month: periodStart is not an update field', async () => {
-    const id = await budget(owner.id, food, '2026-02-01');
+    const category = await fresh();
+    const id = await budget(owner.id, category, THIS_MONTH);
     const result = await actions.updateBudget({
       id,
-      categoryId: food,
+      categoryId: category,
       amount: '1',
-      periodStart: '2026-01-01',
+      periodStart: NEXT_MONTH,
     });
     expect(result.ok).toBe(false);
-    expect((await budgetRow(id))?.period_start).toBe('2026-02-01');
+    expect((await budgetRow(id))?.period_start).toBe(THIS_MONTH);
   });
 });
 
 describe('deleteBudget', () => {
   it('deletes the budget and invalidates budgets and dashboard', async () => {
-    const id = await budget(owner.id, food, '2026-01-01');
+    const id = await budget(owner.id, await fresh(), THIS_MONTH);
     expect(await actions.deleteBudget({ id })).toEqual({
       ok: true,
       data: { id },
@@ -402,7 +427,7 @@ describe('deleteBudget', () => {
   });
 
   it("answers not_found for another user's budget, and leaves it alone", async () => {
-    const theirs = await budget(other.id, otherFood, '2026-11-01');
+    const theirs = await budget(other.id, otherFood, NEXT_MONTH);
     expect(await actions.deleteBudget({ id: theirs })).toEqual(
       BUDGET_NOT_FOUND,
     );
@@ -431,6 +456,35 @@ describe('the writable window (M5-B06)', () => {
     expect(result).toEqual(
       fieldError('periodStart', BUDGET_MESSAGES.periodTooFar),
     );
+    expect(updateTag).not.toHaveBeenCalled();
+  });
+
+  it('refuses to change or delete a budget in a month that is over', async () => {
+    const category = await fresh();
+    const id = await budget(owner.id, category, LAST_MONTH, 4_000);
+    const closed = {
+      ok: false,
+      error: {
+        kind: 'conflict',
+        reason: 'period_closed',
+        message: BUDGET_MESSAGES.periodClosedForChanges,
+      },
+    };
+    expect(
+      await actions.updateBudget({ id, categoryId: category, amount: '1' }),
+    ).toEqual(closed);
+    expect(
+      await actions.updateBudget({
+        id,
+        categoryId: await fresh(),
+        amount: '1',
+      }),
+    ).toEqual(closed);
+    expect(await actions.deleteBudget({ id })).toEqual(closed);
+    expect(await budgetRow(id)).toMatchObject({
+      category_id: category,
+      amount_minor: 4_000,
+    });
     expect(updateTag).not.toHaveBeenCalled();
   });
 
@@ -561,6 +615,16 @@ describe('copyBudgetsFromPeriod', () => {
         toPeriodStart: THIS_MONTH,
       }),
     ).toEqual(fieldError('fromPeriodStart', BUDGET_MESSAGES.copySamePeriod));
+  });
+
+  it('refuses a month onto itself in SQL too, for a direct API call', async () => {
+    const client = await createServerSupabaseClient();
+    const { error } = await client.rpc('copy_budgets', {
+      p_from: THIS_MONTH,
+      p_to: THIS_MONTH,
+      p_currency: 'PHP',
+    });
+    expect(error?.code).toBe('22023');
   });
 
   it("copies only the caller's own budgets: another user gets nothing of the copier's", async () => {
