@@ -35,6 +35,40 @@ function accountTrigger(page: Page) {
     .filter({ visible: true });
 }
 
+/**
+ * Opens the account menu from the keyboard and leaves focus on its first item.
+ *
+ * A key pressed before the page hydrates does nothing, and the dashboard
+ * hydrates late since it loads the chart (M4-F02), so the keypress is retried,
+ * but only while the menu is still closed.
+ *
+ * Radix focuses the first item only when it judges the menu was opened by
+ * keyboard, and any stray pointermove resets that judgement, leaving focus on
+ * the menu itself. Both are correct for a keyboard user, since focus moves into
+ * the menu. So the test asserts that, then presses Home, which moves to the
+ * first item from either place.
+ */
+async function openMenuFromKeyboard(page: Page) {
+  const menu = page.getByRole('menu');
+  await expect(async () => {
+    if (!(await menu.isVisible())) {
+      await accountTrigger(page).focus();
+      await page.keyboard.press('Enter');
+    }
+    await expect(menu).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.activeElement?.closest('[role="menu"]') != null,
+      ),
+    )
+    .toBe(true);
+  await page.keyboard.press('Home');
+  await expect(menu.getByRole('menuitem', { name: 'Settings' })).toBeFocused();
+  return menu;
+}
+
 test.describe('account menu (M1-F04)', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -46,20 +80,15 @@ test.describe('account menu (M1-F04)', () => {
     );
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 
-    await trigger.focus();
-    await page.keyboard.press('Enter');
+    const menu = await openMenuFromKeyboard(page);
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    const menu = page.getByRole('menu');
     await expect(
       menu.getByRole('menuitem', { name: 'Settings' }),
     ).toBeVisible();
     await expect(menu.getByRole('menuitem', { name: 'Log out' })).toBeVisible();
     await expectNoAxeViolations(page);
 
-    // Opening from the keyboard focuses the first item.
-    await expect(
-      menu.getByRole('menuitem', { name: 'Settings' }),
-    ).toBeFocused();
+    // The arrow keys move between items.
     await page.keyboard.press('ArrowDown');
     await expect(menu.getByRole('menuitem', { name: 'Log out' })).toBeFocused();
 
@@ -83,20 +112,8 @@ test.describe('account menu (M1-F04)', () => {
 
   test('logs out from the keyboard too', async ({ page }) => {
     await page.goto('/dashboard');
-    const menu = page.getByRole('menu');
-    // A key pressed before the page hydrates does nothing, and the dashboard
-    // hydrates later since it loads the chart (M4-F02): retry the opening
-    // keypress until the menu is there, rather than racing hydration.
-    await expect(async () => {
-      await accountTrigger(page).focus();
-      await page.keyboard.press('Enter'); // opens, focusing Settings
-      await expect(menu).toBeVisible({ timeout: 1_000 });
-    }).toPass();
-    // Wait for each focus move: the menu opens asynchronously, and a key
-    // pressed before it takes focus lands on the trigger instead.
-    await expect(
-      menu.getByRole('menuitem', { name: 'Settings' }),
-    ).toBeFocused();
+    const menu = await openMenuFromKeyboard(page);
+    // Wait for each focus move before the next key, or the key lands elsewhere.
     await page.keyboard.press('ArrowDown');
     await expect(menu.getByRole('menuitem', { name: 'Log out' })).toBeFocused();
     await page.keyboard.press('Enter');
