@@ -83,6 +83,15 @@ presentation only, never fed back into further arithmetic. `remainingMinor` is
 exact and may be negative — that negative *is* the overspend, and clamping it to
 zero would hide the thing the user most needs to see.
 
+Implemented in `lib/core/budgets/progress.ts` (M5-B04):
+`computeBudgetProgress` takes the spend already summed, and
+`budgetSpentByCategory` sums it — every category in one pass over the period's
+transactions, expenses only, with transfers, income, uncategorised rows and
+anything after `today` excluded. The 90% `at_risk` test compares integers
+(`spent × 10 >= budget × 9`), so a spend that would *display* as 90% while
+being 89.99% stays `on_track`. `spentMinor === budgetMinor` is `at_risk`, not
+`exceeded`: the limit is reached, not passed.
+
 Note rows 2 and 4 of the spec's example are already over budget. The MVP must
 render over-budget states correctly from day one; it is not an edge case, it is
 the normal condition of a real budget.
@@ -304,7 +313,8 @@ value returned — display-only by contract.
 | One prior period | Still A only | A sample of one is not a shape |
 | `today = periodEnd` | `projected === spentToDate`, `confidence: 'high'` | The period is over; the forecast is the fact |
 | `today` after `periodEnd` | Clamp to `periodEnd`; treat as closed | Viewing a past period |
-| `today` before `periodStart` | **Throws** `InvalidPeriodError` | Caller bug |
+| `today` before `periodStart` | Progress: not started — `daysElapsed = 0`, `daysRemaining = daysInPeriod`. Forecast (V2): **throws** `InvalidPeriodError` | A budget may be set up a month ahead (M5-B06), so the page shows it; there is nothing to project yet |
+| `periodStart` after `periodEnd` | **Throws** `InvalidPeriodError` (a `RangeError`) | Caller bug |
 | Already over budget | `status: 'exceeded'`, `remaining` negative, forecast still computed | The forecast still answers "how much worse?" |
 | Spending stops mid-period | Run-rate keeps projecting the old pace | Known limitation of A; the blend softens it, history softens it further |
 | February | `daysInPeriod = 28` or `29` | Never hardcode 30 |
@@ -312,7 +322,7 @@ value returned — display-only by contract.
 | Budget created mid-period | `periodStart` is still the month start | Budgets are per calendar period (schema: unique on `period_start`) |
 | Transfers in the category | **Excluded** | Not spending |
 | Future-dated transaction | **Excluded** from `spentToDate` | Not yet actual |
-| Refund making spend negative | Clamp `spentToDate` at `0` for the projection | A negative rate would project negative spending |
+| Refund making spend negative | MVP: cannot happen — a refund is income, and income cannot be filed under an expense category, so budget spend only counts expenses; a negative `spentToDateMinor` **throws**. V2, if refunds net against spend: clamp at `0` for the projection | A negative rate would project negative spending |
 
 ## Invariants for property tests
 
@@ -399,6 +409,11 @@ it('reproduces spec §12 within rounding', () => {
 > should change.
 
 ### Required companion fixtures
+
+The MVP's progress fixtures (February, leap February, zero spend, the at-risk
+boundary, exceeded dominance, zero budget) are in
+`tests/unit/core/budgets/fixtures.ts`, asserted against progress; the rest
+need a forecast and arrive with V2's `forecastBudget`.
 
 | Fixture | Asserts |
 |---|---|
