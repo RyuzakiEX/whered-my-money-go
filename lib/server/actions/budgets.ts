@@ -169,6 +169,57 @@ async function profileSettings(
 }
 
 /**
+ * The user's today, for update and delete: only the timezone matters there,
+ * so a profile whose currency is unreadable does not block removing a budget.
+ */
+async function userToday(ctx: Context): Promise<Step<string>> {
+  const { data, error } = await ctx.supabase
+    .from('profiles')
+    .select('timezone')
+    .eq('id', ctx.userId)
+    .maybeSingle();
+  if (error || !data) {
+    return {
+      failure: unexpected(
+        ctx,
+        'budget.profile_unreadable',
+        error?.code ?? 'no_profile',
+      ),
+    };
+  }
+  try {
+    return { value: todayIn(data.timezone) };
+  } catch {
+    return {
+      failure: unexpected(ctx, 'budget.timezone_unknown', 'bad_timezone'),
+    };
+  }
+}
+
+/**
+ * An existing budget can change only while its month is writable: a past
+ * month is history, and a month beyond next (reachable only by a direct API
+ * write) is not plannable yet — the same months the page shows read-only.
+ */
+function lockedBudget(
+  periodStart: string,
+  today: string,
+): ActionResult<never> | null {
+  switch (budgetPeriodAccess(periodStart, today)) {
+    case 'past':
+      return PERIOD_CLOSED;
+    case 'beyond':
+      return fail({
+        kind: 'conflict',
+        reason: 'period_closed',
+        message: BUDGET_MESSAGES.periodTooFar,
+      });
+    default:
+      return null;
+  }
+}
+
+/**
  * The writable window for new budgets: this month or next. A past month is
  * history, and a month further ahead is not plannable yet (M5-B06).
  */
@@ -334,13 +385,10 @@ export async function updateBudget(
   const current = owned.value;
   if (!isSupportedCurrency(current.currency)) return BUDGET_NOT_FOUND;
 
-  const settings = await profileSettings(ctx);
-  if ('failure' in settings) return settings.failure;
-  if (
-    budgetPeriodAccess(current.period_start, settings.value.today) === 'past'
-  ) {
-    return PERIOD_CLOSED;
-  }
+  const today = await userToday(ctx);
+  if ('failure' in today) return today.failure;
+  const locked = lockedBudget(current.period_start, today.value);
+  if (locked) return locked;
 
   const parsed = budgetUpdateSchema(current.currency).safeParse(input);
   if (!parsed.success) return validationError(parsed.error);
@@ -354,8 +402,6 @@ export async function updateBudget(
     .update({ category_id: categoryId, amount_minor: amountMinor })
     .eq('id', id)
     .eq('user_id', ctx.userId)
-    // The month checked above, held at the write too.
-    .eq('period_start', current.period_start)
     .select('id');
   if (error) {
     return writeFailure(ctx, error, categoryId, current.category_id);
@@ -382,20 +428,17 @@ export async function deleteBudget(
 
   const owned = await ownedBudget(ctx, id);
   if ('failure' in owned) return owned.failure;
-  const settings = await profileSettings(ctx);
-  if ('failure' in settings) return settings.failure;
-  const { period_start: periodStart } = owned.value;
-  if (budgetPeriodAccess(periodStart, settings.value.today) === 'past') {
-    return PERIOD_CLOSED;
-  }
+  const today = await userToday(ctx);
+  if ('failure' in today) return today.failure;
+  const locked = lockedBudget(owned.value.period_start, today.value);
+  if (locked) return locked;
 
-  // Scoped by user_id as well as RLS, and by the month checked above.
+  // Scoped by user_id as well as RLS: another user's id deletes nothing.
   const { data, error } = await ctx.supabase
     .from('budgets')
     .delete()
     .eq('id', id)
     .eq('user_id', ctx.userId)
-    .eq('period_start', periodStart)
     .select('id');
   if (error) return unexpected(ctx, 'budget.write_failed', error.code);
   if (data.length !== 1) return BUDGET_NOT_FOUND;
@@ -411,8 +454,8 @@ const copyResultSchema = z.object({
 /**
  * "Copy last month": duplicates `fromPeriodStart`'s budgets into
  * `toPeriodStart`, skipping any category already budgeted there instead of
- * failing, and reports how many were copied and skipped. One SQL statement
- * (copy_budgets), so the copy lands whole or not at all; idempotent, because
+ * failing, and reports how many were copied and skipped. One function call
+ * (copy_budgets), one transaction, so the copy lands whole or not at all; idempotent, because
  * a second run finds every category already budgeted. The source rows are the
  * caller's own — RLS and the function's auth.uid() filter both see to it.
  */

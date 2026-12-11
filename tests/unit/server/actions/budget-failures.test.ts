@@ -220,6 +220,48 @@ describe('the action checks the category before it writes', () => {
     expect(writes).toEqual([]);
   });
 
+  it('deletes a budget even when the profile currency is unreadable: only the timezone matters', async () => {
+    results = [
+      {
+        data: {
+          category_id: CATEGORY,
+          currency: 'PHP',
+          period_start: THIS_MONTH,
+        },
+        error: null,
+      },
+      { data: { currency: 'XXX', timezone: 'Asia/Manila' }, error: null },
+      { data: [{ id: ID }], error: null },
+    ];
+    expect(await actions.deleteBudget({ id: ID })).toEqual({
+      ok: true,
+      data: { id: ID },
+    });
+  });
+
+  it('refuses to change a budget beyond next month, as the page shows it read-only', async () => {
+    results = [
+      {
+        data: {
+          category_id: CATEGORY,
+          currency: 'PHP',
+          period_start: '2099-01-01',
+        },
+        error: null,
+      },
+      profile,
+    ];
+    expect(await actions.deleteBudget({ id: ID })).toEqual({
+      ok: false,
+      error: {
+        kind: 'conflict',
+        reason: 'period_closed',
+        message: BUDGET_MESSAGES.periodTooFar,
+      },
+    });
+    expect(writes).toEqual([]);
+  });
+
   it('answers unexpected for a timezone the runtime does not know, instead of throwing', async () => {
     results = [
       { data: { currency: 'PHP', timezone: 'Not/AZone' }, error: null },

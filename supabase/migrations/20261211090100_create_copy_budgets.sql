@@ -31,8 +31,7 @@ volatile
 set search_path = ''
 as $$
 declare
-  v_source integer;
-  v_copied integer;
+  v_result jsonb;
 begin
   -- Copying a month onto itself would report every budget "skipped": refuse
   -- the meaningless request instead (the action's schema refuses it first).
@@ -41,29 +40,34 @@ begin
       using errcode = 'invalid_parameter_value';
   end if;
 
-  select count(*) into v_source
-    from public.budgets b
-   where b.user_id = (select auth.uid())
-     and b.period_start = p_from;
+  -- One statement, so the source count and the insert share a snapshot: a
+  -- budget landing in p_from concurrently cannot make `skipped` negative.
+  with source as (
+    select b.category_id, b.amount_minor, b.currency, c.type, c.archived_at
+      from public.budgets b
+      join public.categories c on c.id = b.category_id
+     where b.user_id = (select auth.uid())
+       and b.period_start = p_from
+  ),
+  inserted as (
+    insert into public.budgets
+      (user_id, category_id, amount_minor, currency, period, period_start)
+    select (select auth.uid()), s.category_id, s.amount_minor, p_currency,
+           'monthly', p_to
+      from source s
+     where s.currency = p_currency
+       and s.type = 'expense'
+       and s.archived_at is null
+    on conflict on constraint budgets_unique_period do nothing
+    returning 1
+  )
+  select pg_catalog.jsonb_build_object(
+           'copied', (select count(*) from inserted),
+           'skipped', (select count(*) from source) - (select count(*) from inserted)
+         )
+    into v_result;
 
-  insert into public.budgets
-    (user_id, category_id, amount_minor, currency, period, period_start)
-  select (select auth.uid()), b.category_id, b.amount_minor, p_currency,
-         'monthly', p_to
-    from public.budgets b
-    join public.categories c on c.id = b.category_id
-   where b.user_id = (select auth.uid())
-     and b.period_start = p_from
-     and b.currency = p_currency
-     and c.type = 'expense'
-     and c.archived_at is null
-  on conflict on constraint budgets_unique_period do nothing;
-  get diagnostics v_copied = row_count;
-
-  return pg_catalog.jsonb_build_object(
-    'copied', v_copied,
-    'skipped', v_source - v_copied
-  );
+  return v_result;
 end;
 $$;
 
