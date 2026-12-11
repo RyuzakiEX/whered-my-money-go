@@ -1,0 +1,412 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+
+/**
+ * M5-B05: the budget Server Actions against the local stack. The user comes
+ * from the session; the category is re-verified as the user's own and an
+ * expense category; another user's budget or category answers `not_found`,
+ * exactly like an id that never existed.
+ */
+
+const jar = new Map<string, string>();
+vi.mock('next/headers', () => ({
+  cookies: () =>
+    Promise.resolve({
+      getAll: () => [...jar].map(([name, value]) => ({ name, value })),
+      set: (name: string, value: string) => {
+        if (value === '') jar.delete(name);
+        else jar.set(name, value);
+      },
+    }),
+}));
+
+const updateTag = vi.fn();
+vi.mock('next/cache', () => ({ updateTag }));
+
+const { createAdminClient } = await import('@/lib/server/supabase/admin');
+const { createServerSupabaseClient } =
+  await import('@/lib/server/supabase/server');
+const actions = await import('@/lib/server/actions/budgets');
+const { tags } = await import('@/lib/server/cache/tags');
+const { BUDGET_MESSAGES } = await import('@/lib/validation/budgets');
+const { AMOUNT_MESSAGES } = await import('@/lib/validation/money');
+
+const admin = createAdminClient();
+const password = `pw-${randomUUID()}`;
+const users: string[] = [];
+
+async function createUser() {
+  const email = `m5-b05-${randomUUID()}@example.test`;
+  const { data, error } = await admin.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+  });
+  if (error) throw error;
+  users.push(data.user.id);
+  return { id: data.user.id, email };
+}
+
+async function signInAs(email: string) {
+  jar.clear();
+  const client = await createServerSupabaseClient();
+  const { error } = await client.auth.signInWithPassword({ email, password });
+  if (error) throw error;
+}
+
+/** A seeded default category's id. */
+async function seeded(userId: string, name: string) {
+  const { data, error } = await admin
+    .from('categories')
+    .select('id')
+    .eq('user_id', userId)
+    .eq('name', name)
+    .single();
+  if (error) throw error;
+  return data.id;
+}
+
+async function budgetRow(id: string) {
+  const { data, error } = await admin
+    .from('budgets')
+    .select(
+      'user_id, category_id, amount_minor, currency, period, period_start',
+    )
+    .eq('id', id)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+/** A budget inserted as the runner, bypassing the action. */
+async function budget(
+  userId: string,
+  categoryId: string,
+  periodStart = '2026-12-01',
+  amountMinor = 500_000,
+  currency = 'PHP',
+) {
+  const { data, error } = await admin
+    .from('budgets')
+    .insert({
+      user_id: userId,
+      category_id: categoryId,
+      amount_minor: amountMinor,
+      currency,
+      period_start: periodStart,
+    })
+    .select('id')
+    .single();
+  if (error) throw error;
+  return data.id;
+}
+
+let owner: { id: string; email: string };
+let other: { id: string; email: string };
+let food: string;
+let transport: string;
+let salary: string;
+let otherFood: string;
+
+beforeAll(async () => {
+  owner = await createUser();
+  other = await createUser();
+  food = await seeded(owner.id, 'Food');
+  transport = await seeded(owner.id, 'Transportation');
+  salary = await seeded(owner.id, 'Salary');
+  otherFood = await seeded(other.id, 'Food');
+});
+
+beforeEach(async () => {
+  updateTag.mockClear();
+  await signInAs(owner.email);
+});
+
+afterAll(async () => {
+  for (const id of users) {
+    const { error } = await admin.auth.admin.deleteUser(id);
+    if (error) throw error;
+  }
+});
+
+/** budgets and dashboard — never sts (state-and-caching.md). */
+function expectInvalidated(userId: string) {
+  const invalidated = updateTag.mock.calls.map(([tag]) => tag as string);
+  expect(invalidated.sort()).toEqual(
+    [tags.budgets(userId), tags.dashboard(userId)].sort(),
+  );
+  expect(invalidated).not.toContain(tags.sts(userId));
+}
+
+const BUDGET_NOT_FOUND = {
+  ok: false,
+  error: { kind: 'not_found', entity: 'budget' },
+};
+const CATEGORY_NOT_FOUND = {
+  ok: false,
+  error: { kind: 'not_found', entity: 'category' },
+};
+const fieldError = (field: string, message: string) => ({
+  ok: false,
+  error: { kind: 'validation', fields: { [field]: [message] } },
+});
+
+describe('createBudget', () => {
+  it('creates a budget for the session user in the profile currency', async () => {
+    const result = await actions.createBudget({
+      categoryId: food,
+      amount: '10,000',
+      periodStart: '2026-11-01',
+    });
+    if (!result.ok) throw new Error(JSON.stringify(result.error));
+    expect(await budgetRow(result.data.id)).toEqual({
+      user_id: owner.id,
+      category_id: food,
+      amount_minor: 1_000_000,
+      currency: 'PHP',
+      period: 'monthly',
+      period_start: '2026-11-01',
+    });
+    expectInvalidated(owner.id);
+  });
+
+  it('maps a duplicate to a friendly field error, not the constraint name', async () => {
+    await budget(owner.id, transport, '2026-10-01');
+    const result = await actions.createBudget({
+      categoryId: transport,
+      amount: '4,000',
+      periodStart: '2026-10-01',
+    });
+    expect(result).toEqual(fieldError('categoryId', BUDGET_MESSAGES.duplicate));
+    expect(JSON.stringify(result)).not.toContain('budgets_unique_period');
+    expect(updateTag).not.toHaveBeenCalled();
+  });
+
+  it('refuses an income category, before the database has to', async () => {
+    const result = await actions.createBudget({
+      categoryId: salary,
+      amount: '1,000',
+      periodStart: '2026-12-01',
+    });
+    expect(result).toEqual(
+      fieldError('categoryId', BUDGET_MESSAGES.categoryNotExpense),
+    );
+    const { count } = await admin
+      .from('budgets')
+      .select('id', { count: 'exact', head: true })
+      .eq('category_id', salary);
+    expect(count).toBe(0);
+  });
+
+  it("answers not_found for another user's category — not forbidden — and writes nothing", async () => {
+    const result = await actions.createBudget({
+      categoryId: otherFood,
+      amount: '1,000',
+      periodStart: '2026-12-01',
+    });
+    expect(result).toEqual(CATEGORY_NOT_FOUND);
+    const { count } = await admin
+      .from('budgets')
+      .select('id', { count: 'exact', head: true })
+      .eq('category_id', otherFood);
+    expect(count).toBe(0);
+  });
+
+  it('answers not_found for a category that does not exist, the same way', async () => {
+    expect(
+      await actions.createBudget({
+        categoryId: randomUUID(),
+        amount: '1,000',
+        periodStart: '2026-12-01',
+      }),
+    ).toEqual(CATEGORY_NOT_FOUND);
+  });
+
+  it('refuses an archived category', async () => {
+    const { data, error } = await admin
+      .from('categories')
+      .insert({
+        user_id: owner.id,
+        name: 'Old hobby',
+        type: 'expense',
+        icon: 'tag',
+        archived_at: new Date().toISOString(),
+      })
+      .select('id')
+      .single();
+    if (error) throw error;
+    expect(
+      await actions.createBudget({
+        categoryId: data.id,
+        amount: '1,000',
+        periodStart: '2026-12-01',
+      }),
+    ).toEqual(fieldError('categoryId', BUDGET_MESSAGES.categoryArchived));
+  });
+
+  it('refuses zero against the amount field', async () => {
+    expect(
+      await actions.createBudget({
+        categoryId: food,
+        amount: '0',
+        periodStart: '2026-12-01',
+      }),
+    ).toEqual(fieldError('amount', AMOUNT_MESSAGES.notPositive));
+  });
+
+  it('refuses a submitted user_id or currency: neither is input', async () => {
+    for (const extra of [{ user_id: other.id }, { currency: 'USD' }]) {
+      const result = await actions.createBudget({
+        categoryId: food,
+        amount: '1,000',
+        periodStart: '2026-09-01',
+        ...extra,
+      });
+      expect(result.ok).toBe(false);
+    }
+    const { count } = await admin
+      .from('budgets')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', owner.id)
+      .eq('period_start', '2026-09-01');
+    expect(count).toBe(0);
+  });
+
+  it('answers unauthenticated when signed out', async () => {
+    jar.clear();
+    expect(
+      await actions.createBudget({
+        categoryId: food,
+        amount: '1,000',
+        periodStart: '2026-12-01',
+      }),
+    ).toEqual({ ok: false, error: { kind: 'unauthenticated' } });
+  });
+});
+
+describe('updateBudget', () => {
+  it('changes the amount and invalidates budgets and dashboard', async () => {
+    const id = await budget(owner.id, food, '2026-08-01');
+    const result = await actions.updateBudget({
+      id,
+      categoryId: food,
+      amount: '12,500.50',
+    });
+    expect(result).toEqual({ ok: true, data: { id } });
+    expect(await budgetRow(id)).toMatchObject({
+      amount_minor: 1_250_050,
+      period_start: '2026-08-01',
+    });
+    expectInvalidated(owner.id);
+  });
+
+  it('moves the budget to another expense category', async () => {
+    const id = await budget(owner.id, food, '2026-07-01');
+    expect(
+      await actions.updateBudget({ id, categoryId: transport, amount: '100' }),
+    ).toEqual({ ok: true, data: { id } });
+    expect((await budgetRow(id))?.category_id).toBe(transport);
+  });
+
+  it('maps a move onto a category already budgeted that month to the duplicate message', async () => {
+    const id = await budget(owner.id, food, '2026-06-01');
+    await budget(owner.id, transport, '2026-06-01');
+    expect(
+      await actions.updateBudget({ id, categoryId: transport, amount: '100' }),
+    ).toEqual(fieldError('categoryId', BUDGET_MESSAGES.duplicate));
+    expect((await budgetRow(id))?.category_id).toBe(food);
+  });
+
+  it('refuses a move to an income category', async () => {
+    const id = await budget(owner.id, food, '2026-05-01');
+    expect(
+      await actions.updateBudget({ id, categoryId: salary, amount: '100' }),
+    ).toEqual(fieldError('categoryId', BUDGET_MESSAGES.categoryNotExpense));
+  });
+
+  it("answers not_found for a move to another user's category, and changes nothing", async () => {
+    const id = await budget(owner.id, food, '2026-04-01');
+    expect(
+      await actions.updateBudget({ id, categoryId: otherFood, amount: '100' }),
+    ).toEqual(CATEGORY_NOT_FOUND);
+    expect((await budgetRow(id))?.category_id).toBe(food);
+  });
+
+  it("answers not_found for another user's budget, and leaves it alone", async () => {
+    const theirs = await budget(other.id, otherFood, '2026-12-01', 777);
+    expect(
+      await actions.updateBudget({
+        id: theirs,
+        categoryId: food,
+        amount: '1',
+      }),
+    ).toEqual(BUDGET_NOT_FOUND);
+    expect((await budgetRow(theirs))?.amount_minor).toBe(777);
+  });
+
+  it('parses the amount in the budget’s own currency', async () => {
+    const id = await budget(owner.id, food, '2026-03-01', 5000, 'JPY');
+    expect(
+      await actions.updateBudget({ id, categoryId: food, amount: '15.5' }),
+    ).toEqual(fieldError('amount', AMOUNT_MESSAGES.too_many_decimals('JPY')));
+    expect(
+      await actions.updateBudget({ id, categoryId: food, amount: '6000' }),
+    ).toEqual({ ok: true, data: { id } });
+    expect(await budgetRow(id)).toMatchObject({
+      amount_minor: 6000,
+      currency: 'JPY',
+    });
+  });
+
+  it('refuses a change of month: periodStart is not an update field', async () => {
+    const id = await budget(owner.id, food, '2026-02-01');
+    const result = await actions.updateBudget({
+      id,
+      categoryId: food,
+      amount: '1',
+      periodStart: '2026-01-01',
+    });
+    expect(result.ok).toBe(false);
+    expect((await budgetRow(id))?.period_start).toBe('2026-02-01');
+  });
+});
+
+describe('deleteBudget', () => {
+  it('deletes the budget and invalidates budgets and dashboard', async () => {
+    const id = await budget(owner.id, food, '2026-01-01');
+    expect(await actions.deleteBudget({ id })).toEqual({
+      ok: true,
+      data: { id },
+    });
+    expect(await budgetRow(id)).toBeNull();
+    expectInvalidated(owner.id);
+  });
+
+  it("answers not_found for another user's budget, and leaves it alone", async () => {
+    const theirs = await budget(other.id, otherFood, '2026-11-01');
+    expect(await actions.deleteBudget({ id: theirs })).toEqual(
+      BUDGET_NOT_FOUND,
+    );
+    expect(await budgetRow(theirs)).not.toBeNull();
+  });
+
+  it('answers not_found for an id that does not exist, the same way', async () => {
+    expect(await actions.deleteBudget({ id: randomUUID() })).toEqual(
+      BUDGET_NOT_FOUND,
+    );
+  });
+
+  it('refuses a malformed id as a validation error', async () => {
+    const result = await actions.deleteBudget({ id: 'nope' });
+    expect(result).toEqual(fieldError('id', BUDGET_MESSAGES.idInvalid));
+  });
+});

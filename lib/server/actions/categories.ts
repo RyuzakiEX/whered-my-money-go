@@ -16,10 +16,11 @@
 //     one through the API just uncategorises the user's own transactions.
 //   - Deleting a user-created category uncategorises its transactions
 //     (`on delete set null`). Nothing else about them changes.
-//   - A category's type cannot change once a transaction uses it: that would
-//     move those transactions to the other side of the ledger. Checked here
-//     for the explanation, and by the categories_type_locked_when_used
-//     trigger for every other writer and for a race.
+//   - A category's type cannot change once a transaction or a budget uses
+//     it: that would move those transactions to the other side of the ledger,
+//     or leave a budget counting income. Checked here for the explanation,
+//     and by the categories_type_locked_when_used trigger for every other
+//     writer and for a race.
 //
 // Writes name every column. Client input is never spread into a row.
 
@@ -171,12 +172,22 @@ const isUniqueName = (error: { code: string; message: string }) =>
 const isTypeLocked = (error: { code: string; message: string }) =>
   error.code === '23514' &&
   error.message.includes('category type cannot change');
+// The trigger's budget branch (M5-B01) names budgets in its message.
+const isTypeLockedByBudget = (error: { code: string; message: string }) =>
+  isTypeLocked(error) && error.message.includes('budgets use it');
 
 const typeLocked = (type: CategoryType) =>
   fail({
     kind: 'conflict',
     reason: 'category_in_use',
     message: CATEGORY_MESSAGES.typeLocked(type),
+  });
+
+const typeLockedByBudget = (type: CategoryType) =>
+  fail({
+    kind: 'conflict',
+    reason: 'category_in_use',
+    message: CATEGORY_MESSAGES.typeLockedByBudget(type),
   });
 
 export async function createCategory(
@@ -241,6 +252,18 @@ export async function updateCategory(
       .eq('user_id', ctx.userId);
     if (error) return unexpected(ctx, 'category.read_failed', error.code);
     if ((count ?? 0) > 0) return typeLocked(current.type);
+
+    // Budgets lock the type too (M5-B01): a budget is for an expense category,
+    // and changing it would leave the budget counting income.
+    const budgets = await ctx.supabase
+      .from('budgets')
+      .select('id', { count: 'exact', head: true })
+      .eq('category_id', id)
+      .eq('user_id', ctx.userId);
+    if (budgets.error) {
+      return unexpected(ctx, 'category.read_failed', budgets.error.code);
+    }
+    if ((budgets.count ?? 0) > 0) return typeLockedByBudget(current.type);
   }
 
   const { data, error } = await ctx.supabase
@@ -259,6 +282,7 @@ export async function updateCategory(
     if (isUniqueName(error)) return nameTaken(ctx, name, type);
     // A transaction was filed under it between the count and the write; the
     // trigger refused the change, as the count would have.
+    if (isTypeLockedByBudget(error)) return typeLockedByBudget(current.type);
     if (isTypeLocked(error)) return typeLocked(current.type);
     return unexpected(ctx, 'category.write_failed', error.code);
   }

@@ -6,6 +6,7 @@ vi.mock('next/cache', () => ({ updateTag }));
 const {
   revalidateForAccountChange,
   revalidateForAccountRemoval,
+  revalidateForBudgetChange,
   revalidateForCategoryChange,
   revalidateForProfileChange,
   revalidateForTransferCreation,
@@ -127,7 +128,14 @@ const TRANSFER_CREATION_ROW = [
   'timeline',
 ] as const;
 
+/**
+ * "Create / update / delete budget" (M5-B05), written out: no `sts`, because
+ * Safe to Spend's PlannedSavings term comes from goals, not budgets.
+ */
+const BUDGET_CHANGE_ROW = ['budgets', 'dashboard'] as const;
+
 describe.each([
+  ['revalidateForBudgetChange', revalidateForBudgetChange, BUDGET_CHANGE_ROW],
   [
     'revalidateForTransferCreation',
     revalidateForTransferCreation,

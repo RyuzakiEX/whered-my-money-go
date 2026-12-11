@@ -23,7 +23,8 @@ export const INVALIDATES: Readonly<
     | 'accountRemoval'
     | 'transactionChange'
     | 'transferCreation'
-    | 'categoryChange',
+    | 'categoryChange'
+    | 'budgetChange',
     readonly TagName[]
   >
 > = {
@@ -80,6 +81,10 @@ export const INVALIDATES: Readonly<
   // the category is deleted), budgets (which hang off a category), and the
   // dashboard's spending-by-category breakdown.
   categoryChange: ['transactions', 'categories', 'budgets', 'dashboard'],
+  // "Create / update / delete budget": the budget page and the dashboard's
+  // budget-health widget. Not `sts`: Safe to Spend's PlannedSavings term comes
+  // from goals, not budgets.
+  budgetChange: ['budgets', 'dashboard'],
 };
 
 function invalidate(row: keyof typeof INVALIDATES, userId: string): void {
@@ -114,4 +119,9 @@ export function revalidateForTransferCreation(userId: string): void {
 /** Create, update, and delete category (M3-B08). */
 export function revalidateForCategoryChange(userId: string): void {
   invalidate('categoryChange', userId);
+}
+
+/** Create, update, and delete budget (M5-B05). */
+export function revalidateForBudgetChange(userId: string): void {
+  invalidate('budgetChange', userId);
 }

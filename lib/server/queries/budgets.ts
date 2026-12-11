@@ -1,0 +1,182 @@
+// Budget reads (M5-B05).
+//
+// MAY BE IMPORTED BY: app/ Server Components, lib/server/actions/**.
+//
+// A period's budgets with their computed progress, from a fixed set of round
+// trips: the profile (shared with the layout via React's cache()), the
+// budgets with their categories embedded, and one budget_spend call for every
+// category's spend. The count does not grow with budgets or transactions.
+//
+// SQL sums rows; lib/core makes the judgements (ADR-0003): the spend per
+// category and each budget's progress come from the M5-B04 functions the unit
+// tests pin. The user comes from the verified session, and RLS scopes every
+// read to that same user.
+
+import { cache } from 'react';
+
+import {
+  budgetSpentByCategory,
+  computeBudgetProgress,
+} from '@/lib/core/budgets/progress';
+import { assertCalendarDate, endOfMonth } from '@/lib/core/dates/calendar-date';
+import { presetRange } from '@/lib/core/dates/date-range';
+import { sumMinor } from '@/lib/core/money/arithmetic';
+import type { SupportedCurrency } from '@/lib/core/money/currency';
+import type { Minor } from '@/lib/core/money/parse';
+import type { BudgetListItem, UnbudgetedSpend } from '@/lib/core/types';
+import {
+  BUDGET_LIST_COLUMNS,
+  toBudgetListRow,
+  toBudgetSpendRows,
+} from '@/lib/server/mappers/budgets';
+import { getProfile } from '@/lib/server/queries/profile';
+import { createServerSupabaseClient } from '@/lib/server/supabase/server';
+import { todayIn } from '@/lib/utils/today';
+import { isMonthStart } from '@/lib/validation/budgets';
+
+export interface BudgetPeriodView {
+  /** The user's local today; spend counts actuals up to it. */
+  readonly today: string;
+  readonly currency: SupportedCurrency;
+  readonly periodStart: string;
+  readonly periodEnd: string;
+  /** One per budget, ordered by category name. */
+  readonly items: readonly BudgetListItem[];
+  /**
+   * Categories with spend this period and no budget in this currency,
+   * biggest first.
+   */
+  readonly unbudgeted: readonly UnbudgetedSpend[];
+  /**
+   * Budgets set in a currency other than the profile's (the profile changed
+   * since). Never compared against this currency's spend, so they carry no
+   * progress — listed so they stay reachable to edit or delete.
+   */
+  readonly otherCurrency: readonly Omit<BudgetListItem, 'progress'>[];
+  /** Sums over the budgeted rows, so the page's total row does no arithmetic. */
+  readonly totals: {
+    readonly budgetMinor: Minor;
+    readonly spentMinor: Minor;
+    /** budget − spent; negative when over, never clamped. */
+    readonly remainingMinor: Minor;
+  };
+}
+
+const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * Case-insensitively, then exactly: "food" sorts beside "Food", not after
+ * "Transport". Code units rather than locale, so the order is the same on
+ * every machine (as in the spending breakdown).
+ */
+const byName = (a: string, b: string) =>
+  compare(a.toLowerCase(), b.toLowerCase()) || compare(a, b);
+
+/**
+ * The signed-in user's budgets for the period starting `periodStart`
+ * (`YYYY-MM-01`) — the user's current month, in their timezone, when omitted
+ * — or null without a session or profile.
+ *
+ * A plain string argument, not an options object: cache() matches arguments
+ * by identity, so the page and a widget asking for the same month share one
+ * set of round trips.
+ *
+ * Throws on an infrastructure failure, on a `periodStart` that is not the 1st
+ * of a month (a caller bug: the page parses its URL), and on a spend row in a
+ * currency other than the profile's — a figure summed across currencies must
+ * not render (data-model.md decision 7). A budget in another currency is not
+ * an error: it is listed in `otherCurrency`, uncompared.
+ */
+export const listBudgets = cache(async function listBudgets(
+  requestedPeriodStart?: string,
+): Promise<BudgetPeriodView | null> {
+  const profile = await getProfile();
+  if (!profile) return null;
+
+  const today = todayIn(profile.timezone);
+  const periodStart =
+    requestedPeriodStart ?? presetRange('this-month', today).from;
+  assertCalendarDate(periodStart, 'periodStart');
+  if (!isMonthStart(periodStart)) {
+    throw new RangeError(`periodStart must be the 1st: ${periodStart}`);
+  }
+  const periodEnd = endOfMonth(periodStart);
+  const currency = profile.currency;
+
+  const supabase = await createServerSupabaseClient();
+  const [budgets, spend] = await Promise.all([
+    supabase
+      .from('budgets')
+      .select(BUDGET_LIST_COLUMNS)
+      .eq('period_start', periodStart),
+    supabase.rpc('budget_spend', {
+      p_period_start: periodStart,
+      p_period_end: periodEnd,
+      p_today: today,
+    }),
+  ]);
+  if (budgets.error) {
+    throw new Error(`budgets read failed: ${budgets.error.code}`);
+  }
+  if (spend.error) {
+    throw new Error(`budget spend read failed: ${spend.error.code}`);
+  }
+
+  const rows = budgets.data
+    .map(toBudgetListRow)
+    .sort(
+      (a, b) =>
+        byName(a.category.name, b.category.name) ||
+        compare(a.budget.id, b.budget.id),
+    );
+  // A budget set in another currency (the profile's changed since) is never
+  // compared against this currency's spend.
+  const comparable = rows.filter((r) => r.budget.currency === currency);
+  const otherCurrency = rows.filter((r) => r.budget.currency !== currency);
+  const sums = toBudgetSpendRows(spend.data, periodStart);
+  const spent = budgetSpentByCategory(sums.rows, {
+    periodStart,
+    periodEnd,
+    today,
+    currency,
+  });
+
+  const items: BudgetListItem[] = comparable.map(({ budget, category }) => ({
+    budget,
+    category,
+    progress: computeBudgetProgress({
+      today,
+      periodStart,
+      periodEnd,
+      budgetMinor: budget.amountMinor,
+      spentToDateMinor: spent.get(budget.categoryId) ?? 0,
+    }),
+  }));
+
+  const budgeted = new Set(items.map((i) => i.budget.categoryId));
+  const unbudgeted: UnbudgetedSpend[] = sums.categories
+    .filter((c) => !budgeted.has(c.id))
+    .map((category) => ({ category, spentMinor: spent.get(category.id) ?? 0 }))
+    .sort(
+      (a, b) =>
+        b.spentMinor - a.spentMinor || byName(a.category.name, b.category.name),
+    );
+
+  const budgetMinor = sumMinor(items.map((i) => i.progress.budgetMinor));
+  const spentMinor = sumMinor(items.map((i) => i.progress.spentMinor));
+
+  return {
+    today,
+    currency,
+    periodStart,
+    periodEnd,
+    items,
+    unbudgeted,
+    otherCurrency,
+    totals: {
+      budgetMinor,
+      spentMinor,
+      remainingMinor: budgetMinor - spentMinor,
+    },
+  };
+});

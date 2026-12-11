@@ -42,6 +42,8 @@ export const CATEGORY_MESSAGES = {
     "This is one of the starter categories, so it can't be deleted. You can rename it instead.",
   typeLocked: (type: CategoryType) =>
     `This category already has transactions, so it has to stay ${type}. Create a new category for the other type instead.`,
+  typeLockedByBudget: (type: CategoryType) =>
+    `This category has a budget, so it has to stay ${type}. Delete its budgets first, or create a new category for the other type.`,
 } as const;
 
 const categoryFields = {

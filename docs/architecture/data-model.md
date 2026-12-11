@@ -691,6 +691,14 @@ to-one). PostgREST embeds only along foreign keys, and a view column sourced
 from a primary key is not one. The function is security invoker and has no
 `set search_path`, so Postgres can inline it into the calling query.
 
+> [!NOTE]
+> The `case` above needs one extra column on `transactions` to be
+> unambiguous: `transfer_direction` (`in` / `out`, null for non-transfers).
+> Two legs of a group are otherwise indistinguishable by amount and type
+> alone. **Additive infrastructure, not a product change** — add it to
+> `transactions` in the same migration as `transfer_group_id`, with
+> `check ((type = 'transfer') = (transfer_direction is not null))`.
+
 ### `dashboard_totals(...)` — the dashboard's sums
 
 M4-B03. A SQL function, not a view: it takes the dates the dashboard needs
@@ -713,13 +721,20 @@ silently. It is security invoker (RLS applies), filters on `auth.uid()` so the
 `(user_id, occurred_on)` index serves it, and is executable by
 `authenticated` only.
 
-> [!NOTE]
-> The `case` above needs one extra column on `transactions` to be
-> unambiguous: `transfer_direction` (`in` / `out`, null for non-transfers).
-> Two legs of a group are otherwise indistinguishable by amount and type
-> alone. **Additive infrastructure, not a product change** — add it to
-> `transactions` in the same migration as `transfer_group_id`, with
-> `check ((type = 'transfer') = (transfer_direction is not null))`.
+### `budget_spend(...)` — a period's spend per category
+
+M5-B05. The same shape of function as `dashboard_totals`, for the budget page:
+it takes `p_period_start`, `p_period_end` and `p_today` and returns **one jsonb
+array** of actual expense sums per `(category_id, currency)`, each with the
+category's name, colour, icon and `archived_at`. Only categorised expenses
+dated inside the period and on or before `p_today` count — income, transfers,
+uncategorised and scheduled rows are not budget spend. `lib/core`'s
+`budgetSpentByCategory` and `computeBudgetProgress` turn the sums into each
+budget's progress; categories in the result with no budget are the page's
+"unbudgeted spending" list. Security invoker, filters on `auth.uid()`,
+executable by `authenticated` only.
+
+### `goal_progress` — a goal's saved amount (M6)
 
 ```sql
 create view goal_progress with (security_invoker = true) as
@@ -901,13 +916,18 @@ lands, so a backend task is unambiguous about which file it creates. Protocol:
 | `0011b_dashboard_totals.sql` | [M4](../../tasks/backlog/m4-dashboard-core.md) (M4-B03) | `dashboard_totals(...)`: the dashboard's sums as one jsonb value, security invoker | 0011 |
 | `0012_budgets.sql` | [M5](../../tasks/backlog/m5-budgets.md) | `budgets`, `budgets_unique_period`, `budgets_period_start_is_month_start`, RLS, `budgets_user_period_idx` | 0006 |
 | `0013_budgets_expense_only_guard.sql` | M5 | The expense-category-only trigger, reading the category `for share`, and `categories_type_locked_when_used` extended to budgets, so a budgeted category cannot become income afterwards | 0012 |
+| `0013b_budget_spend.sql` | M5 (M5-B05) | `budget_spend(...)`: a period's actual expense sums per category as one jsonb value, security invoker | 0013 |
 
-*As built (M5-B01/B02):* `20261210090000_create_budgets.sql`, `20261210090100_budgets_expense_category_guard.sql` and `20261210090200_enable_budgets_rls.sql`, one PR.
 | `0014_goals.sql` | [M6](../../tasks/backlog/m6-goals.md) | `goals` **without** `current_amount`, RLS, indexes, trigger | 0005 |
 | `0015_goal_contributions.sql` | M6 | `goal_contributions`, RLS (incl. cross-table `goal_id` check), `goal_contributions_goal_occurred_idx` | 0014, 0008 |
 | `0016_goal_progress_view.sql` | M6 | `goal_progress` view, `goals_mark_achieved` trigger | 0015 |
 | `0017_audit_log.sql` | [M8](../../tasks/backlog/m9-mvp-hardening-and-launch.md) | `audit_log`, insert-only RLS, index. Empty in MVP | 0003 |
 | `0018_performance_indexes.sql` | M8 | Any index the 5,000-transaction seed benchmark in [M4](../../tasks/backlog/m4-dashboard-core.md) proves necessary. Deliberately last, and deliberately evidence-driven | all |
+
+*As built (M5):* `20261210090000_create_budgets.sql`,
+`20261210090100_budgets_expense_category_guard.sql` and
+`20261210090200_enable_budgets_rls.sql` (M5-B01/B02, one PR);
+`20261211090000_create_budget_spend.sql` (M5-B05).
 
 Three ordering rules that are non-obvious and cost real time when broken:
 

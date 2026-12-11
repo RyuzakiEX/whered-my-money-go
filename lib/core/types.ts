@@ -252,3 +252,25 @@ export interface BudgetProgress {
   /** The real length of the real period: 28 to 31 for a month. */
   readonly daysInPeriod: number;
 }
+
+/** What a budget row shows of its category: enough to label and colour it. */
+export type BudgetCategory = Pick<
+  Category,
+  'id' | 'name' | 'color' | 'icon' | 'archivedAt'
+>;
+
+/** One row of the budget page (M5-B05): the budget, its category, its progress. */
+export interface BudgetListItem {
+  readonly budget: Budget;
+  readonly category: BudgetCategory;
+  readonly progress: BudgetProgress;
+}
+
+/**
+ * Spending this period in a category with no budget, listed so the budget page
+ * never silently omits money that went out (M5-F01).
+ */
+export interface UnbudgetedSpend {
+  readonly category: BudgetCategory;
+  readonly spentMinor: Minor;
+}
