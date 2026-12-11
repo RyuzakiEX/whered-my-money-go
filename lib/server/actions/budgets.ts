@@ -40,6 +40,7 @@ import {
   budgetIdSchema,
   budgetUpdateSchema,
 } from '@/lib/validation/budgets';
+import { usableTimeZone } from '@/lib/validation/timezone';
 
 type ServerClient = Awaited<ReturnType<typeof createServerSupabaseClient>>;
 type BudgetAction =
@@ -155,17 +156,14 @@ async function profileSettings(
       ),
     };
   }
-  let today: string;
-  try {
-    today = todayIn(data.timezone);
-  } catch {
-    // A zone the database accepts but this runtime's ICU does not know
-    // (pg_timezone_names includes aliases such as posix/...).
-    return {
-      failure: unexpected(ctx, 'budget.timezone_unknown', 'bad_timezone'),
-    };
-  }
-  return { value: { currency: data.currency, today } };
+  // usableTimeZone, as getProfile does, so the action and the page agree on
+  // which months are writable even for a zone ICU does not know.
+  return {
+    value: {
+      currency: data.currency,
+      today: todayIn(usableTimeZone(data.timezone)),
+    },
+  };
 }
 
 /**
@@ -187,13 +185,7 @@ async function userToday(ctx: Context): Promise<Step<string>> {
       ),
     };
   }
-  try {
-    return { value: todayIn(data.timezone) };
-  } catch {
-    return {
-      failure: unexpected(ctx, 'budget.timezone_unknown', 'bad_timezone'),
-    };
-  }
+  return { value: todayIn(usableTimeZone(data.timezone)) };
 }
 
 /**

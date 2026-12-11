@@ -262,11 +262,16 @@ describe('the action checks the category before it writes', () => {
     expect(writes).toEqual([]);
   });
 
-  it('answers unexpected for a timezone the runtime does not know, instead of throwing', async () => {
+  it('reads a timezone the runtime does not know as the default zone, as the pages do', async () => {
+    // Asia/Manila's month is writable, so the action carries on to the
+    // category check rather than failing on the zone.
     results = [
       { data: { currency: 'PHP', timezone: 'Not/AZone' }, error: null },
+      { data: { type: 'income', archived_at: null }, error: null },
     ];
-    expect(await actions.createBudget(create)).toEqual(UNEXPECTED);
+    expect(await actions.createBudget(create)).toEqual(
+      fieldError('categoryId', BUDGET_MESSAGES.categoryNotExpense),
+    );
     expect(writes).toEqual([]);
   });
 

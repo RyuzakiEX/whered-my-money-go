@@ -136,3 +136,25 @@ describe('timeZoneOptions', () => {
     expect(timeZoneOptions('Asia/Calcutta')[0]).toBe('Asia/Calcutta');
   });
 });
+
+describe('usableTimeZone', () => {
+  it('keeps a stored zone this runtime knows, exactly as stored', async () => {
+    const { usableTimeZone } = await import('@/lib/validation/timezone');
+    // Not canonicalised: Node 22 would turn Asia/Kolkata into Asia/Calcutta,
+    // and the settings form must show what the user saved.
+    for (const zone of ['Asia/Manila', 'Asia/Kolkata', 'UTC', 'Etc/GMT+8']) {
+      expect(usableTimeZone(zone)).toBe(zone);
+    }
+  });
+
+  it('reads a zone the database accepts but ICU does not as the default', async () => {
+    // pg_timezone_names lists Factory; Node 22's ICU throws on it, which
+    // would fail every page that works out the user's today.
+    const { DEFAULT_TIME_ZONE, usableTimeZone } =
+      await import('@/lib/validation/timezone');
+    expect(DEFAULT_TIME_ZONE).toBe('Asia/Manila');
+    for (const zone of ['Factory', 'Not/AZone', '']) {
+      expect(usableTimeZone(zone)).toBe('Asia/Manila');
+    }
+  });
+});
