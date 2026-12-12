@@ -381,6 +381,40 @@ An audit log a user can edit is not an audit log. With RLS enabled and no
 including for the application itself, which is the point. Retention pruning,
 when it exists, runs as an allowlisted maintenance job, not from a request path.
 
+### `exchange_rates`
+
+Reference data, not user data (M9-B11,
+[ADR-0008](../adr/0008-convert-totals-at-display-with-ecb-rates.md)): no
+`user_id`, the same rates for everyone — and **no client touches the table**.
+
+| Op | Allowed | `USING` | `WITH CHECK` |
+|---|---|---|---|
+| `select` / `insert` / `update` / `delete` | **no policy, no privilege** | — | — |
+
+```sql
+alter table public.exchange_rates enable row level security;
+alter table public.exchange_rates force row level security;
+revoke all on table public.exchange_rates from public, anon, authenticated;
+```
+
+Signed-in users read the rates only through `latest_exchange_rates()`, a
+`security definer` function that takes no input, returns only the public
+reference data, and pins `search_path = ''` (see
+[the search_path attack](#the-search_path-attack)). Closing the table also keeps
+a rate from ever reaching the client as a JSON number. Writing is refused twice,
+by the missing policy and the missing privilege, because a planted rate would
+convert every user's totals wrongly: only `refresh_exchange_rates()`, run by
+`pg_cron` as the database owner, writes, through `ingest_exchange_rates()`'s
+validation. Its fetch log, `exchange_rate_fetches`, is closed the same way.
+Both tables therefore trip schema-drift's "RLS enabled but no policies"
+**warning** — deliberately.
+
+The job reads `pg_net`'s `net._http_response`, which every role can write. No
+client can reach the `net` schema (PostgREST exposes `public` and
+`graphql_public` only), and the job still accepts only the single response
+created after its request, with every rate inside its currency's plausible band.
+`supabase/tests/rls/exchange_rates_test.sql` proves each refusal.
+
 ### Summary
 
 | Table | select | insert | update | delete | Cross-table checks on write |
@@ -394,6 +428,7 @@ when it exists, runs as an allowlisted maintenance job, not from a request path.
 | `goal_contributions` | own | own | own | own | `goal_id`, `transaction_id?` |
 | `recurring_transactions` | own | own | own | own | `account_id`, `category_id?` |
 | `audit_log` | own | own | **denied** | **denied** | none |
+| `exchange_rates` | **denied** (read via `latest_exchange_rates()`) | **denied** | **denied** | **denied** | n/a — reference data |
 
 `?` marks a nullable foreign key, which needs the `is null or exists (...)`
 branch. Five of the nine tables need cross-table checks. That ratio is why the

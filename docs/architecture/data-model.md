@@ -369,11 +369,13 @@ currency char(3) not null  -- ISO 4217, uppercase; immutable once written
 `char(3)` rather than `text`: ISO 4217 codes are exactly three characters, and
 the fixed width documents that. A check constraint enforces uppercase.
 
-The MVP does no multi-currency arithmetic — mixed currency in one computation is
-an explicit error, per
-[system-architecture.md](system-architecture.md#non-goals). This column does not
-enable multi-currency; it makes the eventual addition non-destructive, and makes
-today's data honest.
+The MVP did no multi-currency arithmetic — mixed currency in one computation
+was an explicit error. [ADR-0008](../adr/0008-convert-totals-at-display-with-ecb-rates.md)
+replaces that with conversion **at display time**: amounts stay in the currency
+they were recorded in, and a total spanning currencies is converted into the
+profile currency at the latest stored ECB rate
+([`exchange_rates`](#exchange_rates), M9-B11; the conversion itself is M9-B12).
+This column is what makes that possible without rewriting history.
 
 Same reasoning applies to `goal_contributions.currency` and
 `budgets.currency`.
@@ -638,6 +640,49 @@ application logs are in [observability.md](observability.md#audit-log).
 | `metadata` | `jsonb` | no | `'{}'` | Non-sensitive context only. **No amounts, no descriptions, no PII.** See [observability.md](observability.md#never-log-this) |
 | `ip_hash` | `text` | yes | `null` | Salted hash, never a raw IP. Enough to spot "logins from 40 addresses", not enough to be a location record |
 | `occurred_at` | `timestamptz` | no | `now()` | No `updated_at` — an append-only log has no update path, and RLS grants no `update` or `delete` to anyone |
+
+### `exchange_rates`
+
+M9-B11, [ADR-0008](../adr/0008-convert-totals-at-display-with-ecb-rates.md).
+The ECB's daily reference rates, used only to convert totals for display. The
+first table **no user owns**: there is no `user_id`, and no client touches it —
+signed-in users read the latest rates through `latest_exchange_rates()`, and
+only the database's scheduled job writes them
+([rls-policies.md](rls-policies.md#exchange_rates)).
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `rate_date` | `date` | no | — | The ECB publication date. PK with `currency` |
+| `currency` | `char(3)` | no | — | Check: `PHP`, `USD` or `JPY` — the profile allowlist minus `EUR`, the base, which has no row (its rate is 1) |
+| `per_eur` | `numeric(20,10)` | no | — | Units of `currency` one euro buys. Check `> 0`. A ratio, not money, so decision 1's `bigint` rule does not apply. Clients cannot select it; it leaves the database only as text, through `latest_exchange_rates()` |
+| `fetched_at` | `timestamptz` | no | `now()` | When it was last stored |
+
+`exchange_rate_fetches` (`id` identity PK, `request_id bigint` — not unique,
+because `pg_net` takes it from an unlogged sequence that restarts after a crash
+— `requested_at`, `processed_at`, `outcome`) logs each HTTP request the job sends, so the next run can collect the
+response — `pg_net` is asynchronous — and so a failing source is visible
+(`outcome`: `stored 3`, `http 500`, `timed out`, `rejected: …`, `expired`).
+Pruned after 30 days. No client privileges at all.
+
+The functions, none of which a client can call except the last:
+
+- **`refresh_exchange_rates()`** — scheduled hourly at `:17` by `pg_cron`
+  (job `refresh-exchange-rates`). Collects earlier responses, then sends a new
+  `pg_net` request to `https://api.frankfurter.dev/v1/latest?symbols=PHP,USD,JPY`
+  when none is outstanding and the last is three or more hours old. No API key.
+  A response counts only if it is the **single** row with the request's id
+  created after the request (`net._http_response` is writable by every role);
+  an advisory lock keeps overlapping runs from sending twice.
+- **`ingest_exchange_rates(jsonb)`** — validates one response and upserts it:
+  base `EUR`, amount `1`, a well-formed date no later than tomorrow (UTC), each
+  rate a JSON number inside its currency's plausible band (PHP 20–300, USD
+  0.3–3, JPY 50–500 per euro — several times wider than any real move, narrow
+  enough to refuse a shifted decimal point). Anything else raises, and the job
+  records the reason instead of storing.
+- **`latest_exchange_rates()`** — `authenticated` only, `security definer`,
+  the one way a client reads the table. The newest date that has
+  **all three** currencies, as `{ rate_date, per_eur: { PHP: "69.2920000000", … } }`
+  — rates as **strings**, so none passes through a JavaScript float.
 
 ## Derived views
 
@@ -990,10 +1035,10 @@ schema-change task with the reason, rather than a quiet `alter table`.
 - **No `attachments` / receipt storage.** Spec §23 says "Supabase Storage if
   needed". It is not needed for the MVP, and an unused storage bucket is an
   unmonitored attack surface with its own RLS to get wrong.
-- **No `exchange_rates` table, no `amount_in_base_currency` column.** One
-  currency per user in the MVP; mixed currency is an explicit error
-  ([system-architecture.md](system-architecture.md#non-goals)). The
-  denormalized `currency` columns make the eventual addition additive.
+- **No `amount_in_base_currency` column.** Conversion is a read-time step at
+  stored rates ([ADR-0008](../adr/0008-convert-totals-at-display-with-ecb-rates.md));
+  a stored converted amount would freeze one rate into history. The
+  `exchange_rates` table (M9-B11) exists; this column deliberately does not.
 - **No materialized views.** The plain views are fast enough at MVP scale, and a
   materialized view introduces a refresh-staleness question that needs an answer
   before it introduces a benefit.
