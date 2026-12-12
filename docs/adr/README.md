@@ -16,6 +16,7 @@ choice from an accident.
 | [0005](0005-money-as-integer-minor-units.md) | Money is stored and computed as integer minor units | Accepted | 2026-09-09 |
 | [0006](0006-docs-ci-first-scaffold.md) | Documentation and CI land before application code | Accepted | 2026-09-09 |
 | [0007](0007-derived-account-balances.md) | Account balances are derived from the ledger, never stored | Accepted | 2026-11-01 |
+| [0008](0008-convert-totals-at-display-with-ecb-rates.md) | Convert totals into the profile currency at display time, at stored ECB rates | Accepted | 2026-12-12 |
 
 ## When to write one
 

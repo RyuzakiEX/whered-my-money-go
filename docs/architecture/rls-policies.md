@@ -381,6 +381,34 @@ An audit log a user can edit is not an audit log. With RLS enabled and no
 including for the application itself, which is the point. Retention pruning,
 when it exists, runs as an allowlisted maintenance job, not from a request path.
 
+### `exchange_rates`
+
+Reference data, not user data (M9-B11,
+[ADR-0008](../adr/0008-convert-totals-at-display-with-ecb-rates.md)): no
+`user_id`, the same rows for everyone.
+
+| Op | Allowed | `USING` | `WITH CHECK` |
+|---|---|---|---|
+| `select` | `authenticated` | `true` | — |
+| `insert` / `update` / `delete` | **no policy, no privilege** | — | — |
+
+```sql
+create policy exchange_rates_select_authenticated on public.exchange_rates
+  for select to authenticated
+  using (true);
+revoke all on table public.exchange_rates from public, anon, authenticated;
+grant select on table public.exchange_rates to authenticated;
+```
+
+`using (true)` is the one place a policy is unconditional, and it is safe only
+because the table holds nothing personal. Writes are the risk: a client able to
+plant a rate could convert every user's totals wrongly, so writing is refused
+twice — no policy, and no privilege. Only `refresh_exchange_rates()`, run by
+`pg_cron` as the database owner, writes, and it validates through
+`ingest_exchange_rates()` first. Its fetch log, `exchange_rate_fetches`, has RLS
+forced with no policy and no client privilege at all.
+`supabase/tests/rls/exchange_rates_test.sql` proves each refusal.
+
 ### Summary
 
 | Table | select | insert | update | delete | Cross-table checks on write |
@@ -394,6 +422,7 @@ when it exists, runs as an allowlisted maintenance job, not from a request path.
 | `goal_contributions` | own | own | own | own | `goal_id`, `transaction_id?` |
 | `recurring_transactions` | own | own | own | own | `account_id`, `category_id?` |
 | `audit_log` | own | own | **denied** | **denied** | none |
+| `exchange_rates` | **all signed-in** | **denied** | **denied** | **denied** | n/a — reference data |
 
 `?` marks a nullable foreign key, which needs the `is null or exists (...)`
 branch. Five of the nine tables need cross-table checks. That ratio is why the

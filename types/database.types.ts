@@ -81,6 +81,34 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"exchange_rate_fetches": {
+                  Row: {
+                    "outcome": string | null,"processed_at": string | null,"request_id": number,"requested_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "outcome"?: string | null,"processed_at"?: string | null,"request_id": number,"requested_at"?: string
+                  }
+                  Update: {
+                    "outcome"?: string | null,"processed_at"?: string | null,"request_id"?: number,"requested_at"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"exchange_rates": {
+                  Row: {
+                    "currency": string,"fetched_at": string,"per_eur": number,"rate_date": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "currency": string,"fetched_at"?: string,"per_eur": number,"rate_date": string
+                  }
+                  Update: {
+                    "currency"?: string,"fetched_at"?: string,"per_eur"?: number,"rate_date"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"profiles": {
                   Row: {
                     "created_at": string,"currency": string,"display_name": string | null,"id": string,"onboarding_completed_at": string | null,"timezone": string,"updated_at": string
@@ -157,6 +185,15 @@ isOneToOne: false
                            },
 "dashboard_totals":
 { Args: { "p_period_end": string,"p_period_start": string,"p_prior_end": string,"p_prior_start": string,"p_range_from": string,"p_range_to": string,"p_today": string }; Returns: Json
+                           },
+"ingest_exchange_rates":
+{ Args: { "p_payload": Json }; Returns: number
+                           },
+"latest_exchange_rates":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"refresh_exchange_rates":
+{ Args: Record<PropertyKey, never>; Returns: undefined
                            },
 "seed_default_categories":
 { Args: { "p_user_id": string }; Returns: undefined
