@@ -6,7 +6,9 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
+import { BudgetDialog } from '@/components/budgets/budget-dialog';
 import { BudgetRow, BudgetTotal } from '@/components/budgets/budget-rows';
+import { DeleteBudgetButton } from '@/components/budgets/delete-budget-button';
 import { CopyBudgetsButton } from '@/components/budgets/copy-budgets-button';
 import { PeriodNav } from '@/components/budgets/period-nav';
 import { shiftPeriod } from '@/lib/core/budgets/period';
@@ -15,11 +17,17 @@ import {
   listBudgets,
   type BudgetPeriodView,
 } from '@/lib/server/queries/budgets';
+import { listCategories } from '@/lib/server/queries/categories';
 import { getProfile } from '@/lib/server/queries/profile';
+import { formatMinorForInput } from '@/lib/utils/format-money';
 import { formatMonthLabel, formatMonthName } from '@/lib/utils/format-date';
 import { formatMoney } from '@/lib/utils/format-money';
 
-import { copyBudgets } from './actions';
+import { copyBudgets, create, remove, update } from './actions';
+import {
+  budgetPickerOptions,
+  type BudgetPickerOptions,
+} from './category-options';
 import { parsePeriodParam, periodHref } from './period-param';
 
 export const metadata: Metadata = { title: 'Budget' };
@@ -61,16 +69,30 @@ export default async function BudgetPage({
           </p>
         </section>
       ) : (
-        <BudgetPeriod view={result} />
+        <BudgetPeriod view={result} picker={await pickerFor(result)} />
       )}
     </div>
   );
 }
 
-function BudgetPeriod({ view }: { view: BudgetPeriodView }) {
+function BudgetPeriod({
+  view,
+  picker,
+}: {
+  view: BudgetPeriodView;
+  /** The dialog's category options; null in a read-only month. */
+  picker: BudgetPickerOptions | null;
+}) {
   const { periodStart, currency, access, readOnly, items } = view;
   const previous = shiftPeriod(periodStart, -1);
   const month = formatMonthName(periodStart);
+  const monthLabel = formatMonthLabel(periodStart);
+  const dialogProps = {
+    currency,
+    periodStart,
+    monthLabel,
+    monthName: month,
+  };
   const copyButton = readOnly ? null : (
     <CopyBudgetsButton
       fromPeriodStart={previous}
@@ -96,7 +118,19 @@ function BudgetPeriod({ view }: { view: BudgetPeriodView }) {
         />
         {/* One place in every state: a copy that fills an empty month must
             not unmount the button the user pressed. */}
-        {copyButton}
+        {picker ? (
+          <div className="flex flex-wrap items-start gap-2">
+            <BudgetDialog
+              mode="create"
+              {...dialogProps}
+              options={picker.create}
+              saveAction={create.bind(null, periodStart)}
+            />
+            {copyButton}
+          </div>
+        ) : (
+          copyButton
+        )}
       </div>
 
       {access === 'past' ? (
@@ -120,7 +154,37 @@ function BudgetPeriod({ view }: { view: BudgetPeriodView }) {
           </h2>
           <ul aria-labelledby="budgets-title" className="flex flex-col gap-3">
             {items.map((item) => (
-              <BudgetRow key={item.budget.id} item={item} currency={currency} />
+              <BudgetRow
+                key={item.budget.id}
+                item={item}
+                currency={currency}
+                actions={
+                  picker ? (
+                    <>
+                      <BudgetDialog
+                        mode="edit"
+                        {...dialogProps}
+                        budgetId={item.budget.id}
+                        categoryName={item.category.name}
+                        initial={{
+                          categoryId: item.category.id,
+                          amount: formatMinorForInput(
+                            item.budget.amountMinor,
+                            currency,
+                          ),
+                        }}
+                        options={picker.forEdit(item.category)}
+                        saveAction={update.bind(null, item.budget.id)}
+                      />
+                      <DeleteBudgetButton
+                        categoryName={item.category.name}
+                        monthLabel={monthLabel}
+                        deleteAction={remove.bind(null, item.budget.id)}
+                      />
+                    </>
+                  ) : undefined
+                }
+              />
             ))}
           </ul>
           <BudgetTotal totals={view.totals} currency={currency} />
@@ -164,8 +228,21 @@ function BudgetPeriod({ view }: { view: BudgetPeriodView }) {
                   />
                   <span className="truncate">{category.name}</span>
                 </span>
-                <span className="tabular-nums">
-                  {formatMoney(spentMinor, currency)}
+                <span className="flex items-center gap-3">
+                  <span className="tabular-nums">
+                    {formatMoney(spentMinor, currency)}
+                  </span>
+                  {/* Only a category the picker offers: an archived one
+                      can't take a budget. */}
+                  {picker?.create.some((o) => o.id === category.id) ? (
+                    <BudgetDialog
+                      mode="create"
+                      {...dialogProps}
+                      options={picker.create}
+                      presetCategory={{ id: category.id, name: category.name }}
+                      saveAction={create.bind(null, periodStart)}
+                    />
+                  ) : null}
                 </span>
               </li>
             ))}
@@ -189,8 +266,17 @@ function BudgetPeriod({ view }: { view: BudgetPeriodView }) {
                 className="flex min-h-11 items-center justify-between gap-3 py-2"
               >
                 <span className="truncate">{category.name}</span>
-                <span className="tabular-nums">
-                  {formatMoney(budget.amountMinor, budget.currency)}
+                <span className="flex items-center gap-3">
+                  <span className="tabular-nums">
+                    {formatMoney(budget.amountMinor, budget.currency)}
+                  </span>
+                  {picker ? (
+                    <DeleteBudgetButton
+                      categoryName={category.name}
+                      monthLabel={monthLabel}
+                      deleteAction={remove.bind(null, budget.id)}
+                    />
+                  ) : null}
                 </span>
               </li>
             ))}
@@ -215,4 +301,24 @@ async function viewOrUnavailable(
     if (!(error instanceof MixedCurrencyError)) throw error;
     return 'unavailable';
   }
+}
+
+/**
+ * The dialog's category options for a writable month, or null for a
+ * read-only one. Last month's view supplies the suggestions; if it cannot be
+ * read (spend in another currency), the dialog simply suggests nothing.
+ */
+async function pickerFor(
+  view: BudgetPeriodView,
+): Promise<BudgetPickerOptions | null> {
+  if (view.readOnly) return null;
+  const [categories, lastMonth] = await Promise.all([
+    listCategories(),
+    viewOrUnavailable(shiftPeriod(view.periodStart, -1)),
+  ]);
+  return budgetPickerOptions(
+    view,
+    categories,
+    lastMonth === 'unavailable' ? null : lastMonth,
+  );
 }
