@@ -2,6 +2,8 @@
 // status in words, and what is left. Every figure arrives computed
 // (listBudgets, lib/core on the server); this only formats and lays it out.
 
+import type { ReactNode } from 'react';
+
 import { cn } from '@/components/ui/cn';
 import type { Minor } from '@/lib/core/money/parse';
 import type { BudgetListItem } from '@/lib/core/types';
@@ -45,9 +47,12 @@ function Remaining({
 export function BudgetRow({
   item,
   currency,
+  actions,
 }: {
   item: BudgetListItem;
   currency: string;
+  /** Edit and Delete, in a writable month (M5-F02). */
+  actions?: ReactNode;
 }) {
   const { category, progress } = item;
   const tone = BUDGET_STATUS_TONE[progress.status];
@@ -107,6 +112,9 @@ export function BudgetRow({
           />
         </span>
       </div>
+      {actions ? (
+        <div className="flex flex-wrap justify-end gap-2">{actions}</div>
+      ) : null}
     </li>
   );
 }

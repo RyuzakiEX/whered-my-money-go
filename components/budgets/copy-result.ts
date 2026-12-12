@@ -10,7 +10,7 @@ export type CopyBudgetsResult =
  * A thrown request is not a refusal: the server may have done the work. Say
  * so, rather than claim nothing changed.
  */
-export const COPY_UNCONFIRMED_MESSAGE =
+export const UNCONFIRMED_MESSAGE =
   "We couldn't confirm that with the server. Refresh to see where things stand.";
 
 /** The success toast, from the counts the action returned. */
