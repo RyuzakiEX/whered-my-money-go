@@ -69,3 +69,18 @@ describe('formatBucketLabel', () => {
     );
   });
 });
+
+describe('formatMonthLabel and formatMonthName (M5-F01)', () => {
+  it('names the month of a calendar date, never shifted by a timezone', async () => {
+    const { formatMonthLabel, formatMonthName } =
+      await import('@/lib/utils/format-date');
+    expect(formatMonthLabel('2026-12-01')).toBe('December 2026');
+    expect(formatMonthLabel('2027-01-31')).toBe('January 2027');
+    expect(formatMonthName('2026-11-01')).toBe('November');
+  });
+
+  it('refuses a date that is not one', async () => {
+    const { formatMonthLabel } = await import('@/lib/utils/format-date');
+    expect(() => formatMonthLabel('2026-02-30')).toThrow(RangeError);
+  });
+});

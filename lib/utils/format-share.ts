@@ -23,3 +23,26 @@ export function formatShareBps(bps: number, locale = 'en-PH'): string {
   // The display edge: the one place a share becomes a fraction, as text.
   return formatter.format(bps / 10_000);
 }
+
+const percentFormatters = new Map<string, Intl.NumberFormat>();
+
+/**
+ * `33%` from a budget's `percentUsed` (33.333…), for a screen reader or a
+ * label. Rounded DOWN, so a budget at 99.6% never reads as 100% while it is
+ * still under: "100%" is reached only by spending the whole limit. May exceed
+ * 100 (`120%`): the overspend is real.
+ */
+export function formatPercentUsed(percent: number, locale = 'en-PH'): string {
+  if (!Number.isFinite(percent)) {
+    throw new RangeError(`not a percentage: ${String(percent)}`);
+  }
+  let formatter = percentFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, {
+      style: 'percent',
+      maximumFractionDigits: 0,
+    });
+    percentFormatters.set(locale, formatter);
+  }
+  return formatter.format(Math.floor(percent) / 100);
+}

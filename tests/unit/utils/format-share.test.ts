@@ -26,3 +26,19 @@ describe('formatShareBps', () => {
     expect(() => formatShareBps(33.5)).toThrow(RangeError);
   });
 });
+
+describe('formatPercentUsed (M5-F01)', () => {
+  it('is a whole percent, rounded down so under-budget never reads 100%', async () => {
+    const { formatPercentUsed } = await import('@/lib/utils/format-share');
+    expect(formatPercentUsed(100 / 3)).toBe('33%');
+    expect(formatPercentUsed(99.6)).toBe('99%');
+    expect(formatPercentUsed(100)).toBe('100%');
+    expect(formatPercentUsed(120)).toBe('120%');
+    expect(formatPercentUsed(0)).toBe('0%');
+  });
+
+  it('refuses a value that is not a number', async () => {
+    const { formatPercentUsed } = await import('@/lib/utils/format-share');
+    expect(() => formatPercentUsed(Number.NaN)).toThrow(RangeError);
+  });
+});

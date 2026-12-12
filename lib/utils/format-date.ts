@@ -125,3 +125,23 @@ export function formatBucketLabel(
   if (granularity === 'day' || start === end) return day.format(utcDate(start));
   return day.formatRange(utcDate(start), utcDate(end));
 }
+
+/**
+ * A month's name and year, `December 2026`, from any calendar date in it
+ * (the budget page's period, M5-F01). Read and written in UTC, so no
+ * timezone can move it into the next or previous month.
+ */
+export function formatMonthLabel(date: string, locale = 'en-PH'): string {
+  return utcFormatter(
+    'month-long',
+    { month: 'long', year: 'numeric' },
+    locale,
+  ).format(utcDate(date));
+}
+
+/** Just the month's name, `November`, for copy such as "Copied from November". */
+export function formatMonthName(date: string, locale = 'en-PH'): string {
+  return utcFormatter('month-name', { month: 'long' }, locale).format(
+    utcDate(date),
+  );
+}

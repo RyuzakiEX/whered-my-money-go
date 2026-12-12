@@ -9,7 +9,8 @@ import { defineConfig, devices } from '@playwright/test';
 const CI = Boolean(process.env['CI']);
 const PORT = 3000;
 const BASE_URL = `http://localhost:${String(PORT)}`;
-const DEMO_SPECS = /(dashboard-metrics|spending-breakdown)\.spec\.ts$/;
+const DEMO_SPECS =
+  /(dashboard-metrics|spending-breakdown|budget-page)\.spec\.ts$/;
 
 export default defineConfig({
   testDir: 'tests/e2e',

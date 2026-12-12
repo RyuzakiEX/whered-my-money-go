@@ -59,6 +59,11 @@ const PAIRS: [string, string, number][] = [
   ['status-red', 'background', TEXT],
   ['status-red', 'card', TEXT],
 
+  // The budget bar's fill on its track (M5-F01): a graphical object, so 3:1.
+  ['status-green', 'muted', UI],
+  ['status-amber', 'muted', UI],
+  ['status-red', 'muted', UI],
+
   ['input', 'background', UI],
   ['ring', 'background', UI],
 ];
