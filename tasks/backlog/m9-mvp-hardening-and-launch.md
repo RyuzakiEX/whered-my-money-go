@@ -44,7 +44,7 @@ milestone ends.
 | [x] | M9-B09 | `[M9][DO] Run E2E against the hosted projects on seeded data` |
 | [x] | M9-B10 | `[M9][DO] Schedule the live smoke check` |
 | [x] | M9-B11 | `[M9][BE] Store daily ECB exchange rates` |
-| [ ] | M9-B12 | `[M9][SH] Convert multi-currency totals for display` |
+| [x] | M9-B12 | `[M9][SH] Convert multi-currency totals for display` |
 
 ## Tasks
 

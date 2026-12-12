@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // client components can outlast the first test's timeout. vi.mock is hoisted
 // above it, so the page still sees the mocks.
 import AccountsPage from '@/app/(app)/accounts/page';
+import type { ExchangeRates } from '@/lib/core/money/convert';
+import { needsConversion } from '@/lib/core/money/convert';
+import type { SupportedCurrency } from '@/lib/core/money/currency';
 import type { Account } from '@/lib/core/types';
 
 /**
@@ -39,11 +42,33 @@ vi.mock('@/lib/server/queries/accounts', () => ({
     listAccounts(options),
 }));
 vi.mock('@/lib/server/actions/accounts', () => ({ restoreAccount: vi.fn() }));
+// The stored rates, or none yet. ratesFor keeps its real contract: rates only
+// when some account is in another currency, so `rateReads` counts round trips.
+const RATES: ExchangeRates = {
+  rateDate: '2026-12-11',
+  perEur: { PHP: '69.292', USD: '1.082', JPY: '174.42' },
+};
+const stored: { current: ExchangeRates | null } = { current: RATES };
+let rateReads = 0;
+vi.mock('@/lib/server/queries/exchange-rates', () => ({
+  ratesFor: (
+    to: SupportedCurrency,
+    ...groups: { currency: SupportedCurrency }[][]
+  ) => {
+    if (!groups.some((g) => needsConversion(g, to))) {
+      return Promise.resolve(null);
+    }
+    rateReads += 1;
+    return Promise.resolve(stored.current);
+  },
+}));
 
 afterEach(cleanup);
 beforeEach(() => {
   profile.current = { currency: 'PHP' };
   listAccounts.mockReset();
+  stored.current = RATES;
+  rateReads = 0;
 });
 
 let seq = 0;
@@ -153,7 +178,43 @@ describe('accounts list (M2-F01)', () => {
     expect(badges[0]?.closest('article')?.textContent).toContain('Fund');
   });
 
-  it('shows no total, and says why, when accounts mix currencies', async () => {
+  it('converts an account in another currency into the total, and says at which rate', async () => {
+    listAccounts.mockResolvedValue([
+      account({ name: 'Peso wallet', balanceMinor: 100_000 }),
+      account({ name: 'Dollar account', currency: 'USD', balanceMinor: 5_000 }),
+    ]);
+    await renderPage();
+    // ₱1,000.00 + $50.00 × 69.292 / 1.082 (₱3,202.03) = ₱4,202.03
+    expect(plain(screen.getByTestId('spendable-total').textContent)).toBe(
+      '₱4,202.03',
+    );
+    expect(plain(screen.getByTestId('converted-note').textContent)).toBe(
+      'Includes other currencies, converted to PHP at ECB rates of Fri, Dec 11, 2026.',
+    );
+    // Each card still shows its own balance, in its own currency.
+    expect(plain(document.body.textContent)).toContain('$50.00');
+  });
+
+  it('reads no rates and shows no note when every counted account is in the profile currency', async () => {
+    listAccounts.mockResolvedValue([
+      account({ balanceMinor: 100_000 }),
+      // Set aside, so never in the total: it must not need a rate either.
+      account({
+        currency: 'USD',
+        balanceMinor: 5_000,
+        excludeFromSafeToSpend: true,
+      }),
+    ]);
+    await renderPage();
+    expect(plain(screen.getByTestId('spendable-total').textContent)).toBe(
+      '₱1,000.00',
+    );
+    expect(screen.queryByTestId('converted-note')).toBeNull();
+    expect(rateReads).toBe(0);
+  });
+
+  it('shows no total, and says why, when accounts mix currencies and no rates are stored', async () => {
+    stored.current = null;
     listAccounts.mockResolvedValue([
       account({ name: 'Peso wallet', balanceMinor: 100_000 }),
       account({ name: 'Dollar account', currency: 'USD', balanceMinor: 5_000 }),
@@ -167,8 +228,9 @@ describe('accounts list (M2-F01)', () => {
     expect(plain(document.body.textContent)).toContain('$50.00');
   });
 
-  it('names the profile currency when every account is in another one', async () => {
+  it('names the profile currency when every account is in another one and no rates are stored', async () => {
     // A currency change in Settings: all accounts USD, the profile PHP.
+    stored.current = null;
     listAccounts.mockResolvedValue([
       account({ name: 'Checking', currency: 'USD', balanceMinor: 5_000 }),
       account({ name: 'Wallet', currency: 'USD', balanceMinor: 1_000 }),

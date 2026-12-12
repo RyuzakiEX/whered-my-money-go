@@ -17,6 +17,7 @@ import {
 } from '@/components/dashboard/range-selector';
 import { OnboardingChecklist } from '@/components/dashboard/onboarding-checklist';
 import { BudgetHealthWidget } from '@/components/dashboard/budget-health';
+import { ConvertedNote } from '@/components/money/converted-note';
 import { GoalsSlot, UpcomingSlot } from '@/components/dashboard/reserved-slots';
 import { RecentTransactions } from '@/components/dashboard/recent-transactions';
 import { SafeToSpendSlot } from '@/components/dashboard/safe-to-spend-slot';
@@ -58,6 +59,12 @@ export default async function DashboardPage({
       {progress ? <OnboardingChecklist progress={progress} /> : null}
       {summary ? (
         <>
+          {summary.convertedAt ? (
+            <ConvertedNote
+              rateDate={summary.convertedAt}
+              currency={summary.currency}
+            />
+          ) : null}
           <MetricTiles currency={summary.currency} tiles={tilesOf(summary)} />
           <BudgetHealthWidget
             health={budgetHealth}
@@ -119,8 +126,9 @@ export default async function DashboardPage({
           </h2>
           <p className="text-muted-foreground">
             Some of your records are in a different currency from your profile’s
-            ({profile.currency}), so these totals can’t be added up correctly.
-            Check your currency in Settings.
+            ({profile.currency}), and there are no exchange rates yet to convert
+            them, so these totals can’t be added up correctly. Check your
+            currency in Settings.
           </p>
         </section>
       )}

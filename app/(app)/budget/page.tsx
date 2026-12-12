@@ -10,6 +10,7 @@ import { BudgetDialog } from '@/components/budgets/budget-dialog';
 import { BudgetRow, BudgetTotal } from '@/components/budgets/budget-rows';
 import { DeleteBudgetButton } from '@/components/budgets/delete-budget-button';
 import { CopyBudgetsButton } from '@/components/budgets/copy-budgets-button';
+import { ConvertedNote } from '@/components/money/converted-note';
 import { PeriodNav } from '@/components/budgets/period-nav';
 import { shiftPeriod } from '@/lib/core/budgets/period';
 import { MixedCurrencyError } from '@/lib/core/money/arithmetic';
@@ -57,8 +58,9 @@ export default async function BudgetPage({
           </h2>
           <p className="text-muted-foreground">
             Some of this month’s spending is in a different currency from your
-            profile’s ({profile.currency}), so it can’t be compared with your
-            budgets correctly. Check your currency in{' '}
+            profile’s ({profile.currency}), and there are no exchange rates yet
+            to convert it, so it can’t be compared with your budgets. Check your
+            currency in{' '}
             <Link
               href="/settings/profile"
               className="underline underline-offset-4"
@@ -133,6 +135,9 @@ function BudgetPeriod({
         )}
       </div>
 
+      {view.convertedAt ? (
+        <ConvertedNote rateDate={view.convertedAt} currency={currency} />
+      ) : null}
       {access === 'past' ? (
         <p className="text-sm text-muted-foreground">
           {month} is over, so its budgets are read-only.

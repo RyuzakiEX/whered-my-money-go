@@ -13,6 +13,11 @@
 // computed from the sums by the M4-B01/B02 functions, the same code the unit
 // tests pin.
 //
+// Sums in a currency other than the profile's (an account kept from before a
+// currency change) are converted into it at the latest ECB rate before
+// lib/core sees them (ADR-0008); `convertedAt` says so. The rates are read
+// only when such a sum exists, so the usual case adds no round trip.
+//
 // Cached per request only (cache()). Every mutation already invalidates the
 // `dashboard` tag (lib/server/cache/revalidate.ts); caching across requests
 // under it is deferred — decided 2026-12-07, see the M4-B03 row.
@@ -38,11 +43,13 @@ import {
   type DateRangePreset,
   presetRange,
 } from '@/lib/core/dates/date-range';
+import { convertItems } from '@/lib/core/money/convert';
 import type { SupportedCurrency } from '@/lib/core/money/currency';
 import type { Minor } from '@/lib/core/money/parse';
 import type { Account, TransactionListItem } from '@/lib/core/types';
 import { toDashboardTotalRows } from '@/lib/server/mappers/dashboard';
 import { listAccounts } from '@/lib/server/queries/accounts';
+import { ratesFor } from '@/lib/server/queries/exchange-rates';
 import { getProfile } from '@/lib/server/queries/profile';
 import { listTransactions } from '@/lib/server/queries/transactions';
 import { createServerSupabaseClient } from '@/lib/server/supabase/server';
@@ -77,6 +84,12 @@ export interface DashboardSummary {
   readonly range: DateRange;
   readonly cashFlow: CashFlowSeries;
   readonly breakdown: CategoryBreakdown;
+  /**
+   * The ECB rate date when any figure above includes an amount converted from
+   * another currency (ADR-0008); null when every amount was already in
+   * `currency`.
+   */
+  readonly convertedAt: string | null;
   /** Newest first; actual only, never scheduled. */
   readonly recent: readonly TransactionListItem[];
 }
@@ -115,12 +128,59 @@ export const getDashboardSummary = cache(async function getDashboardSummary(
     throw new Error(`dashboard totals read failed: ${totals.error.code}`);
   }
 
-  const rows = toDashboardTotalRows(totals.data, {
+  const totalRows = toDashboardTotalRows(totals.data, {
     periodStart: period.from,
     priorStart: prior.from,
   });
   const currency = profile.currency;
   const bounds = { today, currency };
+
+  // Only counted accounts enter the balance; an archived account in another
+  // currency must not trigger a conversion (or its failure).
+  const counted = accounts.filter(
+    (a) => a.archivedAt === null && !a.excludeFromSafeToSpend,
+  );
+  const rates = await ratesFor(
+    currency,
+    counted,
+    totalRows.periods,
+    totalRows.daily,
+    totalRows.categoryRows,
+  );
+  const context = 'dashboard';
+  // Rows that add up to one figure convert as one (convertItems' groupBy),
+  // so a converted figure equals the sum of its converted parts: the period
+  // rows ARE the tiles; the category rows are this month's expenses, split
+  // into slices that must sum to the expenses tile; the daily rows of each
+  // type must sum to the cash-flow totals.
+  const rows = {
+    ...totalRows,
+    periods: convertItems(
+      totalRows.periods,
+      'amountMinor',
+      currency,
+      rates,
+      context,
+    ),
+    daily: convertItems(
+      totalRows.daily,
+      'amountMinor',
+      currency,
+      rates,
+      context,
+      {
+        groupBy: (r) => r.type,
+      },
+    ),
+    categoryRows: convertItems(
+      totalRows.categoryRows,
+      'amountMinor',
+      currency,
+      rates,
+      context,
+      { groupBy: () => 'expenses' },
+    ),
+  };
 
   const current = monthlyAggregates(rows.periods, {
     ...bounds,
@@ -138,7 +198,10 @@ export const getDashboardSummary = cache(async function getDashboardSummary(
     currency,
     period,
     accounts,
-    balanceMinor: spendableBalanceMinor(accounts, currency),
+    balanceMinor: spendableBalanceMinor(
+      convertItems(counted, 'balanceMinor', currency, rates, context),
+      currency,
+    ),
     current,
     prior: priorFigures,
     delta: monthOverMonthDelta(current, priorFigures),
@@ -158,5 +221,6 @@ export const getDashboardSummary = cache(async function getDashboardSummary(
       periodEnd: period.to,
     }),
     recent: recent.items,
+    convertedAt: rates?.rateDate ?? null,
   };
 });

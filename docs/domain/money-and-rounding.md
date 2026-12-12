@@ -419,9 +419,46 @@ PHP with the `₱` symbol is the default per spec §22 (`profiles.currency`, see
 
 ## Single currency per user
 
-**One currency per user for the MVP.** `profiles.currency` is the currency of
-every account, transaction, budget, and goal that user owns. A row whose
-currency differs from the profile's is an **error**, not a value to convert.
+**Each user has one profile currency, and every total is shown in it.**
+New accounts, budgets and goals take the profile currency. Rows recorded
+before a currency change keep the currency they were recorded in — a
+transaction is a historical fact (data-model.md decision 7).
+
+Until M9-B12 a row in another currency was an **error**. Since
+[ADR-0008](../adr/0008-convert-totals-at-display-with-ecb-rates.md), a total
+that spans currencies is **converted for display**:
+
+- **Rows are summed in their own currency first** (the SQL already returns one
+  sum per category, day, period or account and currency), then converted with
+  `convertItems`, so lib/core's single-currency functions receive rows in the
+  profile currency and keep asserting homogeneity.
+- **Parts add up to their whole.** Rows that roll up into one figure convert as
+  one: with `groupBy`, a group's foreign rows are summed, converted **once**,
+  and split back over the rows by [largest remainder](#largest-remainder-allocation).
+  So the dashboard's category slices and cash-flow totals equal its expenses
+  tile, and per-category budget spend adds up to the month's converted spend.
+  Rounded one by one, two $0.13 slices would show ₱16.66 against a ₱16.65
+  tile. Account balances convert one by one: each card is its own figure.
+- **One rate for everything: the latest complete ECB set**
+  (`latest_exchange_rates()`), so every figure on a screen is converted at the
+  same rate. The screen says so: "Includes other currencies, converted to PHP
+  at ECB rates of …".
+- **Exact.** A rate arrives as decimal text and becomes a BigInt fraction;
+  `convertMinor` computes
+  `amount × per_eur(to) × 10^exp(to) ÷ (per_eur(from) × 10^exp(from))` in one
+  BigInt quotient and rounds **once, half away from zero**, the rule below. No
+  float touches a rate.
+- **The rates are injected**, like `today`; lib/core does no I/O. The query
+  layer reads them only when some row is in another currency, so a
+  single-currency user costs no round trip.
+- **No rate stored is still an error.** A total that needs a rate and has none
+  throws `MixedCurrencyError`, and the page shows no total (the dashboard and
+  budget page say "figures unavailable"; the accounts list shows each account's
+  own balance and explains why there is no total). A failed read of the rates
+  counts as none stored, so it degrades the same way rather than erroring.
+  Adding ₱42,000 + $500 as `₱42,500.00` is still the actively dangerous option.
+- **A budget's limit is never converted.** It is the user's intent, not a
+  fact; a budget set in another currency stays listed separately, uncompared.
 
 ```typescript
 export class MixedCurrencyError extends MoneyError {
@@ -431,32 +468,27 @@ export class MixedCurrencyError extends MoneyError {
     readonly context: string,
   ) { /* ... */ }
 }
+
+// lib/core/money/convert.ts
+export function convertMinor(
+  amountMinor: Minor, from: SupportedCurrency, to: SupportedCurrency,
+  rates: ExchangeRates | null, context?: string,
+): Minor;
+export function convertItems<T>(
+  items: readonly T[], field: keyof T, to: SupportedCurrency,
+  rates: ExchangeRates | null, context: string,
+  options?: { groupBy?: (item: T) => string },
+): T[];
 ```
 
-Every `lib/core` entry point that accepts a collection asserts currency
-homogeneity *before* summing, and throws on the first mismatch.
+Every `lib/core` entry point that accepts a collection still asserts currency
+homogeneity *before* summing, and throws on the first mismatch: conversion
+happens before them, never inside them.
 
-Throwing rather than converting, and rather than silently adding:
-
-- **Correct multi-currency needs a rate at a point in time**, an exchange-rate
-  source, and a decision about whether Safe to Spend is quoted at today's rate
-  or the rate on the bill's due date. Those are product questions with no
-  obvious answer and no MVP demand (spec §3, §26 — the target user has GCash,
-  Maya, and a bank account, all in pesos).
-- **Silently adding is the actively dangerous option.** ₱42,000 + $500 = 42,500
-  of nothing renders as `₱42,500.00`, looks plausible, and is off by an order of
-  magnitude. A thrown error is a bug report; a plausible wrong number is a user
-  who trusted us and shouldn't have.
-- **Throwing keeps the door open.** Adding conversion later widens the contract
-  (mismatch becomes legal); loosening a check is a safe change, tightening one
-  after users have mixed-currency data is a migration.
-
-The migration story if it is ever needed: currency stays where it is
-(`accounts.currency`, spec §22), the assertion becomes a conversion at the
-`lib/core` boundary against an injected rate table, and `lib/core` stays pure
-because the rates are *injected* — the same reason `today` is.
-[system-architecture.md](../architecture/system-architecture.md#non-goals)
-records this as an explicit non-goal.
+What stays deliberately out: converting a past month at **its own** rates
+(the table keeps every day's rates, so this stays possible), and converting on
+any **write** — a transfer between accounts in different currencies is still
+refused. Both are listed under "Revisit when" in ADR-0008.
 
 ## Function contract
 

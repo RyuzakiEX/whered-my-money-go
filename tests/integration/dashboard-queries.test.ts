@@ -12,6 +12,7 @@ import {
 
 import { addDays } from '@/lib/core/dates/calendar-date';
 import { presetRange } from '@/lib/core/dates/date-range';
+import { MixedCurrencyError } from '@/lib/core/money/arithmetic';
 import { todayIn } from '@/lib/utils/today';
 import type { TablesInsert } from '@/types/database';
 
@@ -32,6 +33,21 @@ vi.mock('next/headers', () => ({
       },
     }),
 }));
+
+// "No rates stored", without deleting anyone's rates: ratesFor keeps its real
+// behaviour unless a test switches the stored rates off.
+const rateSource = { none: false };
+vi.mock('@/lib/server/queries/exchange-rates', async (importOriginal) => {
+  const real =
+    await importOriginal<
+      typeof import('@/lib/server/queries/exchange-rates')
+    >();
+  return {
+    ...real,
+    ratesFor: (...args: Parameters<typeof real.ratesFor>) =>
+      rateSource.none ? Promise.resolve(null) : real.ratesFor(...args),
+  };
+});
 
 const { createAdminClient } = await import('@/lib/server/supabase/admin');
 const { createServerSupabaseClient } =
@@ -405,5 +421,102 @@ describe('getDashboardSummary', () => {
     expect(bigCalls).toBe(smallCalls);
     // profile, accounts (balances embedded), totals, recent.
     expect(smallCalls).toBe(4);
+  });
+});
+
+describe('getDashboardSummary across currencies (M9-B12, ADR-0008)', () => {
+  // Dated far ahead so a real rate the local job fetches mid-run can never
+  // be the latest; written with the service role, as only the job may.
+  const RATE_DATE = '2099-01-02';
+  const rates = [
+    { rate_date: RATE_DATE, currency: 'PHP', per_eur: 69.292 },
+    { rate_date: RATE_DATE, currency: 'USD', per_eur: 1.082 },
+    { rate_date: RATE_DATE, currency: 'JPY', per_eur: 174.42 },
+  ];
+  let switcher: { id: string; email: string };
+
+  beforeAll(async () => {
+    // A user whose profile is PHP, with a dollar account kept from before.
+    switcher = await createUser();
+    const wallet = await account(switcher.id, 'Wallet', 1_000_00);
+    const dollars = await admin
+      .from('accounts')
+      .insert({
+        user_id: switcher.id,
+        name: 'Dollars',
+        type: 'cash',
+        currency: 'USD',
+        opening_balance_minor: 100_00,
+      })
+      .select('id')
+      .single();
+    if (dollars.error) throw dollars.error;
+    const food = await category(switcher.id, 'Food', 'expense');
+    const transport = await category(switcher.id, 'Transportation', 'expense');
+    const { error } = await admin.from('transactions').insert([
+      {
+        user_id: switcher.id,
+        account_id: dollars.data.id,
+        type: 'expense',
+        category_id: food,
+        amount_minor: 10_00,
+        currency: 'USD',
+        occurred_on: period.from,
+      },
+      {
+        // Converted alone, $10.00 → ₱640.41 and $0.13 → ₱8.33, summing to
+        // ₱648.74; their total, $10.13, converts to ₱648.73. The slices must
+        // add up to the tile, so the month converts as one.
+        user_id: switcher.id,
+        account_id: dollars.data.id,
+        type: 'expense',
+        category_id: transport,
+        amount_minor: 13,
+        currency: 'USD',
+        occurred_on: period.from,
+      },
+      {
+        user_id: switcher.id,
+        account_id: wallet,
+        type: 'expense',
+        category_id: food,
+        amount_minor: 50_00,
+        currency: 'PHP',
+        occurred_on: period.from,
+      },
+    ]);
+    if (error) throw error;
+  });
+
+  afterAll(async () => {
+    await admin.from('exchange_rates').delete().eq('rate_date', RATE_DATE);
+  });
+
+  it('converts the other currency at the latest rate and says which', async () => {
+    const { error } = await admin.from('exchange_rates').upsert(rates);
+    if (error) throw error;
+    await signInAs(switcher.email);
+    const summary = await getDashboardSummary();
+    // (₱1,000.00 − ₱50.00) + ($100.00 − $10.13) × 69.292 / 1.082 (₱5,755.33)
+    expect(summary?.balanceMinor).toBe(670_533);
+    // $10.13 → ₱648.73, plus ₱50.00
+    expect(summary?.current.expensesMinor).toBe(69_873);
+    // The breakdown's slices and the cash-flow totals add up to the same tile.
+    expect(summary?.breakdown.totalMinor).toBe(69_873);
+    expect(
+      summary?.breakdown.slices.reduce((sum, s) => sum + s.amountMinor, 0),
+    ).toBe(69_873);
+    expect(summary?.cashFlow.totals.expensesMinor).toBe(69_873);
+    expect(summary?.convertedAt).toBe(RATE_DATE);
+  });
+
+  it('still refuses to add the currencies together with no rates stored', async () => {
+    rateSource.none = true;
+    try {
+      await signInAs(switcher.email);
+      await expect(getDashboardSummary()).rejects.toThrow(MixedCurrencyError);
+    } finally {
+      rateSource.none = false;
+    }
   });
 });

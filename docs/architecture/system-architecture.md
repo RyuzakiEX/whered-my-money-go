@@ -190,8 +190,12 @@ Recorded so they are not relitigated:
 - **No separate API service.** Server Actions and RSC queries are the API.
 - **No custom auth.** Supabase Auth handles sessions and password reset.
 - **No ORM.** [ADR-0002](../adr/0002-supabase-cli-migrations-as-schema-source-of-truth.md).
-- **No multi-currency arithmetic in the MVP.** One currency per user; mixed
-  currency is an explicit error. [../domain/money-and-rounding.md](../domain/money-and-rounding.md).
+- **No multi-currency writes.** Amounts keep the currency they were recorded
+  in; a total spanning currencies is converted into the profile currency only
+  for display, at the latest stored ECB rate, and with no rate stored it is
+  still an explicit error.
+  [ADR-0008](../adr/0008-convert-totals-at-display-with-ecb-rates.md),
+  [../domain/money-and-rounding.md](../domain/money-and-rounding.md#single-currency-per-user).
 - **No real-time subscriptions.** Personal finance data changes when the user
   changes it; request-scoped reads plus revalidation are sufficient.
 - **No multi-tenant sharing.** Shared household budgets are V3 and will require

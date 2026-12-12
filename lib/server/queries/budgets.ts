@@ -25,6 +25,7 @@ import {
 } from '@/lib/core/budgets/progress';
 import { assertCalendarDate, endOfMonth } from '@/lib/core/dates/calendar-date';
 import { sumMinor } from '@/lib/core/money/arithmetic';
+import { convertItems } from '@/lib/core/money/convert';
 import type { SupportedCurrency } from '@/lib/core/money/currency';
 import type { Minor } from '@/lib/core/money/parse';
 import type { BudgetListItem, UnbudgetedSpend } from '@/lib/core/types';
@@ -33,6 +34,7 @@ import {
   toBudgetListRow,
   toBudgetSpendRows,
 } from '@/lib/server/mappers/budgets';
+import { ratesFor } from '@/lib/server/queries/exchange-rates';
 import { getProfile } from '@/lib/server/queries/profile';
 import { createServerSupabaseClient } from '@/lib/server/supabase/server';
 import { todayIn } from '@/lib/utils/today';
@@ -65,6 +67,11 @@ export interface BudgetPeriodView {
    * progress — listed so they stay reachable to edit or delete.
    */
   readonly otherCurrency: readonly Omit<BudgetListItem, 'progress'>[];
+  /**
+   * The ECB rate date when spend in another currency was converted into
+   * `currency` (ADR-0008); null when none needed converting.
+   */
+  readonly convertedAt: string | null;
   /** Sums over the budgeted rows, so the page's total row does no arithmetic. */
   readonly totals: {
     readonly budgetMinor: Minor;
@@ -106,11 +113,13 @@ const byName = (a: string, b: string) =>
  * by identity, so the page and a widget asking for the same month share one
  * set of round trips.
  *
- * Throws on an infrastructure failure, on a `periodStart` that is not the 1st
- * of a month (a caller bug: the page parses its URL), and on a spend row in a
- * currency other than the profile's — a figure summed across currencies must
- * not render (data-model.md decision 7). A budget in another currency is not
- * an error: it is listed in `otherCurrency`, uncompared.
+ * Throws on an infrastructure failure, and on a `periodStart` that is not the
+ * 1st of a month (a caller bug: the page parses its URL). Spend in a currency
+ * other than the profile's is converted into it at the latest ECB rate
+ * (ADR-0008, `convertedAt`); with no rates stored it throws
+ * MixedCurrencyError, since a figure summed across currencies must not
+ * render. A budget's LIMIT is never converted: a budget in another currency
+ * is listed in `otherCurrency`, uncompared.
  */
 export const listBudgets = cache(async function listBudgets(
   requestedPeriodStart?: string,
@@ -161,12 +170,15 @@ export const listBudgets = cache(async function listBudgets(
   const comparable = rows.filter((r) => r.budget.currency === currency);
   const otherCurrency = rows.filter((r) => r.budget.currency !== currency);
   const sums = toBudgetSpendRows(spend.data, periodStart);
-  const spent = budgetSpentByCategory(sums.rows, {
-    periodStart,
-    periodEnd,
-    today,
-    currency,
-  });
+  const rates = await ratesFor(currency, sums.rows);
+  const spent = budgetSpentByCategory(
+    // One group: the month's spend converts once and splits over the
+    // categories, so per-category spend adds up to the converted whole.
+    convertItems(sums.rows, 'amountMinor', currency, rates, 'budget spend', {
+      groupBy: () => 'month',
+    }),
+    { periodStart, periodEnd, today, currency },
+  );
 
   const items: BudgetListItem[] = comparable.map(({ budget, category }) => ({
     budget,
@@ -209,5 +221,6 @@ export const listBudgets = cache(async function listBudgets(
       spentMinor,
       remainingMinor: budgetMinor - spentMinor,
     },
+    convertedAt: rates?.rateDate ?? null,
   };
 });

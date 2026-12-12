@@ -142,6 +142,7 @@ function view(overrides: Partial<BudgetPeriodView> = {}): BudgetPeriodView {
       spentMinor: 1_950_000,
       remainingMinor: 250_000,
     },
+    convertedAt: null,
     ...overrides,
   };
 }
@@ -151,6 +152,22 @@ async function renderPage(params: Record<string, string> = {}) {
 }
 
 const row = (name: string) => screen.getByRole('listitem', { name });
+
+describe('converted spend (M9-B12)', () => {
+  it('says at which rate when spend in another currency was converted', async () => {
+    list.mockResolvedValue(view({ convertedAt: '2026-12-11' }));
+    await renderPage();
+    expect(plain(screen.getByTestId('converted-note').textContent)).toBe(
+      'Includes other currencies, converted to PHP at ECB rates of Fri, Dec 11, 2026.',
+    );
+  });
+
+  it('says nothing when all spend was in the profile currency', async () => {
+    list.mockResolvedValue(view());
+    await renderPage();
+    expect(screen.queryByTestId('converted-note')).toBeNull();
+  });
+});
 
 describe('budget rows', () => {
   it('renders spec §11 faithfully: spent over budget, per row', async () => {
