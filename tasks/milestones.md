@@ -22,12 +22,12 @@ cannot be demonstrated, it was scoped wrong.
 | **M2** | [Accounts](backlog/m2-accounts.md) | `██████████` | 10/10 | 100% | done |
 | **M3** | [Transactions & Categories](backlog/m3-transactions-and-categories.md) | `██████████` | 16/16 | 100% | done |
 | **M4** | [Dashboard Core](backlog/m4-dashboard-core.md) | `██████████` | 10/10 | 100% | done |
-| **M5** | [Budgets](backlog/m5-budgets.md) | `█████████░` | 9/10 | 90% | in progress |
+| **M5** | [Budgets](backlog/m5-budgets.md) | `██████████` | 10/10 | 100% | done |
 | **M6** | [Savings Goals](backlog/m6-goals.md) | `░░░░░░░░░░` | 0/10 | 0% | not started |
 | **M7** | [Safe to Spend ⭐](backlog/m7-safe-to-spend.md) | `░░░░░░░░░░` | 0/10 | 0% | not started |
 | **M8** | [Money Timeline ⭐](backlog/m8-money-timeline.md) | `░░░░░░░░░░` | 0/13 | 0% | not started |
 | **M9** | [MVP Hardening & Launch](backlog/m9-mvp-hardening-and-launch.md) | `███░░░░░░░` | 4/15 | 27% | in progress |
-| | **MVP total** | `██████░░░░` | **76/121** | **63%** | |
+| | **MVP total** | `██████░░░░` | **77/121** | **64%** | |
 
 ## Contents
 
@@ -113,7 +113,7 @@ one is claimed by exactly one milestone and proven by exactly one E2E test, so
 | 4 | Where did my money go? | **M3** → **M4** | `tests/e2e/dashboard.spec.ts` — spending breakdown shows the seeded categories with shares summing to 100%, click-through lands on the filtered transaction list ([M4-B05](backlog/m4-dashboard-core.md)) |
 | 5 | How much can I safely spend? | **M7** | `tests/e2e/safe-to-spend.spec.ts` — seed spec §9's scenario, assert ₱23,500, add an expense, assert the number drops ([M7-B06](backlog/m7-safe-to-spend.md)) |
 | 6 | What bills are coming up? | **M8** | `tests/e2e/timeline.spec.ts` — assert event order, per-event projected balance, and the shortfall banner ([M8-B07](backlog/m8-money-timeline.md)) |
-| 7 | Am I staying within my budget? | **M5** | `tests/e2e/budgets.spec.ts` — set a budget, record spending, assert the progress bar and status band update ([M5-B06](backlog/m5-budgets.md)) |
+| 7 | Am I staying within my budget? | **M5** | `tests/e2e/budget-progress.spec.ts` — set a budget, record spending, assert the progress bar and status band update ([M5-B07](backlog/m5-budgets.md)) |
 | 8 | How much have I saved? | **M6** | `tests/e2e/goals.spec.ts` — create a goal, add a contribution, assert saved amount and progress ([M6-B06](backlog/m6-goals.md)) |
 | 9 | Am I on track for my savings goal? | **M6** | `tests/e2e/goals.spec.ts` — assert the projected completion date against the target date ([M6-B06](backlog/m6-goals.md)) |
 
@@ -169,7 +169,7 @@ these are the milestone-level checks.
 - [ ] Spec §11's four-row example reproduces exactly in a unit test and on screen in `₱7,200 / ₱10,000` form
 - [ ] Budget status bands and warning copy match the brand voice (spec §32)
 - [ ] Only expense-type categories can be budgeted, enforced in the database
-- [ ] Spec §31 Q7 is answerable
+- [x] Spec §31 Q7 is answerable — *`tests/e2e/budget-progress.spec.ts` (M5-B07)*
 
 ### M6 — Savings Goals
 
