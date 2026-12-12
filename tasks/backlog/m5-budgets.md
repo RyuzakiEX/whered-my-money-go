@@ -36,7 +36,7 @@ see [budget-forecasting.md](../../docs/domain/budget-forecasting.md).
 | [x] | M5-B06 | `[M5][BE] Implement copy-last-month and period rollover` |
 | [x] | M5-F01 | `[M5][FE] Build the budget page with progress bars` |
 | [ ] | M5-F02 | `[M5][FE] Build the create and edit budget dialog` |
-| [ ] | M5-F03 | `[M5][FE] Build the dashboard budget-health widget` |
+| [x] | M5-F03 | `[M5][FE] Build the dashboard budget-health widget` |
 | [ ] | M5-B07 | `[M5][DO] Add the budget progress E2E test` |
 
 ## Tasks

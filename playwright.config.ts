@@ -10,7 +10,7 @@ const CI = Boolean(process.env['CI']);
 const PORT = 3000;
 const BASE_URL = `http://localhost:${String(PORT)}`;
 const DEMO_SPECS =
-  /(dashboard-metrics|spending-breakdown|budget-page)\.spec\.ts$/;
+  /(dashboard-metrics|spending-breakdown|budget-page|budget-health)\.spec\.ts$/;
 
 export default defineConfig({
   testDir: 'tests/e2e',

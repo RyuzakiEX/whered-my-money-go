@@ -48,6 +48,12 @@ vi.mock('@/lib/server/queries/onboarding', () => ({
   getOnboardingProgress: () => progress(),
 }));
 
+// M5-F03: the budget-health widget reads this month's budgets.
+const budgets = vi.fn(() => Promise.resolve(null as unknown));
+vi.mock('@/lib/server/queries/budgets', () => ({
+  listBudgets: () => budgets(),
+}));
+
 // Recharts' ResponsiveContainer measures its parent; jsdom has no layout
 // and no ResizeObserver.
 vi.stubGlobal(
@@ -342,6 +348,7 @@ describe('dashboard layout and first run', () => {
       .map((h) => h.textContent)
       .filter((t) => !t.startsWith('Monthly') && t !== 'Current balance');
     expect(sections).toEqual([
+      'Budget health',
       'Where did my money go?',
       'Cash flow',
       'Recent transactions',
@@ -387,5 +394,28 @@ describe('dashboard layout and first run', () => {
     expect(
       screen.queryByRole('region', { name: 'Let’s get you set up' }),
     ).toBeNull();
+  });
+});
+
+describe('budget health on the dashboard (M5-F03)', () => {
+  it('prompts for a budget when there is none', async () => {
+    summary.mockResolvedValue(base());
+    budgets.mockResolvedValueOnce(null);
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    const widget = screen.getByRole('region', { name: 'Budget health' });
+    expect(
+      within(widget).getByRole('link', { name: 'Set up a budget' }),
+    ).toBeTruthy();
+  });
+
+  it('says so, rather than guessing, for spend in another currency', async () => {
+    summary.mockResolvedValue(base());
+    budgets.mockRejectedValueOnce(
+      new MixedCurrencyError('PHP', 'USD', 'budget spend'),
+    );
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    expect(
+      screen.getByRole('region', { name: 'Budget health' }).textContent,
+    ).toMatch(/unavailable/);
   });
 });
