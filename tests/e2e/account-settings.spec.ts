@@ -25,14 +25,42 @@ test.beforeEach(async ({ context, baseURL }) => {
 
 /**
  * The trigger is named by the user; with no display name, the email's local
- * part. Located by attribute, not role: while the menu is open, Radix marks
- * the rest of the page aria-hidden, which takes the trigger out of the
- * accessibility tree.
+ * part. Located by attribute and filtered to the visible one, since the mobile
+ * drawer renders a second trigger.
  */
 function accountTrigger(page: Page) {
   return page
     .locator('button[aria-label^="Account menu for"]')
     .filter({ visible: true });
+}
+
+/**
+ * Opens the account menu from the keyboard, and checks that doing so focuses
+ * its first item, as the WAI-ARIA menu button pattern requires.
+ *
+ * Early in hydration a keypress can do nothing, or it can open the menu before
+ * Radix has registered the document keydown listener that tells it the
+ * keyboard was used. A menu opened then takes focus on itself rather than on
+ * its first item (seen in 7 of 8 such runs with no pointer event at all). So
+ * an attempt that does not land on the first item is closed and retried. A
+ * regression in which keyboard opening never focuses the first item still
+ * fails every attempt.
+ */
+async function openMenuFromKeyboard(page: Page) {
+  const menu = page.getByRole('menu');
+  const trigger = accountTrigger(page);
+  await expect(async () => {
+    if ((await trigger.getAttribute('aria-expanded')) === 'true') {
+      await page.keyboard.press('Escape');
+      await expect(menu).toBeHidden({ timeout: 1_000 });
+    }
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    await expect(menu.getByRole('menuitem', { name: 'Settings' })).toBeFocused({
+      timeout: 1_000,
+    });
+  }).toPass();
+  return menu;
 }
 
 test.describe('account menu (M1-F04)', () => {
@@ -46,20 +74,15 @@ test.describe('account menu (M1-F04)', () => {
     );
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 
-    await trigger.focus();
-    await page.keyboard.press('Enter');
+    const menu = await openMenuFromKeyboard(page);
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    const menu = page.getByRole('menu');
     await expect(
       menu.getByRole('menuitem', { name: 'Settings' }),
     ).toBeVisible();
     await expect(menu.getByRole('menuitem', { name: 'Log out' })).toBeVisible();
     await expectNoAxeViolations(page);
 
-    // Opening from the keyboard focuses the first item.
-    await expect(
-      menu.getByRole('menuitem', { name: 'Settings' }),
-    ).toBeFocused();
+    // The arrow keys move between items.
     await page.keyboard.press('ArrowDown');
     await expect(menu.getByRole('menuitem', { name: 'Log out' })).toBeFocused();
 
@@ -83,20 +106,8 @@ test.describe('account menu (M1-F04)', () => {
 
   test('logs out from the keyboard too', async ({ page }) => {
     await page.goto('/dashboard');
-    const menu = page.getByRole('menu');
-    // A key pressed before the page hydrates does nothing, and the dashboard
-    // hydrates later since it loads the chart (M4-F02): retry the opening
-    // keypress until the menu is there, rather than racing hydration.
-    await expect(async () => {
-      await accountTrigger(page).focus();
-      await page.keyboard.press('Enter'); // opens, focusing Settings
-      await expect(menu).toBeVisible({ timeout: 1_000 });
-    }).toPass();
-    // Wait for each focus move: the menu opens asynchronously, and a key
-    // pressed before it takes focus lands on the trigger instead.
-    await expect(
-      menu.getByRole('menuitem', { name: 'Settings' }),
-    ).toBeFocused();
+    const menu = await openMenuFromKeyboard(page);
+    // Wait for each focus move before the next key, or the key lands elsewhere.
     await page.keyboard.press('ArrowDown');
     await expect(menu.getByRole('menuitem', { name: 'Log out' })).toBeFocused();
     await page.keyboard.press('Enter');
