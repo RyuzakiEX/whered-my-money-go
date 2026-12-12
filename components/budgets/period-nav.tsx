@@ -30,7 +30,11 @@ export function PeriodNav({
       <Link href={previousHref} aria-label="Previous month" className={LINK}>
         <ChevronLeftIcon aria-hidden="true" className="size-5" />
       </Link>
-      <span aria-current="date" className="min-w-36 text-center font-medium">
+      <span
+        // Only this month is "the current date"; November is not.
+        aria-current={currentHref === null ? 'date' : undefined}
+        className="min-w-36 text-center font-medium"
+      >
         {label}
       </span>
       {nextHref ? (

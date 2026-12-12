@@ -3,6 +3,7 @@
 // on the server) and arrives computed; components only format and lay out.
 
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
 import { BudgetRow, BudgetTotal } from '@/components/budgets/budget-rows';
@@ -49,7 +50,14 @@ export default async function BudgetPage({
           <p className="text-muted-foreground">
             Some of this month’s spending is in a different currency from your
             profile’s ({profile.currency}), so it can’t be compared with your
-            budgets correctly. Check your currency in Settings.
+            budgets correctly. Check your currency in{' '}
+            <Link
+              href="/settings/profile"
+              className="underline underline-offset-4"
+            >
+              Settings
+            </Link>
+            .
           </p>
         </section>
       ) : (
@@ -86,7 +94,9 @@ function BudgetPeriod({ view }: { view: BudgetPeriodView }) {
           }
           currentHref={access === 'current' ? null : '/budget'}
         />
-        {items.length > 0 ? copyButton : null}
+        {/* One place in every state: a copy that fills an empty month must
+            not unmount the button the user pressed. */}
+        {copyButton}
       </div>
 
       {access === 'past' ? (
@@ -121,11 +131,12 @@ function BudgetPeriod({ view }: { view: BudgetPeriodView }) {
             No budgets for {month}
           </h2>
           <p className="text-muted-foreground">
-            {readOnly
-              ? 'Nothing was budgeted this month.'
-              : 'Give a category a monthly limit and we’ll keep count. No judgement, promise.'}
+            {access === 'past'
+              ? `Nothing was budgeted in ${month}.`
+              : access === 'beyond'
+                ? 'Nothing planned this far ahead yet.'
+                : 'Give a category a monthly limit and we’ll keep count. No judgement, promise.'}
           </p>
-          {copyButton}
         </section>
       )}
 

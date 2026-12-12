@@ -19,7 +19,6 @@ import type { BudgetPeriodView } from '@/lib/server/queries/budgets';
  */
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: vi.fn() }),
   redirect: (to: string) => {
     throw new Error(`redirect ${to}`);
   },
@@ -58,7 +57,8 @@ function progress(
     budgetMinor,
     spentMinor,
     remainingMinor: budgetMinor - spentMinor,
-    percentUsed: Math.floor((spentMinor * 100) / budgetMinor),
+    // Unrounded, as lib/core returns it: 1/3 spent is 33.333…
+    percentUsed: (spentMinor * 100) / budgetMinor,
     status,
     daysElapsed: 12,
     daysRemaining: 19,
@@ -165,6 +165,16 @@ describe('budget rows', () => {
     ).toBe('₱2,800.00 left');
   });
 
+  it('speaks a whole percentage, rounded down, never a float', async () => {
+    list.mockResolvedValue(
+      view({ items: [item('Food', 300_000, 100_000, 'on_track')] }),
+    );
+    await renderPage();
+    const bar = within(row('Food')).getByRole('progressbar');
+    expect(bar.getAttribute('aria-valuetext')).toBe('33% used');
+    expect(bar.getAttribute('aria-valuenow')).toBe('33');
+  });
+
   it('marks an at-risk row in words', async () => {
     list.mockResolvedValue(
       view({ items: [item('Food', 1_000_000, 920_000, 'at_risk')] }),
@@ -241,7 +251,15 @@ describe('periods', () => {
   it('reads ?period=YYYY-MM as the 1st, and anything else as the current month', () => {
     expect(parsePeriodParam('2026-11')).toBe('2026-11-01');
     expect(parsePeriodParam(undefined)).toBeUndefined();
-    for (const bad of ['2026-13', '2026-1', 'nope', '2026-11-05', ['2026-11']])
+    for (const bad of [
+      '2026-13',
+      '2026-1',
+      'nope',
+      '2026-11-05',
+      '0000-01',
+      '1999-12',
+      ['2026-11'],
+    ])
       expect(parsePeriodParam(bad)).toBeUndefined();
   });
 

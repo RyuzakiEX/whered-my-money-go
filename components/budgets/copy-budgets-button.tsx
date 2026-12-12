@@ -32,6 +32,7 @@ export function CopyBudgetsButton({
   const [error, setError] = useState<string | null>(null);
 
   function run() {
+    if (pending) return;
     setError(null);
     startTransition(async () => {
       let result: CopyBudgetsResult;
@@ -52,7 +53,9 @@ export function CopyBudgetsButton({
         variant="outline"
         className="min-h-11"
         onClick={run}
-        disabled={pending}
+        // aria-disabled, not disabled: a disabled button drops the focus it
+        // holds, and the user pressed it from the keyboard.
+        aria-disabled={pending || undefined}
         aria-describedby={error ? 'copy-budgets-error' : undefined}
       >
         <CopyIcon aria-hidden="true" />

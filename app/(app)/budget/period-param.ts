@@ -1,7 +1,9 @@
 // The budget page's month lives in the URL (`?period=2026-11`), so it survives
 // a reload and can be shared (docs/architecture/state-and-caching.md).
 
-const PERIOD = /^(\d{4})-(0[1-9]|1[0-2])$/;
+// Years 2000–2099, the budget schema's range (BUDGET_MESSAGES.periodInvalid):
+// `?period=0000-01` would otherwise reach Postgres, which has no year 0.
+const PERIOD = /^(20\d{2})-(0[1-9]|1[0-2])$/;
 
 /**
  * `?period=YYYY-MM` as the 1st of that month, or undefined, meaning the

@@ -6,6 +6,7 @@ import { cn } from '@/components/ui/cn';
 import type { Minor } from '@/lib/core/money/parse';
 import type { BudgetListItem } from '@/lib/core/types';
 import { formatMoney } from '@/lib/utils/format-money';
+import { formatPercentUsed } from '@/lib/utils/format-share';
 
 import { BUDGET_STATUS_LABEL, BUDGET_STATUS_TONE } from './budget-status';
 
@@ -51,8 +52,9 @@ export function BudgetRow({
   const { category, progress } = item;
   const tone = BUDGET_STATUS_TONE[progress.status];
   const nameId = `budget-${item.budget.id}`;
-  // The bar is capped at full; the figures beside it show the true overspend.
-  const filled = Math.min(progress.percentUsed, 100);
+  // percentUsed is the one non-integer (33.33…): whole percent for the bar,
+  // which is capped at full; the figures beside it show the true overspend.
+  const filled = Math.min(Math.floor(progress.percentUsed), 100);
   return (
     <li
       aria-labelledby={nameId}
@@ -84,7 +86,7 @@ export function BudgetRow({
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={filled}
-        aria-valuetext={`${String(progress.percentUsed)}% used`}
+        aria-valuetext={`${formatPercentUsed(progress.percentUsed)} used`}
         className="h-2 w-full overflow-hidden rounded-full bg-muted"
       >
         <div
