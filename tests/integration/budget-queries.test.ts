@@ -413,7 +413,7 @@ describe('listBudgets', () => {
     expect(view?.totals.budgetMinor).toBe(70_000);
   });
 
-  it('refuses to add spend in another currency to this one', async () => {
+  it('converts spend in another currency at the latest rate, or refuses with none stored', async () => {
     const mixed = await createUser();
     const mixedFood = await seeded(mixed.id, 'Food');
     const usd = await admin
@@ -437,8 +437,42 @@ describe('listBudgets', () => {
       occurred_on: period.from,
     });
     if (error) throw error;
-    await signInAs(mixed.email);
+    await budget(mixed.id, mixedFood, period.from, 100_000);
+
+    // M9-B12, ADR-0008. Dated far ahead so a rate the local job fetches
+    // mid-run can never be the latest; written with the service role.
+    const rateDate = '2099-01-02';
+    const rates = await admin.from('exchange_rates').upsert([
+      { rate_date: rateDate, currency: 'PHP', per_eur: 69.292 },
+      { rate_date: rateDate, currency: 'USD', per_eur: 1.082 },
+      { rate_date: rateDate, currency: 'JPY', per_eur: 174.42 },
+    ]);
+    if (rates.error) throw rates.error;
+    try {
+      await signInAs(mixed.email);
+      const view = await listBudgets();
+      // $10.00 × 69.292 / 1.082 = ₱640.4066… → ₱640.41, against a PHP limit.
+      expect(view?.items.map((i) => i.progress.spentMinor)).toEqual([64_041]);
+      expect(view?.totals.spentMinor).toBe(64_041);
+      expect(view?.convertedAt).toBe(rateDate);
+    } finally {
+      await admin
+        .from('exchange_rates')
+        .delete()
+        .gte('rate_date', '1900-01-01');
+    }
+
+    // With no rates at all, a sum across currencies must not render.
     await expect(listBudgets()).rejects.toThrow(MixedCurrencyError);
+  });
+
+  it('reads no rates when every figure is in the profile currency', async () => {
+    const plain = await createUser();
+    const plainFood = await seeded(plain.id, 'Food');
+    await budget(plain.id, plainFood, period.from, 100_000);
+    await signInAs(plain.email);
+    const view = await listBudgets();
+    expect(view?.convertedAt).toBeNull();
   });
 
   it('orders categories case-insensitively', async () => {

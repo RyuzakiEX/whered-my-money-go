@@ -72,6 +72,7 @@ function view(overrides: Partial<BudgetPeriodView> = {}): BudgetPeriodView {
     unbudgeted: [],
     otherCurrency: [],
     totals: { budgetMinor: 0, spentMinor: 0, remainingMinor: 0 },
+    convertedAt: null,
     ...overrides,
   };
 }

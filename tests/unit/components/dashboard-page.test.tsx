@@ -111,6 +111,7 @@ function base(overrides: Partial<DashboardSummary> = {}): DashboardSummary {
     },
     breakdown: { totalMinor: 0, slices: [] },
     recent: [],
+    convertedAt: null,
     ...overrides,
   };
 }
@@ -120,6 +121,22 @@ const plain = (text: string | null) => (text ?? '').replace(/[  ]/g, ' ');
 
 beforeEach(() => {
   summary.mockReset();
+});
+
+describe('converted figures (M9-B12)', () => {
+  it('says at which rate when a figure includes another currency', async () => {
+    summary.mockResolvedValue(base({ convertedAt: '2026-12-11' }));
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    expect(plain(screen.getByTestId('converted-note').textContent)).toBe(
+      'Includes other currencies, converted to PHP at ECB rates of Fri, Dec 11, 2026.',
+    );
+  });
+
+  it('says nothing when every figure was already in the profile currency', async () => {
+    summary.mockResolvedValue(base());
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    expect(screen.queryByTestId('converted-note')).toBeNull();
+  });
 });
 
 describe('dashboard metric tiles', () => {

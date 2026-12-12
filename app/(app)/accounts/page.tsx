@@ -14,11 +14,14 @@ import { AccountDialog } from '@/components/accounts/account-dialog';
 import { DeletedNotice } from '@/components/accounts/deleted-notice';
 import { ActiveAccountList } from '@/components/accounts/active-account-list';
 import { RestoreAccountButton } from '@/components/accounts/restore-account-button';
+import { ConvertedNote } from '@/components/money/converted-note';
 import { cn } from '@/components/ui/cn';
 import { spendableBalanceMinor } from '@/lib/core/accounts/spendable-balance';
 import { MixedCurrencyError } from '@/lib/core/money/arithmetic';
+import { convertItems, type ExchangeRates } from '@/lib/core/money/convert';
 import type { Minor } from '@/lib/core/money/parse';
 import { listAccounts } from '@/lib/server/queries/accounts';
+import { ratesFor } from '@/lib/server/queries/exchange-rates';
 import { getProfile } from '@/lib/server/queries/profile';
 import { formatMoney } from '@/lib/utils/format-money';
 
@@ -54,12 +57,25 @@ export default async function AccountsPage({
   const excludedCount = active.filter((a) => a.excludeFromSafeToSpend).length;
   const spendableCount = active.length - excludedCount;
 
+  // An account in another currency than the profile's (possible after a
+  // currency change in Settings) is converted at the latest ECB rate
+  // (ADR-0008). With no rates stored yet, show no total rather than a wrong
+  // one. Only counted accounts can need a rate.
+  const counted = active.filter((account) => !account.excludeFromSafeToSpend);
+  const rates: ExchangeRates | null = await ratesFor(profile.currency, counted);
   let totalMinor: Minor | null;
   try {
-    totalMinor = spendableBalanceMinor(active, profile.currency);
+    totalMinor = spendableBalanceMinor(
+      convertItems(
+        counted,
+        'balanceMinor',
+        profile.currency,
+        rates,
+        'spendable balance',
+      ),
+      profile.currency,
+    );
   } catch (error) {
-    // An account in another currency than the profile's (possible after a
-    // currency change in Settings). Show no total rather than a wrong one.
     if (!(error instanceof MixedCurrencyError)) throw error;
     totalMinor = null;
   }
@@ -134,8 +150,9 @@ export default async function AccountsPage({
               {totalMinor === null ? (
                 <p className="text-base">
                   Some of your accounts aren&apos;t in {profile.currency}, your
-                  profile currency, so we can&apos;t add them into one total.
-                  Each account still shows its own balance.
+                  profile currency, and we don&apos;t have exchange rates yet to
+                  convert them into one total. Each account still shows its own
+                  balance.
                 </p>
               ) : (
                 <>
@@ -156,6 +173,12 @@ export default async function AccountsPage({
                       ? ` ${plural(excludedCount, 'set-aside account is', 'set-aside accounts are')} not counted.`
                       : null}
                   </p>
+                  {rates ? (
+                    <ConvertedNote
+                      rateDate={rates.rateDate}
+                      currency={profile.currency}
+                    />
+                  ) : null}
                 </>
               )}
             </section>
