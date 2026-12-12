@@ -114,14 +114,14 @@ Spec §10.
 
 Spec §11.
 
-- [ ] Budget page shows one row per budgeted category as `spent / limit`
-- [ ] Progress bar coloured by status, with status also in text
-- [ ] Over-budget rows render correctly (two of spec §11's four examples are over)
-- [ ] `remaining` may be negative and is never clamped to zero
-- [ ] Period switcher for viewing past periods
-- [ ] Dashboard budget-health widget lists at-risk and exceeded categories
-- [ ] At-risk copy matches spec §32's voice
-- [ ] Progress updates immediately after a matching expense
+- [x] Budget page shows one row per budgeted category as `spent / limit` — *M5-B07: `budget-progress.spec.ts` asserts `₱0.00 / ₱10,000.00`, then `₱9,200.00 / ₱10,000.00`*
+- [x] Progress bar coloured by status, with status also in text — *M5-F01's status token, with `budget-page.test.tsx` asserting the words; M5-B07 asserts the text moves On track → Getting close → Over budget, and the old text is gone*
+- [x] Over-budget rows render correctly (two of spec §11's four examples are over) — *M5-B07: `₱10,200.00 / ₱10,000.00`, the bar reading `102% used`; spec §11's four rows in M5-B04's unit fixture*
+- [x] `remaining` may be negative and is never clamped to zero — *M5-B04 unit tests; M5-B07 asserts `-₱200.00 left` on screen*
+- [x] Period switcher for viewing past periods — *M5-F01: previous / next month links, past months read-only, asserted by `budget-page.spec.ts`*
+- [x] Dashboard budget-health widget lists at-risk and exceeded categories — *M5-B07 (at risk: Food appears once it reaches 92%); `budget-health.spec.ts` (exceeded: the seed's Housing)*
+- [x] At-risk copy matches spec §32's voice — *M5-B07 asserts "Hala. You’re getting close to your Food budget."*
+- [x] Progress updates immediately after a matching expense — *M5-B07: each expense added from the global sheet shows on the budget row without a reload*
 
 **Reachable in:** zero clicks for the warning, one for the detail.
 
