@@ -40,8 +40,6 @@ async function expectNoAxeViolations(page: Page) {
   expect(violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
 }
 
-const plain = (text: string | null) => (text ?? '').replace(/[  ]/g, ' ');
-
 test.describe('budget dialog (M5-F02)', () => {
   test('adds, edits and deletes a budget', async ({
     page,
@@ -106,9 +104,11 @@ test.describe('budget dialog (M5-F02)', () => {
     await edit.getByLabel('Monthly limit').fill('12,000');
     await edit.getByRole('button', { name: 'Save changes' }).click();
     await expect(edit).toBeHidden();
-    expect(
-      plain(await row.getByTestId('budget-figures').textContent()),
-    ).toMatch(/\/ ₱12,000\.00$/);
+    // Retrying, like the ₱9,000 check above: the row re-renders when the
+    // refresh lands, which can trail the dialog closing under load.
+    await expect(row.getByTestId('budget-figures')).toHaveText(
+      /\/ ₱12,000\.00$/,
+    );
 
     // Delete, after a confirmation naming the category and month.
     await row.getByRole('button', { name: 'Delete the Food budget' }).click();
