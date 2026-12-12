@@ -16,17 +16,15 @@ import {
   RangeSelector,
 } from '@/components/dashboard/range-selector';
 import { OnboardingChecklist } from '@/components/dashboard/onboarding-checklist';
-import {
-  BudgetHealthSlot,
-  GoalsSlot,
-  UpcomingSlot,
-} from '@/components/dashboard/reserved-slots';
+import { BudgetHealthWidget } from '@/components/dashboard/budget-health';
+import { GoalsSlot, UpcomingSlot } from '@/components/dashboard/reserved-slots';
 import { RecentTransactions } from '@/components/dashboard/recent-transactions';
 import { SafeToSpendSlot } from '@/components/dashboard/safe-to-spend-slot';
 import { CashFlowChart } from '@/components/charts/cash-flow-chart';
 import { CategoryBreakdown } from '@/components/charts/category-breakdown';
 import type { DateRangePreset } from '@/lib/core/dates/date-range';
 import { MixedCurrencyError } from '@/lib/core/money/arithmetic';
+import { getBudgetHealth } from '@/lib/server/queries/budget-health';
 import { getDashboardSummary } from '@/lib/server/queries/dashboard';
 import { getOnboardingProgress } from '@/lib/server/queries/onboarding';
 import { getProfile } from '@/lib/server/queries/profile';
@@ -45,9 +43,10 @@ export default async function DashboardPage({
   if (!profile) redirect('/auth/signout');
   const range = parseRange(params['range']);
 
-  const [summary, progress] = await Promise.all([
+  const [summary, progress, budgetHealth] = await Promise.all([
     summaryOrNull(range),
     getOnboardingProgress(),
+    getBudgetHealth(),
   ]);
 
   return (
@@ -60,7 +59,10 @@ export default async function DashboardPage({
       {summary ? (
         <>
           <MetricTiles currency={summary.currency} tiles={tilesOf(summary)} />
-          <BudgetHealthSlot />
+          <BudgetHealthWidget
+            health={budgetHealth}
+            currency={summary.currency}
+          />
           {/* Side by side on a wide screen, stacked on a phone. The
               breakdown comes first: spec §31 Q4 is the question the product
               is named after. */}

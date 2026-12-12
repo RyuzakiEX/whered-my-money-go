@@ -48,6 +48,12 @@ vi.mock('@/lib/server/queries/onboarding', () => ({
   getOnboardingProgress: () => progress(),
 }));
 
+// M5-F03: the budget-health widget reads this month's budgets.
+const budgets = vi.fn(() => Promise.resolve(null as unknown));
+vi.mock('@/lib/server/queries/budgets', () => ({
+  listBudgets: () => budgets(),
+}));
+
 // Recharts' ResponsiveContainer measures its parent; jsdom has no layout
 // and no ResizeObserver.
 vi.stubGlobal(
@@ -342,6 +348,7 @@ describe('dashboard layout and first run', () => {
       .map((h) => h.textContent)
       .filter((t) => !t.startsWith('Monthly') && t !== 'Current balance');
     expect(sections).toEqual([
+      'Budget health',
       'Where did my money go?',
       'Cash flow',
       'Recent transactions',
@@ -387,5 +394,66 @@ describe('dashboard layout and first run', () => {
     expect(
       screen.queryByRole('region', { name: 'Let’s get you set up' }),
     ).toBeNull();
+  });
+});
+
+describe('budget health on the dashboard (M5-F03)', () => {
+  const emptyView = {
+    items: [],
+    otherCurrency: [],
+  };
+
+  it('prompts for a budget when there is none this month', async () => {
+    summary.mockResolvedValue(base());
+    budgets.mockResolvedValueOnce(emptyView);
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    const widget = screen.getByRole('region', { name: 'Budget health' });
+    expect(
+      within(widget).getByRole('link', { name: 'Set up a budget' }),
+    ).toBeTruthy();
+  });
+
+  it('does not call budgets in another currency "none"', async () => {
+    summary.mockResolvedValue(base());
+    budgets.mockResolvedValueOnce({
+      ...emptyView,
+      otherCurrency: [{ budget: {}, category: {} }],
+    });
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    expect(
+      screen.getByRole('region', { name: 'Budget health' }).textContent,
+    ).toMatch(/set in another currency/);
+  });
+
+  it('keeps the dashboard up when the budgets cannot be read', async () => {
+    // Code review of M5-F03: any failure but mixed currency used to reject
+    // the page's Promise.all and blank the whole dashboard.
+    const stderr = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    summary.mockResolvedValue(base());
+    budgets.mockRejectedValueOnce(new Error('budget spend read failed: 500'));
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    expect(
+      screen.getByRole('region', { name: 'Budget health' }).textContent,
+    ).toMatch(/didn’t load/);
+    expect(screen.getByRole('region', { name: 'Monthly income' })).toBeTruthy();
+    // The code only: never the driver's words, never an amount.
+    expect(String(stderr.mock.calls[0]?.[0])).toContain(
+      'dashboard.budget_health_failed',
+    );
+    expect(String(stderr.mock.calls[0]?.[0])).not.toContain('500');
+    stderr.mockRestore();
+  });
+
+  it('says so, rather than guessing, for spend in another currency', async () => {
+    summary.mockResolvedValue(base());
+    budgets.mockRejectedValueOnce(
+      new MixedCurrencyError('PHP', 'USD', 'budget spend'),
+    );
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    expect(
+      screen.getByRole('region', { name: 'Budget health' }).textContent,
+    ).toMatch(/unavailable/);
   });
 });
