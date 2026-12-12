@@ -11,6 +11,7 @@ import { cache } from 'react';
 
 import type { SupportedCurrency } from '@/lib/core/money/currency';
 import { createServerSupabaseClient } from '@/lib/server/supabase/server';
+import { usableTimeZone } from '@/lib/validation/timezone';
 
 export interface Profile {
   id: string;
@@ -51,7 +52,8 @@ export const getProfile = cache(async (): Promise<Profile | null> => {
     displayName: data.display_name,
     // The profiles_currency_allowed constraint guarantees one of the four.
     currency: data.currency as SupportedCurrency,
-    timezone: data.timezone,
+    // A zone the database accepts but ICU does not reads as the default.
+    timezone: usableTimeZone(data.timezone),
   };
 });
 

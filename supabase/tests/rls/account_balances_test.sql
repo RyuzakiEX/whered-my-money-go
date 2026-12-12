@@ -39,7 +39,7 @@ values
   -- B: one expense.
   (tests.user_b(), tests.wallet_b(),  1234, 'PHP', 'expense', '2026-11-01', null, null);
 
-select plan(16);
+select plan(17);
 
 select has_view('public', 'account_balances', 'account_balances exists');
 
@@ -177,6 +177,13 @@ select throws_ok(
   $$ update public.profiles set timezone = 'UTC+8' where id = tests.user_a() $$,
   '23514', null,
   'a POSIX offset string is refused, though `at time zone` would accept it'
+);
+-- 'Factory' is in pg_timezone_names, but Node's ICU rejects it, so the app
+-- would read it as Asia/Manila while this view read it as UTC.
+select throws_ok(
+  $$ update public.profiles set timezone = 'Factory' where id = tests.user_a() $$,
+  '23514', null,
+  'Factory is refused, though pg_timezone_names lists it'
 );
 select lives_ok(
   $$ update public.profiles set timezone = 'Asia/Tokyo' where id = tests.user_a() $$,

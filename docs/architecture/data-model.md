@@ -432,7 +432,7 @@ Conventions applied throughout, stated once:
 | `id` | `uuid` | no | — | PK and FK → `auth.users(id) on delete cascade`. Not a separate surrogate key: one profile per user, and sharing the id makes every RLS policy `id = auth.uid()` |
 | `display_name` | `text` | yes | `null` | Spec §22 `name`. Nullable — sign-up asks for email and password only; a required name is friction on the critical path. `profiles_display_name_length`: trimmed length 1–80 when present |
 | `currency` | `char(3)` | no | `'PHP'` | Spec §4.1 currency preference. `profiles_currency_allowed`: one of the MVP allowlist `PHP`, `USD`, `EUR`, `JPY` (decided 2026-10-30). PHP default per spec's ₱ examples. A new currency needs a migration **and** minor-unit support in `lib/core/money` |
-| `timezone` | `text` | no | `'Asia/Manila'` | Spec §4.1. IANA name, not an offset — offsets do not survive DST or legislative change. The database refuses blanks (`profiles_timezone_not_blank`) and, since M2-B02, any value not in `pg_timezone_names` (trigger `profiles_timezone_known`): `account_balances` computes the owner's today from this column, so one unknown zone would fail every balance read, and a POSIX string such as `UTC+8` would be read as UTC−8. The migration reset any existing unknown value to the default. The app validates too (M1-B07), for a field-level message |
+| `timezone` | `text` | no | `'Asia/Manila'` | Spec §4.1. IANA name, not an offset — offsets do not survive DST or legislative change. The database refuses blanks (`profiles_timezone_not_blank`) and, since M2-B02, any value not in `pg_timezone_names` (trigger `profiles_timezone_known`): `account_balances` computes the owner's today from this column, so one unknown zone would fail every balance read, and a POSIX string such as `UTC+8` would be read as UTC−8. The migration reset any existing unknown value to the default. The app validates too (M1-B07), for a field-level message. `pg_timezone_names` is not ICU's list: it includes `Factory`, which Node's ICU rejects, and the server's tzdata can be newer than the runtime's. So the trigger also refuses `Factory`, the one name Node 22's ICU rejects (`20261212090000`, which reset any such row to the default), and the app reads any other stored zone its ICU rejects as the default (`usableTimeZone`, in `getProfile` and the budget actions), rather than failing every page that works out today. That fallback is for tzdata newer than the runtime's ICU: such a profile would see `account_balances` count today in its stored zone, Settings show the default, and the next Settings save store the default |
 | `onboarding_completed_at` | `timestamptz` | yes | `null` | **Additive infrastructure, not a product change.** Drives the spec §30 first-run journey without a client-side flag that resets on a new device |
 | `created_at` | `timestamptz` | no | `now()` | |
 | `updated_at` | `timestamptz` | no | `now()` | Maintained by trigger |
@@ -951,6 +951,8 @@ lands, so a backend task is unambiguous about which file it creates. Protocol:
 `20261210090200_enable_budgets_rls.sql` (M5-B01/B02, one PR);
 `20261211090000_create_budget_spend.sql` (M5-B05);
 `20261211090100_create_copy_budgets.sql` (M5-B06).
+`20261212090000_profiles_timezone_not_factory.sql` re-creates
+`profiles_timezone_known` to refuse `Factory` too (see `profiles.timezone`).
 
 Three ordering rules that are non-obvious and cost real time when broken:
 

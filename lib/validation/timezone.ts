@@ -30,6 +30,32 @@ export function canonicalTimeZone(value: string): string | null {
   }
 }
 
+/** The profiles.timezone column default. */
+export const DEFAULT_TIME_ZONE = 'Asia/Manila';
+
+/**
+ * A stored zone, ready to work out the user's today: unchanged when this
+ * runtime's ICU knows it, else the column default.
+ *
+ * The database admits names in pg_timezone_names (profiles_timezone_known),
+ * and that list is not ICU's: the trigger refuses `Factory`, the one name
+ * Node 22's ICU rejects, but the database's tzdata can be newer than the
+ * runtime's ICU. A zone ICU throws on would fail every page that works out the
+ * user's today, Settings included, so the user could not even fix it. It is
+ * unusable, so it reads as the default, as profiles_timezone_known's migration
+ * did with such rows; Settings then shows the default, and saving it stores
+ * the default. A known zone is returned as stored, not canonicalised, so
+ * Settings shows what the user saved.
+ */
+export function usableTimeZone(stored: string): string {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: stored });
+    return stored;
+  } catch {
+    return DEFAULT_TIME_ZONE;
+  }
+}
+
 /**
  * Modern IANA names that older ICU data (Node 22's included) leaves out of
  * Intl.supportedValuesOf, listing only the legacy alias — yet accepts.
