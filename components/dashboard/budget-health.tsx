@@ -76,7 +76,8 @@ export function BudgetHealthWidget({
         // dashboard's own figures first.
         <p className="text-muted-foreground">
           Budget health is unavailable: some spending this month is in a
-          different currency from your profile’s. Check your currency in{' '}
+          different currency from your profile’s, and there are no exchange
+          rates yet to convert it. Check your currency in{' '}
           <Link
             href="/settings/profile"
             className="underline underline-offset-4"

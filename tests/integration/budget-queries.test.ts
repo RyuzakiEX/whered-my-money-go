@@ -35,6 +35,21 @@ vi.mock('next/headers', () => ({
     }),
 }));
 
+// "No rates stored", without deleting anyone's rates: ratesFor keeps its real
+// behaviour unless a test switches the stored rates off.
+const rateSource = { none: false };
+vi.mock('@/lib/server/queries/exchange-rates', async (importOriginal) => {
+  const real =
+    await importOriginal<
+      typeof import('@/lib/server/queries/exchange-rates')
+    >();
+  return {
+    ...real,
+    ratesFor: (...args: Parameters<typeof real.ratesFor>) =>
+      rateSource.none ? Promise.resolve(null) : real.ratesFor(...args),
+  };
+});
+
 const { createAdminClient } = await import('@/lib/server/supabase/admin');
 const { createServerSupabaseClient } =
   await import('@/lib/server/supabase/server');
@@ -456,14 +471,17 @@ describe('listBudgets', () => {
       expect(view?.totals.spentMinor).toBe(64_041);
       expect(view?.convertedAt).toBe(rateDate);
     } finally {
-      await admin
-        .from('exchange_rates')
-        .delete()
-        .gte('rate_date', '1900-01-01');
+      // Only this test's rows: a developer's real local rates stay.
+      await admin.from('exchange_rates').delete().eq('rate_date', rateDate);
     }
 
     // With no rates at all, a sum across currencies must not render.
-    await expect(listBudgets()).rejects.toThrow(MixedCurrencyError);
+    rateSource.none = true;
+    try {
+      await expect(listBudgets()).rejects.toThrow(MixedCurrencyError);
+    } finally {
+      rateSource.none = false;
+    }
   });
 
   it('reads no rates when every figure is in the profile currency', async () => {

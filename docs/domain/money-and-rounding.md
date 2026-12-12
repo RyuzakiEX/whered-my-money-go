@@ -429,12 +429,20 @@ Until M9-B12 a row in another currency was an **error**. Since
 that spans currencies is **converted for display**:
 
 - **Rows are summed in their own currency first** (the SQL already returns one
-  sum per category, day, period or account and currency), then each sum is
-  converted once with `convertItems`, so lib/core's single-currency functions
-  receive rows in the profile currency and keep asserting homogeneity.
+  sum per category, day, period or account and currency), then converted with
+  `convertItems`, so lib/core's single-currency functions receive rows in the
+  profile currency and keep asserting homogeneity.
+- **Parts add up to their whole.** Rows that roll up into one figure convert as
+  one: with `groupBy`, a group's foreign rows are summed, converted **once**,
+  and split back over the rows by [largest remainder](#largest-remainder-allocation).
+  So the dashboard's category slices and cash-flow totals equal its expenses
+  tile, and per-category budget spend adds up to the month's converted spend.
+  Rounded one by one, two $0.13 slices would show ₱16.66 against a ₱16.65
+  tile. Account balances convert one by one: each card is its own figure.
 - **One rate for everything: the latest complete ECB set**
-  (`latest_exchange_rates()`), so every figure on a screen agrees. The screen
-  says so: "Includes other currencies, converted to PHP at ECB rates of …".
+  (`latest_exchange_rates()`), so every figure on a screen is converted at the
+  same rate. The screen says so: "Includes other currencies, converted to PHP
+  at ECB rates of …".
 - **Exact.** A rate arrives as decimal text and becomes a BigInt fraction;
   `convertMinor` computes
   `amount × per_eur(to) × 10^exp(to) ÷ (per_eur(from) × 10^exp(from))` in one
@@ -444,8 +452,11 @@ that spans currencies is **converted for display**:
   layer reads them only when some row is in another currency, so a
   single-currency user costs no round trip.
 - **No rate stored is still an error.** A total that needs a rate and has none
-  throws `MixedCurrencyError`, and the page says "figures unavailable" —
-  adding ₱42,000 + $500 as `₱42,500.00` is still the actively dangerous option.
+  throws `MixedCurrencyError`, and the page shows no total (the dashboard and
+  budget page say "figures unavailable"; the accounts list shows each account's
+  own balance and explains why there is no total). A failed read of the rates
+  counts as none stored, so it degrades the same way rather than erroring.
+  Adding ₱42,000 + $500 as `₱42,500.00` is still the actively dangerous option.
 - **A budget's limit is never converted.** It is the user's intent, not a
   fact; a budget set in another currency stays listed separately, uncompared.
 
@@ -466,6 +477,7 @@ export function convertMinor(
 export function convertItems<T>(
   items: readonly T[], field: keyof T, to: SupportedCurrency,
   rates: ExchangeRates | null, context: string,
+  options?: { groupBy?: (item: T) => string },
 ): T[];
 ```
 

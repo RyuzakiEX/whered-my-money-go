@@ -148,6 +148,11 @@ export const getDashboardSummary = cache(async function getDashboardSummary(
     totalRows.categoryRows,
   );
   const context = 'dashboard';
+  // Rows that add up to one figure convert as one (convertItems' groupBy),
+  // so a converted figure equals the sum of its converted parts: the period
+  // rows ARE the tiles; the category rows are this month's expenses, split
+  // into slices that must sum to the expenses tile; the daily rows of each
+  // type must sum to the cash-flow totals.
   const rows = {
     ...totalRows,
     periods: convertItems(
@@ -163,6 +168,9 @@ export const getDashboardSummary = cache(async function getDashboardSummary(
       currency,
       rates,
       context,
+      {
+        groupBy: (r) => r.type,
+      },
     ),
     categoryRows: convertItems(
       totalRows.categoryRows,
@@ -170,6 +178,7 @@ export const getDashboardSummary = cache(async function getDashboardSummary(
       currency,
       rates,
       context,
+      { groupBy: () => 'expenses' },
     ),
   };
 

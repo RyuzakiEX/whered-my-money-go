@@ -172,7 +172,11 @@ export const listBudgets = cache(async function listBudgets(
   const sums = toBudgetSpendRows(spend.data, periodStart);
   const rates = await ratesFor(currency, sums.rows);
   const spent = budgetSpentByCategory(
-    convertItems(sums.rows, 'amountMinor', currency, rates, 'budget spend'),
+    // One group: the month's spend converts once and splits over the
+    // categories, so per-category spend adds up to the converted whole.
+    convertItems(sums.rows, 'amountMinor', currency, rates, 'budget spend', {
+      groupBy: () => 'month',
+    }),
     { periodStart, periodEnd, today, currency },
   );
 

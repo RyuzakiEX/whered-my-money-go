@@ -12,7 +12,12 @@
  * touches it — a float rate is exactly the drift ADR-0005 exists to prevent.
  */
 
-import { MixedCurrencyError, MoneyError } from './arithmetic';
+import {
+  allocate,
+  MixedCurrencyError,
+  MoneyError,
+  sumMinor,
+} from './arithmetic';
 import { currencyExponent, type SupportedCurrency } from './currency';
 import type { Minor } from './parse';
 
@@ -106,30 +111,77 @@ export function convertMinor(
   return Number(result);
 }
 
+export interface ConvertItemsOptions<T> {
+  /**
+   * Items that roll up into ONE figure on screen share a key (e.g. every
+   * category row of a month's expenses). Each key's foreign items, per
+   * currency, are summed exactly, converted ONCE, and the converted total is
+   * split back over them by largest remainder (`allocate`) — so the parts
+   * always add up to the figure they roll into. Without it, each item rounds
+   * on its own, and two ₱8.325… slices of a ₱16.65 total show as ₱16.66.
+   */
+  readonly groupBy?: (item: T) => string;
+}
+
 /**
- * Each item with `field` converted into `to` and its `currency` set to `to`,
- * so the lib/core functions that assert one currency accept them. Each item
- * rounds once; callers pass sums (one per category, day or account), never
- * single transactions, so a month of spending rounds once per currency.
+ * Each item with `field` (a number field: an amount in minor units) converted
+ * into `to` and its `currency` set to `to`, so the lib/core functions that
+ * assert one currency accept them. Items already in `to` come back as they
+ * are and need no rates.
  *
- * Items already in `to` come back as they are and need no rates.
+ * Callers pass sums (one per category, day or account), never single
+ * transactions. Each item rounds once; with `groupBy`, each group rounds once.
  */
 export function convertItems<
   T extends { readonly currency: SupportedCurrency },
   K extends keyof T,
 >(
   items: readonly T[],
-  field: K & { [P in K]: T[P] extends Minor ? P : never }[K],
+  field: K & { [P in K]: T[P] extends number ? P : never }[K],
   to: SupportedCurrency,
   rates: ExchangeRates | null,
   context: string,
+  options: ConvertItemsOptions<T> = {},
 ): T[] {
-  return items.map((item) => {
+  const converted = new Map<number, Minor>();
+  const amountOf = (item: T) => item[field] as Minor;
+
+  const { groupBy } = options;
+  if (groupBy) {
+    const groups = new Map<
+      string,
+      { from: SupportedCurrency; indices: number[]; amounts: Minor[] }
+    >();
+    items.forEach((item, index) => {
+      if (item.currency === to) return;
+      const key = `${item.currency}\u0000${groupBy(item)}`;
+      const group = groups.get(key) ?? {
+        from: item.currency,
+        indices: [],
+        amounts: [],
+      };
+      group.indices.push(index);
+      group.amounts.push(amountOf(item));
+      groups.set(key, group);
+    });
+    for (const { from, indices, amounts } of groups.values()) {
+      const total = convertMinor(sumMinor(amounts), from, to, rates, context);
+      // allocate() needs non-negative weights with a positive sum: flows are
+      // never negative, and an all-zero group converts to zeros.
+      const parts = amounts.every((a) => a === 0)
+        ? amounts.map(() => 0)
+        : allocate(total, amounts);
+      parts.forEach((part, n) => converted.set(indices[n] ?? -1, part));
+    }
+  }
+
+  return items.map((item, index) => {
     if (item.currency === to) return item;
-    const amount = item[field] as Minor;
     return {
       ...item,
-      [field]: convertMinor(amount, item.currency, to, rates, context),
+      [field]:
+        converted.get(index) ??
+        convertMinor(amountOf(item), item.currency, to, rates, context),
       currency: to,
     };
   });

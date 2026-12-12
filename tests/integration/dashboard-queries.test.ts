@@ -34,6 +34,21 @@ vi.mock('next/headers', () => ({
     }),
 }));
 
+// "No rates stored", without deleting anyone's rates: ratesFor keeps its real
+// behaviour unless a test switches the stored rates off.
+const rateSource = { none: false };
+vi.mock('@/lib/server/queries/exchange-rates', async (importOriginal) => {
+  const real =
+    await importOriginal<
+      typeof import('@/lib/server/queries/exchange-rates')
+    >();
+  return {
+    ...real,
+    ratesFor: (...args: Parameters<typeof real.ratesFor>) =>
+      rateSource.none ? Promise.resolve(null) : real.ratesFor(...args),
+  };
+});
+
 const { createAdminClient } = await import('@/lib/server/supabase/admin');
 const { createServerSupabaseClient } =
   await import('@/lib/server/supabase/server');
@@ -437,6 +452,7 @@ describe('getDashboardSummary across currencies (M9-B12, ADR-0008)', () => {
       .single();
     if (dollars.error) throw dollars.error;
     const food = await category(switcher.id, 'Food', 'expense');
+    const transport = await category(switcher.id, 'Transportation', 'expense');
     const { error } = await admin.from('transactions').insert([
       {
         user_id: switcher.id,
@@ -444,6 +460,18 @@ describe('getDashboardSummary across currencies (M9-B12, ADR-0008)', () => {
         type: 'expense',
         category_id: food,
         amount_minor: 10_00,
+        currency: 'USD',
+        occurred_on: period.from,
+      },
+      {
+        // Converted alone, $10.00 → ₱640.41 and $0.13 → ₱8.33, summing to
+        // ₱648.74; their total, $10.13, converts to ₱648.73. The slices must
+        // add up to the tile, so the month converts as one.
+        user_id: switcher.id,
+        account_id: dollars.data.id,
+        type: 'expense',
+        category_id: transport,
+        amount_minor: 13,
         currency: 'USD',
         occurred_on: period.from,
       },
@@ -469,21 +497,26 @@ describe('getDashboardSummary across currencies (M9-B12, ADR-0008)', () => {
     if (error) throw error;
     await signInAs(switcher.email);
     const summary = await getDashboardSummary();
-    // (₱1,000.00 − ₱50.00) + ($100.00 − $10.00) × 69.292 / 1.082 (₱5,763.66)
-    expect(summary?.balanceMinor).toBe(671_366);
-    // $10.00 → ₱640.41, plus ₱50.00
-    expect(summary?.current.expensesMinor).toBe(69_041);
-    expect(summary?.breakdown.totalMinor).toBe(69_041);
+    // (₱1,000.00 − ₱50.00) + ($100.00 − $10.13) × 69.292 / 1.082 (₱5,755.33)
+    expect(summary?.balanceMinor).toBe(670_533);
+    // $10.13 → ₱648.73, plus ₱50.00
+    expect(summary?.current.expensesMinor).toBe(69_873);
+    // The breakdown's slices and the cash-flow totals add up to the same tile.
+    expect(summary?.breakdown.totalMinor).toBe(69_873);
+    expect(
+      summary?.breakdown.slices.reduce((sum, s) => sum + s.amountMinor, 0),
+    ).toBe(69_873);
+    expect(summary?.cashFlow.totals.expensesMinor).toBe(69_873);
     expect(summary?.convertedAt).toBe(RATE_DATE);
   });
 
   it('still refuses to add the currencies together with no rates stored', async () => {
-    const { error } = await admin
-      .from('exchange_rates')
-      .delete()
-      .gte('rate_date', '1900-01-01');
-    if (error) throw error;
-    await signInAs(switcher.email);
-    await expect(getDashboardSummary()).rejects.toThrow(MixedCurrencyError);
+    rateSource.none = true;
+    try {
+      await signInAs(switcher.email);
+      await expect(getDashboardSummary()).rejects.toThrow(MixedCurrencyError);
+    } finally {
+      rateSource.none = false;
+    }
   });
 });

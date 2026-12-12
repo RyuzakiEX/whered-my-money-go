@@ -137,6 +137,66 @@ describe('convertItems', () => {
     ).toThrow(/dashboard: expected PHP, found USD/);
   });
 
+  it('with groupBy, converts each group once and splits it so the parts sum to the whole', () => {
+    // Two $0.13 categories. Converted one by one: ₱8.33 + ₱8.33 = ₱16.66.
+    // Their month total, $0.26, converts to ₱16.65 — the expenses tile. The
+    // slices must add up to the tile, so the group converts once and splits.
+    const categories = [
+      { id: 'food', currency: 'USD' as const, amountMinor: 13 },
+      { id: 'pets', currency: 'USD' as const, amountMinor: 13 },
+      { id: 'rent', currency: 'PHP' as const, amountMinor: 1_000 },
+    ];
+    const one = convertItems(categories, 'amountMinor', 'PHP', RATES, 'test');
+    expect(one.map((r) => r.amountMinor)).toEqual([833, 833, 1_000]);
+
+    const grouped = convertItems(
+      categories,
+      'amountMinor',
+      'PHP',
+      RATES,
+      'test',
+      {
+        groupBy: () => 'month',
+      },
+    );
+    expect(grouped).toEqual([
+      { id: 'food', currency: 'PHP', amountMinor: 833 },
+      { id: 'pets', currency: 'PHP', amountMinor: 832 },
+      { id: 'rent', currency: 'PHP', amountMinor: 1_000 },
+    ]);
+    expect(grouped[0]!.amountMinor + grouped[1]!.amountMinor).toBe(
+      convertMinor(26, 'USD', 'PHP', RATES),
+    );
+  });
+
+  it('keeps groups apart by key and by currency', () => {
+    const rows = [
+      { type: 'income', currency: 'USD' as const, amountMinor: 13 },
+      { type: 'expense', currency: 'USD' as const, amountMinor: 13 },
+      { type: 'expense', currency: 'JPY' as const, amountMinor: 13 },
+    ];
+    const grouped = convertItems(rows, 'amountMinor', 'PHP', RATES, 'test', {
+      groupBy: (r) => r.type,
+    });
+    expect(grouped.map((r) => r.amountMinor)).toEqual([
+      convertMinor(13, 'USD', 'PHP', RATES),
+      convertMinor(13, 'USD', 'PHP', RATES),
+      convertMinor(13, 'JPY', 'PHP', RATES),
+    ]);
+  });
+
+  it('keeps an all-zero group zero rather than failing to split it', () => {
+    const rows = [
+      { currency: 'USD' as const, amountMinor: 0 },
+      { currency: 'USD' as const, amountMinor: 0 },
+    ];
+    expect(
+      convertItems(rows, 'amountMinor', 'PHP', RATES, 'test', {
+        groupBy: () => '',
+      }).map((r) => r.amountMinor),
+    ).toEqual([0, 0]);
+  });
+
   it('does not mutate its input', () => {
     const copy = structuredClone(rows);
     convertItems(rows, 'amountMinor', 'PHP', RATES, 'test');
