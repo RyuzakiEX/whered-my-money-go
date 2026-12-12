@@ -15,6 +15,13 @@
 -- A failure at the source (HTTP error, timeout, a response ingest refuses)
 -- is recorded in exchange_rate_fetches.outcome and stores nothing; the app
 -- keeps showing the last stored rate with its date.
+--
+-- Trust: net._http_response is writable by every role (pg_net's grant), so
+-- a response is accepted only if it is the single row with the request's id
+-- created after the request was sent, and ingest still checks every rate
+-- against a plausible band. No client role can reach the `net` schema today
+-- (PostgREST exposes `public` and `graphql_public` only); these checks keep
+-- a future exposure from becoming a way to set everyone's rates.
 create extension if not exists pg_net with schema extensions;
 create extension if not exists pg_cron with schema pg_catalog;
 
@@ -27,20 +34,35 @@ as $$
 declare
   v_fetch record;
   v_response record;
+  v_matches integer;
   v_outcome text;
 begin
+  -- One run at a time: a manual run overlapping the scheduled one would
+  -- otherwise send a second request.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtext('public.refresh_exchange_rates'));
+
   for v_fetch in
-    select f.request_id, f.requested_at
+    select f.id, f.request_id, f.requested_at
       from public.exchange_rate_fetches f
      where f.processed_at is null
-     order by f.request_id
+     order by f.id
   loop
-    select r.status_code, r.content, r.timed_out, r.error_msg
-      into v_response
+    select count(*)::integer into v_matches
       from net._http_response r
-     where r.id = v_fetch.request_id;
+     where r.id = v_fetch.request_id
+       and r.created >= v_fetch.requested_at;
+    if v_matches = 1 then
+      select r.status_code, r.content, r.timed_out, r.error_msg
+        into v_response
+        from net._http_response r
+       where r.id = v_fetch.request_id
+         and r.created >= v_fetch.requested_at;
+    end if;
 
-    if not found then
+    if v_matches > 1 then
+      v_outcome := 'rejected: more than one response for the request';
+    elsif v_matches = 0 then
       -- Still in flight, or its response already expired from pg_net.
       continue when v_fetch.requested_at > now() - interval '6 hours';
       v_outcome := 'expired';
@@ -61,7 +83,7 @@ begin
 
     update public.exchange_rate_fetches
        set processed_at = now(), outcome = v_outcome
-     where request_id = v_fetch.request_id;
+     where id = v_fetch.id;
   end loop;
 
   if not exists (

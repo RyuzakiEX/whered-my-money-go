@@ -385,28 +385,34 @@ when it exists, runs as an allowlisted maintenance job, not from a request path.
 
 Reference data, not user data (M9-B11,
 [ADR-0008](../adr/0008-convert-totals-at-display-with-ecb-rates.md)): no
-`user_id`, the same rows for everyone.
+`user_id`, the same rates for everyone — and **no client touches the table**.
 
 | Op | Allowed | `USING` | `WITH CHECK` |
 |---|---|---|---|
-| `select` | `authenticated` | `true` | — |
-| `insert` / `update` / `delete` | **no policy, no privilege** | — | — |
+| `select` / `insert` / `update` / `delete` | **no policy, no privilege** | — | — |
 
 ```sql
-create policy exchange_rates_select_authenticated on public.exchange_rates
-  for select to authenticated
-  using (true);
+alter table public.exchange_rates enable row level security;
+alter table public.exchange_rates force row level security;
 revoke all on table public.exchange_rates from public, anon, authenticated;
-grant select on table public.exchange_rates to authenticated;
 ```
 
-`using (true)` is the one place a policy is unconditional, and it is safe only
-because the table holds nothing personal. Writes are the risk: a client able to
-plant a rate could convert every user's totals wrongly, so writing is refused
-twice — no policy, and no privilege. Only `refresh_exchange_rates()`, run by
-`pg_cron` as the database owner, writes, and it validates through
-`ingest_exchange_rates()` first. Its fetch log, `exchange_rate_fetches`, has RLS
-forced with no policy and no client privilege at all.
+Signed-in users read the rates only through `latest_exchange_rates()`, a
+`security definer` function that takes no input, returns only the public
+reference data, and pins `search_path = ''` (see
+[the search_path attack](#the-search_path-attack)). Closing the table also keeps
+a rate from ever reaching the client as a JSON number. Writing is refused twice,
+by the missing policy and the missing privilege, because a planted rate would
+convert every user's totals wrongly: only `refresh_exchange_rates()`, run by
+`pg_cron` as the database owner, writes, through `ingest_exchange_rates()`'s
+validation. Its fetch log, `exchange_rate_fetches`, is closed the same way.
+Both tables therefore trip schema-drift's "RLS enabled but no policies"
+**warning** — deliberately.
+
+The job reads `pg_net`'s `net._http_response`, which every role can write. No
+client can reach the `net` schema (PostgREST exposes `public` and
+`graphql_public` only), and the job still accepts only the single response
+created after its request, with every rate inside its currency's plausible band.
 `supabase/tests/rls/exchange_rates_test.sql` proves each refusal.
 
 ### Summary
@@ -422,7 +428,7 @@ forced with no policy and no client privilege at all.
 | `goal_contributions` | own | own | own | own | `goal_id`, `transaction_id?` |
 | `recurring_transactions` | own | own | own | own | `account_id`, `category_id?` |
 | `audit_log` | own | own | **denied** | **denied** | none |
-| `exchange_rates` | **all signed-in** | **denied** | **denied** | **denied** | n/a — reference data |
+| `exchange_rates` | **denied** (read via `latest_exchange_rates()`) | **denied** | **denied** | **denied** | n/a — reference data |
 
 `?` marks a nullable foreign key, which needs the `is null or exists (...)`
 branch. Five of the nine tables need cross-table checks. That ratio is why the

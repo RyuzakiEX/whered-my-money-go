@@ -83,14 +83,14 @@ isOneToOne: false
                   ]
                 },"exchange_rate_fetches": {
                   Row: {
-                    "outcome": string | null,"processed_at": string | null,"request_id": number,"requested_at": string
+                    "id": number,"outcome": string | null,"processed_at": string | null,"request_id": number,"requested_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "outcome"?: string | null,"processed_at"?: string | null,"request_id": number,"requested_at"?: string
+                    "id"?: never,"outcome"?: string | null,"processed_at"?: string | null,"request_id": number,"requested_at"?: string
                   }
                   Update: {
-                    "outcome"?: string | null,"processed_at"?: string | null,"request_id"?: number,"requested_at"?: string
+                    "id"?: never,"outcome"?: string | null,"processed_at"?: string | null,"request_id"?: number,"requested_at"?: string
                   }
                   Relationships: [
                     

@@ -645,18 +645,21 @@ application logs are in [observability.md](observability.md#audit-log).
 
 M9-B11, [ADR-0008](../adr/0008-convert-totals-at-display-with-ecb-rates.md).
 The ECB's daily reference rates, used only to convert totals for display. The
-first table **no user owns**: there is no `user_id`, every signed-in user reads
-the same rows, and only the database's scheduled job writes them.
+first table **no user owns**: there is no `user_id`, and no client touches it —
+signed-in users read the latest rates through `latest_exchange_rates()`, and
+only the database's scheduled job writes them
+([rls-policies.md](rls-policies.md#exchange_rates)).
 
 | Column | Type | Null | Default | Notes |
 |---|---|---|---|---|
 | `rate_date` | `date` | no | — | The ECB publication date. PK with `currency` |
 | `currency` | `char(3)` | no | — | Check: `PHP`, `USD` or `JPY` — the profile allowlist minus `EUR`, the base, which has no row (its rate is 1) |
-| `per_eur` | `numeric(20,10)` | no | — | Units of `currency` one euro buys. Check `> 0`. A ratio, not money, so decision 1's `bigint` rule does not apply; it leaves the database only as text (below) |
+| `per_eur` | `numeric(20,10)` | no | — | Units of `currency` one euro buys. Check `> 0`. A ratio, not money, so decision 1's `bigint` rule does not apply. Clients cannot select it; it leaves the database only as text, through `latest_exchange_rates()` |
 | `fetched_at` | `timestamptz` | no | `now()` | When it was last stored |
 
-`exchange_rate_fetches` (`request_id bigint` PK, `requested_at`, `processed_at`,
-`outcome`) logs each HTTP request the job sends, so the next run can collect the
+`exchange_rate_fetches` (`id` identity PK, `request_id bigint` — not unique,
+because `pg_net` takes it from an unlogged sequence that restarts after a crash
+— `requested_at`, `processed_at`, `outcome`) logs each HTTP request the job sends, so the next run can collect the
 response — `pg_net` is asynchronous — and so a failing source is visible
 (`outcome`: `stored 3`, `http 500`, `timed out`, `rejected: …`, `expired`).
 Pruned after 30 days. No client privileges at all.
@@ -667,11 +670,17 @@ The functions, none of which a client can call except the last:
   (job `refresh-exchange-rates`). Collects earlier responses, then sends a new
   `pg_net` request to `https://api.frankfurter.dev/v1/latest?symbols=PHP,USD,JPY`
   when none is outstanding and the last is three or more hours old. No API key.
+  A response counts only if it is the **single** row with the request's id
+  created after the request (`net._http_response` is writable by every role);
+  an advisory lock keeps overlapping runs from sending twice.
 - **`ingest_exchange_rates(jsonb)`** — validates one response and upserts it:
   base `EUR`, amount `1`, a well-formed date no later than tomorrow (UTC), each
-  rate a positive JSON number below 10⁹. Anything else raises, and the job
+  rate a JSON number inside its currency's plausible band (PHP 20–300, USD
+  0.3–3, JPY 50–500 per euro — several times wider than any real move, narrow
+  enough to refuse a shifted decimal point). Anything else raises, and the job
   records the reason instead of storing.
-- **`latest_exchange_rates()`** — `authenticated` only. The newest date that has
+- **`latest_exchange_rates()`** — `authenticated` only, `security definer`,
+  the one way a client reads the table. The newest date that has
   **all three** currencies, as `{ rate_date, per_eur: { PHP: "69.2920000000", … } }`
   — rates as **strings**, so none passes through a JavaScript float.
 

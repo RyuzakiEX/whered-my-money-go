@@ -14,7 +14,8 @@
 --
 -- `numeric`, not `bigint`: a rate is a ratio, not money, so ADR-0005's
 -- "no numeric money columns" does not apply. It never reaches JavaScript as a
--- number: latest_exchange_rates() returns it as text, and lib/core parses
+-- number: clients cannot select the table at all, only call
+-- latest_exchange_rates(), which returns each rate as text; lib/core parses
 -- the decimal string into an exact BigInt fraction (a float rate is exactly
 -- the drift ADR-0005 exists to prevent).
 create table public.exchange_rates (
@@ -32,19 +33,14 @@ create table public.exchange_rates (
 comment on table public.exchange_rates is
   'ECB reference rates per euro (ADR-0008). Written only by refresh_exchange_rates().';
 
+-- No client touches the table directly: RLS forced with no policy, and no
+-- privilege. Reading goes through latest_exchange_rates() (security definer,
+-- below), so a rate never leaves as a JSON number; writing is the scheduled
+-- job's alone, so a client can never plant a rate that converts its own (or
+-- anyone's) totals wrongly.
 alter table public.exchange_rates enable row level security;
 alter table public.exchange_rates force row level security;
-
--- Reference data, the same for everyone: any signed-in user may read it.
--- There is no insert/update/delete policy, and the grants below remove the
--- privileges too, so a client can never plant a rate that converts its own
--- (or anyone's) totals wrongly.
-create policy exchange_rates_select_authenticated on public.exchange_rates
-  for select to authenticated
-  using (true);
-
 revoke all on table public.exchange_rates from public, anon, authenticated;
-grant select on table public.exchange_rates to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- The fetch log: one row per HTTP request the job sends, so the next run can
@@ -52,7 +48,12 @@ grant select on table public.exchange_rates to authenticated;
 -- visible. Internal: RLS on with no policy, and no client privileges at all.
 -- ---------------------------------------------------------------------------
 create table public.exchange_rate_fetches (
-  request_id bigint primary key,
+  -- Its own key, not pg_net's request id: that id comes from an UNLOGGED
+  -- sequence, which restarts at 1 after crash recovery or a restore, so it
+  -- repeats. A unique request_id would then refuse every new request until
+  -- the sequence caught up — days without rates.
+  id bigint generated always as identity primary key,
+  request_id bigint not null,
   requested_at timestamptz not null default now(),
   processed_at timestamptz,
   outcome text,
@@ -72,7 +73,8 @@ revoke all on table public.exchange_rate_fetches from public, anon, authenticate
 -- its rates. Kept apart from the HTTP plumbing so it can be tested directly.
 --
 -- Refuses (raises) rather than storing anything doubtful: a base other than
--- EUR, a missing or future date, a rate that is not a positive number. A
+-- EUR, a missing or future date, a rate that is not a number inside its
+-- currency's plausible band (below). A
 -- currency outside the allowlist is ignored; one the response lacks is simply
 -- not updated. Re-ingesting the same date overwrites it (the ECB's figures
 -- for a date are final; a correction should win). Returns the rows stored.
@@ -89,6 +91,8 @@ declare
   v_currency text;
   v_value jsonb;
   v_rate numeric;
+  v_low numeric;
+  v_high numeric;
   v_stored integer := 0;
 begin
   if p_payload is null or jsonb_typeof(p_payload) <> 'object' then
@@ -133,11 +137,17 @@ begin
         using errcode = 'invalid_parameter_value';
     end if;
     v_rate := (v_value #>> '{}')::numeric;
-    -- numeric(20,10) holds up to 10 integer digits; no real rate per euro is
-    -- anywhere near that, so a value past it is a corrupt response.
-    if v_rate <= 0 or v_rate >= 1000000000 then
-      raise exception 'ingest_exchange_rates: % rate % is out of range',
-        v_currency, v_rate
+    -- A plausible band per currency, several times wider than any move the
+    -- euro has made against it: wide enough never to refuse a real rate,
+    -- narrow enough to refuse a shifted decimal point or a planted value,
+    -- which range validation alone would store and every converted total
+    -- would then show. A real rate leaving its band is a reason to revisit
+    -- ADR-0008, not to store it unseen.
+    v_low := case v_currency when 'PHP' then 20 when 'USD' then 0.3 else 50 end;
+    v_high := case v_currency when 'PHP' then 300 when 'USD' then 3 else 500 end;
+    if v_rate < v_low or v_rate > v_high then
+      raise exception 'ingest_exchange_rates: % rate % is outside % to %',
+        v_currency, v_rate, v_low, v_high
         using errcode = 'invalid_parameter_value';
     end if;
 
@@ -160,12 +170,15 @@ revoke execute on function public.ingest_exchange_rates(jsonb)
 -- latest_exchange_rates(): what the app reads. The most recent date for which
 -- every allowlisted currency has a rate, with each rate as TEXT so it never
 -- passes through a JavaScript float. Null when no complete date exists.
--- Security invoker: it reads through the select policy above.
+-- Security DEFINER, the one way a client reads the table: it takes no input
+-- and returns only public reference data, and `search_path = ''` with
+-- qualified names closes the search_path attack (rls-policies.md).
 -- ---------------------------------------------------------------------------
 create function public.latest_exchange_rates()
 returns jsonb
 language sql
 stable
+security definer
 set search_path = ''
 as $$
   with complete as (

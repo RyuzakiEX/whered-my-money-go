@@ -38,8 +38,8 @@ The forces in tension:
 
 > We will keep every amount in the currency it was recorded in, and convert a
 > total into the profile currency only when it is shown, at the latest stored
-> European Central Bank reference rate, fetched once a day by the database
-> itself.
+> European Central Bank reference rate, which the database fetches itself on
+> a schedule.
 
 The specifics:
 
@@ -52,10 +52,13 @@ The specifics:
    `refresh_exchange_rates()` hourly; it sends a `pg_net` request when none is
    outstanding and the last is three or more hours old, and collects earlier
    responses through `ingest_exchange_rates()`, which validates before storing.
-   No key or secret exists anywhere, and no client can write a rate.
+   No key or secret exists anywhere. No client can read or write the table:
+   signed-in users call `latest_exchange_rates()` (`security definer`), and
+   each rate must fall inside its currency's plausible band, so a shifted
+   decimal point is refused rather than stored.
 4. **Rates are exact decimals.** `exchange_rates.per_eur` is `numeric(20,10)`
    (a ratio, not money, so ADR-0005's ban on `numeric` money columns does not
-   apply), read as text through `latest_exchange_rates()`, and turned into an
+   apply), read only as text through `latest_exchange_rates()`, and turned into an
    exact BigInt fraction in `lib/core`. A cross rate (USD → PHP) is the ratio of
    two per-euro rates, computed in the same exact arithmetic.
 5. **One rate for everything: the latest complete one.** Balances, monthly
@@ -99,6 +102,14 @@ The specifics:
 - **An external dependency.** If Frankfurter stops answering, rates go stale
   (with their date shown) rather than the app breaking; if it changes its
   response shape, `ingest_exchange_rates` refuses it and records why.
+- **The job trusts `pg_net`'s response table**, which every database role can
+  write. No client can reach the `net` schema today; the job still takes only
+  the single response created after its request, and the plausibility bands
+  limit what a planted one could set. Exposing `net` through PostgREST would
+  break this assumption.
+- **The plausibility bands need a look if a currency moves a lot.** A real rate
+  outside its band is refused (and recorded), so rates stop updating for that
+  currency until the band is widened by a migration.
 - **A paused free-tier database misses its fetches.** The every-two-days ping
   (M9-B10) keeps both projects awake; the date on screen covers the rest.
 - **Two new extensions** (`pg_cron`, `pg_net`) in every environment, and the
