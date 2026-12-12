@@ -19,6 +19,8 @@ import type { BudgetPeriodView } from '@/lib/server/queries/budgets';
  */
 
 vi.mock('next/navigation', () => ({
+  // The budget dialog refreshes after a save it cannot confirm (M5-F02).
+  useRouter: () => ({ refresh: vi.fn() }),
   redirect: (to: string) => {
     throw new Error(`redirect ${to}`);
   },

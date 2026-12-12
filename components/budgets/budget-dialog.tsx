@@ -64,6 +64,9 @@ export function BudgetDialog(props: DialogProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   // A save in flight cannot be abandoned: closing would hide its outcome.
   const pendingRef = useRef(false);
+  // A create from "Set a budget" removes its own trigger (the row becomes a
+  // budget), so focus goes to the page's live "Add budget" instead.
+  const savedRef = useRef(false);
   const onPendingChange = useCallback((pending: boolean) => {
     pendingRef.current = pending;
   }, []);
@@ -82,6 +85,7 @@ export function BudgetDialog(props: DialogProps) {
     options.find((option) => option.id === id)?.name ?? 'That category';
 
   function onSaved(values: BudgetFormValues) {
+    savedRef.current = true;
     setOpen(false);
     const name = nameOf(values.categoryId);
     toast.success(
@@ -108,6 +112,7 @@ export function BudgetDialog(props: DialogProps) {
       <DialogTrigger asChild>
         <Button
           ref={triggerRef}
+          data-budget-trigger={editing ? 'edit' : preset ? 'preset' : 'create'}
           variant={editing || preset ? 'outline' : 'default'}
           size={editing || preset ? 'sm' : 'lg'}
           aria-label={triggerLabel}
@@ -122,10 +127,14 @@ export function BudgetDialog(props: DialogProps) {
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           const trigger = triggerRef.current;
+          const presetSaved = savedRef.current && preset !== undefined;
+          savedRef.current = false;
           requestAnimationFrame(() => {
-            // A save can replace the trigger (an unbudgeted row becomes a
-            // budget row): fall back to the page heading.
-            if (trigger?.isConnected) trigger.focus();
+            const create = document.querySelector<HTMLElement>(
+              '[data-budget-trigger="create"]',
+            );
+            if (!presetSaved && trigger?.isConnected) trigger.focus();
+            else if (create) create.focus();
             else document.querySelector<HTMLElement>('main h1')?.focus();
           });
         }}
@@ -139,7 +148,7 @@ export function BudgetDialog(props: DialogProps) {
           <DialogDescription>
             {editing
               ? 'Change the limit or move it to another category.'
-              : 'Pick a spending category and how much it gets this month.'}
+              : `Pick a spending category and how much it gets in ${props.monthName}.`}
           </DialogDescription>
         </DialogHeader>
         <BudgetForm

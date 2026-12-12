@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,6 +27,8 @@ import { BUDGET_MESSAGES } from '@/lib/validation/budgets';
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('sonner', () => ({ toast }));
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 
 afterEach(() => {
   cleanup();
@@ -29,11 +37,13 @@ afterEach(() => {
 
 const FOOD = '00000000-0000-4000-8000-000000000001';
 const RENT = '00000000-0000-4000-8000-000000000002';
+const TRAVEL = '00000000-0000-4000-8000-000000000003';
 const BUDGET = '00000000-0000-4000-8000-0000000000b1';
 
 const OPTIONS: BudgetCategoryOption[] = [
   { id: FOOD, name: 'Food', spentMinor: 720_000, lastMonthMinor: 1_000_000 },
   { id: RENT, name: 'Rent', spentMinor: 0, lastMonthMinor: null },
+  { id: TRAVEL, name: 'Travel', spentMinor: 0, lastMonthMinor: 200_000 },
 ];
 
 type Save = (values: BudgetFormValues) => Promise<BudgetSaveResult>;
@@ -80,7 +90,7 @@ describe('creating a budget', () => {
     const names = [...category().options]
       .filter((o) => !o.disabled)
       .map((o) => o.textContent);
-    expect(names).toEqual(['Food', 'Rent']);
+    expect(names).toEqual(['Food', 'Rent', 'Travel']);
   });
 
   it("suggests last month's limit, and shows the spend so far", async () => {
@@ -196,11 +206,92 @@ describe('creating a budget', () => {
     expect(amount().value).toBe('10000.00');
   });
 
+  it("swaps a preset's suggestion when the category changes, as it was never typed", async () => {
+    // Code review of M5-F02: the preset's ₱10,000 stayed when switching to
+    // Travel, whose own last limit was ₱2,000, one click from saving.
+    const user = userEvent.setup();
+    renderCreate(undefined, { presetCategory: { id: FOOD, name: 'Food' } });
+    await user.click(
+      screen.getByRole('button', { name: 'Set a budget for Food' }),
+    );
+    expect(amount().value).toBe('10000.00');
+    await user.selectOptions(category(), TRAVEL);
+    expect(amount().value).toBe('2000.00');
+    await user.selectOptions(category(), RENT);
+    expect(amount().value).toBe('');
+  });
+
+  it('clears an amount error when a suggestion fills the field', async () => {
+    const user = userEvent.setup();
+    renderCreate();
+    await user.click(screen.getByRole('button', { name: 'Add budget' }));
+    await user.selectOptions(category(), RENT);
+    await user.click(screen.getByRole('button', { name: 'Add budget' }));
+    expect(amount().getAttribute('aria-invalid')).toBe('true');
+    await user.selectOptions(category(), FOOD);
+    expect(amount().value).toBe('10000.00');
+    expect(amount().getAttribute('aria-invalid')).toBeNull();
+    expect(document.getElementById('amount-error')).toBeNull();
+  });
+
+  it('refreshes when it cannot tell whether the save went through', async () => {
+    const user = userEvent.setup();
+    renderCreate(() => Promise.reject(new Error('network')));
+    await user.click(screen.getByRole('button', { name: 'Add budget' }));
+    await user.selectOptions(category(), FOOD);
+    await user.click(screen.getByRole('button', { name: 'Add budget' }));
+    expect(
+      await screen.findByText(/couldn't confirm that it saved/),
+    ).toBeTruthy();
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it('hands focus to "Add budget" after a preset create, whose row goes away', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button" data-budget-trigger="create">
+          Add budget
+        </button>
+        <BudgetDialog
+          mode="create"
+          currency="PHP"
+          periodStart="2026-12-01"
+          monthLabel="December 2026"
+          monthName="December"
+          options={OPTIONS}
+          presetCategory={{ id: FOOD, name: 'Food' }}
+          saveAction={() => Promise.resolve({ ok: true })}
+        />
+      </>,
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Set a budget for Food' }),
+    );
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Add budget',
+      }),
+    );
+    await waitFor(() => {
+      expect(document.activeElement?.getAttribute('data-budget-trigger')).toBe(
+        'create',
+      );
+    });
+  });
+
   it('says so when every category already has a budget', async () => {
     const user = userEvent.setup();
     renderCreate(undefined, { options: [] });
     await user.click(screen.getByRole('button', { name: 'Add budget' }));
-    expect(screen.getByText(/already has a budget this month/)).toBeTruthy();
+    expect(
+      screen.getByText(/No spending category is free for December/),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole('link', { name: 'Manage categories' })
+        .getAttribute('href'),
+    ).toBe('/settings/categories');
     expect(screen.queryByLabelText('Monthly limit')).toBeNull();
   });
 });

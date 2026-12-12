@@ -10,6 +10,8 @@
 // decimal text here; the shared parser turns it into minor units, on submit
 // here and again in the action.
 
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState, useTransition, type SubmitEvent } from 'react';
 
 import { ErrorSummary, SELECT_CLASSES } from '@/components/auth/form-parts';
@@ -65,7 +67,7 @@ const FORM_PROBLEM =
 // The save may have gone through before the response was lost: check, don't
 // just retry into a "you already have a budget" error.
 const NETWORK_FAILURE =
-  "We couldn't confirm that saved. Your details are still here; check your budgets before trying again.";
+  "We couldn't confirm that it saved. Your details are still here; check your budgets before trying again.";
 
 /** The amount to start from for a category: last month's limit, as text. */
 export function suggestedAmount(
@@ -110,12 +112,13 @@ export function BudgetForm({
 }) {
   const [values, setValues] = useState(initial);
   // Until the user types an amount, picking a category fills in last month's.
-  const [amountTouched, setAmountTouched] = useState(
-    mode === 'edit' || initial.amount !== '',
-  );
+  // A preset's suggestion is not the user's typing: switching category from
+  // "Set a budget" must swap it too.
+  const [amountTouched, setAmountTouched] = useState(mode === 'edit');
   const [errors, setErrors] = useState<Partial<Record<ErrorKey, string>>>({});
   const [message, setMessage] = useState<string | undefined>();
   const [pending, startTransition] = useTransition();
+  const router = useRouter();
 
   const selected = options.find((option) => option.id === values.categoryId);
   const pristine =
@@ -150,6 +153,14 @@ export function BudgetForm({
   }
 
   function pickCategory(categoryId: string) {
+    // A suggestion replaces the amount, and any error about the old one.
+    if (!amountTouched) {
+      setErrors((previous) => {
+        const next = { ...previous };
+        Reflect.deleteProperty(next, 'amount');
+        return next;
+      });
+    }
     setValues((previous) => ({
       categoryId,
       amount: amountTouched
@@ -183,6 +194,9 @@ export function BudgetForm({
         result = await saveAction(values);
       } catch {
         result = { ok: false, message: NETWORK_FAILURE };
+        // It may have saved: refresh, so the picker stops offering a
+        // category that may now have a budget.
+        router.refresh();
       } finally {
         onPendingChange?.(false);
       }
@@ -235,8 +249,14 @@ export function BudgetForm({
 
       {noOptions ? (
         <p className="text-sm text-muted-foreground">
-          Every spending category already has a budget this month. Nice and
-          tidy.
+          No spending category is free for {monthName}: each one already has a
+          budget, or there are none yet.{' '}
+          <Link
+            href="/settings/categories"
+            className="underline underline-offset-4"
+          >
+            Manage categories
+          </Link>
         </p>
       ) : (
         <>

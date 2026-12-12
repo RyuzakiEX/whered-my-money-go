@@ -6,6 +6,7 @@
 // the limit goes.
 
 import { Trash2Icon } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { useRef, useState, useTransition } from 'react';
 import { toast } from 'sonner';
 
@@ -39,6 +40,7 @@ export function DeleteBudgetButton({
   const [pending, startTransition] = useTransition();
   const deletedRef = useRef(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const router = useRouter();
 
   function confirmDelete() {
     setError(undefined);
@@ -48,6 +50,8 @@ export function DeleteBudgetButton({
         result = await deleteAction();
       } catch {
         result = { ok: false, message: UNCONFIRMED_MESSAGE };
+        // It may have gone through: show where things stand.
+        router.refresh();
       }
       if (result.ok) {
         deletedRef.current = true;
