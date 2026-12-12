@@ -39,6 +39,28 @@ vi.mock('@/lib/server/queries/budgets', () => ({
 }));
 vi.mock('@/app/(app)/budget/actions', () => ({
   copyBudgets: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+  remove: vi.fn(),
+}));
+const categoryRow = (id: string, name: string, type = 'expense') => ({
+  id,
+  name,
+  type,
+  color: '#e11d48',
+  icon: 'tag',
+  isDefault: false,
+  archivedAt: null,
+  createdAt: '2026-11-01T00:00:00Z',
+  transactionCount: 0,
+});
+vi.mock('@/lib/server/queries/categories', () => ({
+  listCategories: () =>
+    Promise.resolve([
+      categoryRow('c-Food', 'Food'),
+      categoryRow('c-Pets', 'Pets'),
+      categoryRow('c-Salary', 'Salary', 'income'),
+    ]),
 }));
 
 afterEach(cleanup);
@@ -354,5 +376,57 @@ describe('empty and unavailable', () => {
   it('signs out a session with no profile', async () => {
     list.mockResolvedValue(null);
     await expect(renderPage()).rejects.toThrow('redirect /auth/signout');
+  });
+});
+
+describe('editing from the page (M5-F02)', () => {
+  it('offers Add, and Edit and Delete per row, in a writable month', async () => {
+    list.mockResolvedValue(view());
+    await renderPage();
+    expect(screen.getByRole('button', { name: 'Add budget' })).toBeTruthy();
+    expect(
+      within(row('Food')).getByRole('button', { name: 'Edit the Food budget' }),
+    ).toBeTruthy();
+    expect(
+      within(row('Food')).getByRole('button', {
+        name: 'Delete the Food budget',
+      }),
+    ).toBeTruthy();
+  });
+
+  it('offers none of them in a past month', async () => {
+    list.mockResolvedValue(
+      view({ periodStart: '2026-11-01', access: 'past', readOnly: true }),
+    );
+    await renderPage();
+    expect(screen.queryByRole('button', { name: 'Add budget' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Edit the/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Delete the/ })).toBeNull();
+  });
+
+  it('turns unbudgeted spending into a "Set a budget" for that category', async () => {
+    list.mockResolvedValue(
+      view({
+        unbudgeted: [
+          {
+            category: {
+              id: 'c-Pets',
+              name: 'Pets',
+              color: '#2563eb',
+              icon: 'tag',
+              archivedAt: null,
+            },
+            spentMinor: 150_000,
+          },
+        ],
+      }),
+    );
+    await renderPage();
+    const section = screen.getByRole('region', {
+      name: 'Spending without a budget',
+    });
+    expect(
+      within(section).getByRole('button', { name: 'Set a budget for Pets' }),
+    ).toBeTruthy();
   });
 });

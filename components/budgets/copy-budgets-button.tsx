@@ -11,7 +11,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 
 import {
-  COPY_UNCONFIRMED_MESSAGE,
+  UNCONFIRMED_MESSAGE,
   copiedMessage,
   type CopyBudgetsResult,
 } from './copy-result';
@@ -39,7 +39,7 @@ export function CopyBudgetsButton({
       try {
         result = await copy(fromPeriodStart, toPeriodStart);
       } catch {
-        result = { ok: false, message: COPY_UNCONFIRMED_MESSAGE };
+        result = { ok: false, message: UNCONFIRMED_MESSAGE };
       }
       if (result.ok) toast.success(copiedMessage(result, fromMonth));
       else setError(result.message);
