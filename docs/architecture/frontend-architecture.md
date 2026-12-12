@@ -219,7 +219,11 @@ Semantic (not literal) naming — defined in app/globals.css, both themes:
 
 Tailwind exposes each as a utility (`text-income`, `bg-status-amber`). Budget
 statuses (`on_track` / `at_risk` / `over` / `exceeded`) map onto the three
-status colours in M5; the mapping is a budget-UI decision, not a token.
+status colours in M5; the mapping is a budget-UI decision, not a token. As
+built (M5-F01, `components/budgets/budget-status.ts`): `on_track` green "On
+track", `at_risk` and V2's `over` amber "Getting close" / "Heading over",
+`exceeded` red "Over budget". The bar's fill is held to 3:1 against its
+`muted` track in the contrast test.
 
 **AA is a test, not a promise.** `tests/unit/design/contrast.test.ts` parses the
 tokens out of `app/globals.css` and asserts every rendered pair in both themes:

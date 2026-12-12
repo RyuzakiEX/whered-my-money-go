@@ -52,7 +52,6 @@ vi.mock('@/app/(app)/transaction-actions', () => ({
 afterEach(cleanup);
 
 const ROUTES: [string, string, () => Promise<{ default: ComponentType }>][] = [
-  ['Budget', 'budget', () => import('@/app/(app)/budget/page')],
   ['Goals', 'goals', () => import('@/app/(app)/goals/page')],
   ['Timeline', 'timeline', () => import('@/app/(app)/timeline/page')],
   ['Reports', 'reports', () => import('@/app/(app)/reports/page')],
@@ -61,8 +60,9 @@ const ROUTES: [string, string, () => Promise<{ default: ComponentType }>][] = [
 ];
 
 // Accounts left this list when it stopped being a placeholder (M2-F01), and
-// Transactions with M3-F02, Dashboard with M4-F01; each page has its own
-// test (accounts-page, transactions-page, dashboard-page).
+// Transactions with M3-F02, Dashboard with M4-F01, Budget with M5-F01; each
+// page has its own test (accounts-page, transactions-page, dashboard-page,
+// budget-page).
 describe('placeholder routes', () => {
   it.each(ROUTES)(
     '%s renders its name as the page heading',
