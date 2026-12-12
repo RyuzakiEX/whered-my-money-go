@@ -29,12 +29,12 @@ test.describe('budget health on the demo seed', () => {
 
     await page.goto('/dashboard');
     const widget = page.getByRole('region', { name: 'Budget health' });
-    const first = widget.getByRole('link').first();
+    const first = widget.getByRole('listitem').first();
     expect(plain(await first.textContent())).toContain(
       `You spent ${peso(spent)} on Housing. We won’t judge.`,
     );
     await expect(first).toContainText('Over budget');
-    await first.click();
+    await first.getByRole('link', { name: 'See the Housing budget' }).click();
     await expect(page).toHaveURL(/\/budget$/);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Budget');
   });

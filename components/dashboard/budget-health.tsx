@@ -13,15 +13,8 @@ import {
   BUDGET_STATUS_TONE,
 } from '@/components/budgets/budget-status';
 import { cn } from '@/components/ui/cn';
-import type { BudgetAlert } from '@/lib/core/budgets/alerts';
+import type { BudgetAlert, BudgetHealth } from '@/lib/core/budgets/alerts';
 import { formatMoney } from '@/lib/utils/format-money';
-
-export type BudgetHealth =
-  /** No budget this month. */
-  | { readonly kind: 'none' }
-  /** Spend in another currency: no figures rather than wrong ones. */
-  | { readonly kind: 'unavailable' }
-  | { readonly kind: 'budgets'; readonly alerts: readonly BudgetAlert[] };
 
 const SECTION = 'flex flex-col gap-3 rounded-xl p-4 ring-1 ring-foreground/10';
 const LINK =
@@ -61,17 +54,46 @@ export function BudgetHealthWidget({
       {health.kind === 'none' ? (
         <div className="flex flex-wrap items-center justify-between gap-x-3">
           <p className="text-muted-foreground">
-            No budgets yet. Give a category a limit and we’ll keep an eye on it.
+            No budgets this month. Give a category a limit and we’ll keep an eye
+            on it.
           </p>
           <Link href="/budget" className={LINK}>
             Set up a budget
           </Link>
         </div>
+      ) : health.kind === 'other_currency' ? (
+        <div className="flex flex-wrap items-center justify-between gap-x-3">
+          <p className="text-muted-foreground">
+            This month’s budgets are set in another currency, so they aren’t
+            compared with your spending.
+          </p>
+          <Link href="/budget" className={LINK}>
+            See your budgets
+          </Link>
+        </div>
       ) : health.kind === 'unavailable' ? (
+        // Mostly defensive: the same mixed-currency spend usually stops the
+        // dashboard's own figures first.
         <p className="text-muted-foreground">
           Budget health is unavailable: some spending this month is in a
-          different currency from your profile’s.
+          different currency from your profile’s. Check your currency in{' '}
+          <Link
+            href="/settings/profile"
+            className="underline underline-offset-4"
+          >
+            Settings
+          </Link>
+          .
         </p>
+      ) : health.kind === 'error' ? (
+        <div className="flex flex-wrap items-center justify-between gap-x-3">
+          <p className="text-muted-foreground">
+            Budget health didn’t load this time. Your budgets are fine.
+          </p>
+          <Link href="/budget" className={LINK}>
+            See your budgets
+          </Link>
+        </div>
       ) : health.alerts.length === 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-x-3">
           <p>All budgets on track.</p>
@@ -82,29 +104,33 @@ export function BudgetHealthWidget({
       ) : (
         <ul className="flex flex-col divide-y">
           {health.alerts.map((alert) => (
-            <li key={alert.budgetId}>
+            <li
+              key={alert.budgetId}
+              className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2"
+            >
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span
+                  className={cn(
+                    'text-sm font-medium',
+                    BUDGET_STATUS_TONE[alert.status].text,
+                  )}
+                >
+                  {BUDGET_STATUS_LABEL[alert.status]}
+                </span>
+                <span>{headline(alert, currency)}</span>
+                <span className="text-sm tabular-nums text-muted-foreground">
+                  {detail(alert, currency)}
+                </span>
+              </span>
+              {/* The next step, said out loud (frontend-architecture.md
+                  #brand-voice), rather than one link wrapping three lines. */}
               <Link
                 href="/budget"
-                className="flex min-h-11 items-center justify-between gap-3 py-2 hover:bg-muted/50"
+                aria-label={`See the ${alert.categoryName} budget`}
+                className={cn(LINK, 'gap-1')}
               >
-                <span className="flex min-w-0 flex-col gap-0.5">
-                  <span
-                    className={cn(
-                      'text-sm font-medium',
-                      BUDGET_STATUS_TONE[alert.status].text,
-                    )}
-                  >
-                    {BUDGET_STATUS_LABEL[alert.status]}
-                  </span>
-                  <span>{headline(alert, currency)}</span>
-                  <span className="text-sm tabular-nums text-muted-foreground">
-                    {detail(alert, currency)}
-                  </span>
-                </span>
-                <ChevronRightIcon
-                  aria-hidden="true"
-                  className="size-5 shrink-0 text-muted-foreground"
-                />
+                See budget
+                <ChevronRightIcon aria-hidden="true" className="size-4" />
               </Link>
             </li>
           ))}

@@ -16,19 +16,15 @@ import {
   RangeSelector,
 } from '@/components/dashboard/range-selector';
 import { OnboardingChecklist } from '@/components/dashboard/onboarding-checklist';
-import {
-  BudgetHealthWidget,
-  type BudgetHealth,
-} from '@/components/dashboard/budget-health';
+import { BudgetHealthWidget } from '@/components/dashboard/budget-health';
 import { GoalsSlot, UpcomingSlot } from '@/components/dashboard/reserved-slots';
 import { RecentTransactions } from '@/components/dashboard/recent-transactions';
 import { SafeToSpendSlot } from '@/components/dashboard/safe-to-spend-slot';
 import { CashFlowChart } from '@/components/charts/cash-flow-chart';
 import { CategoryBreakdown } from '@/components/charts/category-breakdown';
-import { budgetAlerts } from '@/lib/core/budgets/alerts';
 import type { DateRangePreset } from '@/lib/core/dates/date-range';
 import { MixedCurrencyError } from '@/lib/core/money/arithmetic';
-import { listBudgets } from '@/lib/server/queries/budgets';
+import { getBudgetHealth } from '@/lib/server/queries/budget-health';
 import { getDashboardSummary } from '@/lib/server/queries/dashboard';
 import { getOnboardingProgress } from '@/lib/server/queries/onboarding';
 import { getProfile } from '@/lib/server/queries/profile';
@@ -50,7 +46,7 @@ export default async function DashboardPage({
   const [summary, progress, budgetHealth] = await Promise.all([
     summaryOrNull(range),
     getOnboardingProgress(),
-    budgetHealthOf(),
+    getBudgetHealth(),
   ]);
 
   return (
@@ -144,23 +140,6 @@ async function summaryOrNull(range: DateRangePreset) {
     if (!(error instanceof MixedCurrencyError)) throw error;
     return null;
   }
-}
-
-/**
- * This month's budgets, judged: the alerts worth raising, or why there are
- * none. Spend in another currency than the profile's makes listBudgets throw
- * (as the summary does); the widget then says so rather than guess.
- */
-async function budgetHealthOf(): Promise<BudgetHealth> {
-  let view;
-  try {
-    view = await listBudgets();
-  } catch (error) {
-    if (!(error instanceof MixedCurrencyError)) throw error;
-    return { kind: 'unavailable' };
-  }
-  if (!view || view.items.length === 0) return { kind: 'none' };
-  return { kind: 'budgets', alerts: budgetAlerts(view.items) };
 }
 
 type Summary = NonNullable<Awaited<ReturnType<typeof getDashboardSummary>>>;

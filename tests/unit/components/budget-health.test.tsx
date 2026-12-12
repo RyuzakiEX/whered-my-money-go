@@ -67,7 +67,7 @@ describe('BudgetHealthWidget', () => {
     expect(text).toContain('₱9,200.00 of ₱10,000.00 spent');
   });
 
-  it('lists them in the order given, each linking to the budget page', () => {
+  it('lists them in the order given, each with a named link to the budget page', () => {
     render(
       <BudgetHealthWidget
         currency="PHP"
@@ -80,13 +80,17 @@ describe('BudgetHealthWidget', () => {
         }}
       />,
     );
-    const links = within(region()).getAllByRole('link');
-    expect(links.map((l) => l.getAttribute('href'))).toEqual([
-      '/budget',
-      '/budget',
-    ]);
-    expect(links[0]?.textContent).toContain('Shopping');
-    expect(links[1]?.textContent).toContain('Food');
+    const items = within(region()).getAllByRole('listitem');
+    expect(items[0]?.textContent).toContain('Shopping');
+    expect(items[1]?.textContent).toContain('Food');
+    // A short name that says where it goes, not three lines run together.
+    for (const name of ['Shopping', 'Food']) {
+      expect(
+        within(region())
+          .getByRole('link', { name: `See the ${name} budget` })
+          .getAttribute('href'),
+      ).toBe('/budget');
+    }
   });
 
   it('is one quiet line when every budget is on track', () => {
@@ -107,6 +111,22 @@ describe('BudgetHealthWidget', () => {
         .getByRole('link', { name: 'Set up a budget' })
         .getAttribute('href'),
     ).toBe('/budget');
+  });
+
+  it('says budgets in another currency are there, not that there are none', () => {
+    render(
+      <BudgetHealthWidget currency="USD" health={{ kind: 'other_currency' }} />,
+    );
+    expect(region().textContent).toMatch(/set in another currency/);
+    expect(region().textContent).not.toMatch(/No budgets/);
+  });
+
+  it('says it did not load, and still offers the budget page', () => {
+    render(<BudgetHealthWidget currency="PHP" health={{ kind: 'error' }} />);
+    expect(region().textContent).toMatch(/didn’t load/);
+    expect(
+      within(region()).getByRole('link', { name: 'See your budgets' }),
+    ).toBeTruthy();
   });
 
   it('shows no figures when spending is in another currency', () => {

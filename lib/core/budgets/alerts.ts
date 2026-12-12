@@ -22,11 +22,25 @@ export interface BudgetAlert {
   readonly overMinor: Minor;
 }
 
+/** What the dashboard's budget-health widget shows (M5-F03). */
+export type BudgetHealth =
+  /** No budget this month. */
+  | { readonly kind: 'none' }
+  /** Budgets this month, but only in a currency other than the profile's. */
+  | { readonly kind: 'other_currency' }
+  /** Spend in another currency: no figures rather than wrong ones. */
+  | { readonly kind: 'unavailable' }
+  /** The budgets could not be read: the rest of the dashboard still renders. */
+  | { readonly kind: 'error' }
+  | { readonly kind: 'budgets'; readonly alerts: readonly BudgetAlert[] };
+
 const SEVERITY: Readonly<Record<BudgetAlertStatus, number>> = {
   exceeded: 0,
   over: 1,
   at_risk: 2,
 };
+
+const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 const isAlert = (status: BudgetStatus): status is BudgetAlertStatus =>
   status !== 'on_track';
@@ -61,9 +75,15 @@ export function budgetAlerts(items: readonly BudgetListItem[]): BudgetAlert[] {
     const left = BigInt(a.spent) * BigInt(b.budget);
     const right = BigInt(b.spent) * BigInt(a.budget);
     if (left !== right) return left > right ? -1 : 1;
-    const x = a.alert.categoryName.toLowerCase();
-    const y = b.alert.categoryName.toLowerCase();
-    return x < y ? -1 : x > y ? 1 : 0;
+    // Case-insensitively, then exactly, then by id: never left to input order.
+    return (
+      compare(
+        a.alert.categoryName.toLowerCase(),
+        b.alert.categoryName.toLowerCase(),
+      ) ||
+      compare(a.alert.categoryName, b.alert.categoryName) ||
+      compare(a.alert.budgetId, b.alert.budgetId)
+    );
   });
 
   return raised.map(({ alert }) => alert);

@@ -92,6 +92,19 @@ describe('budgetAlerts', () => {
     expect(alerts.map((a) => a.categoryName)).toEqual(['apples', 'Zoo']);
   });
 
+  it('breaks a case-only tie exactly, whatever order they arrive in', () => {
+    const forward = budgetAlerts([
+      item('food', 100_000, 120_000),
+      item('Food', 100_000, 120_000),
+    ]);
+    const backward = budgetAlerts([
+      item('Food', 100_000, 120_000),
+      item('food', 100_000, 120_000),
+    ]);
+    expect(forward.map((a) => a.categoryName)).toEqual(['Food', 'food']);
+    expect(backward.map((a) => a.categoryName)).toEqual(['Food', 'food']);
+  });
+
   it('is empty when everything is on track, and for no budgets', () => {
     expect(budgetAlerts([item('Food', 1_000_000, 100_000)])).toEqual([]);
     expect(budgetAlerts([])).toEqual([]);
