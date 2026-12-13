@@ -210,12 +210,16 @@ export function projectGoal(input: GoalProjectionInput): GoalProjectionResult {
   const thisMonth = monthIndex(today);
   const windowStart = thisMonth - trailingPeriods;
   const past = contributions.filter((c) => c.occurredOn <= today);
-  const first =
-    input.firstContributionOn ??
-    past.reduce<string | null>(
-      (min, c) => (min === null || c.occurredOn < min ? c.occurredOn : min),
-      null,
-    );
+  // The caller's first date and the rows passed must agree on the earliest:
+  // take whichever is earlier, so a late `firstContributionOn` can never
+  // shrink the divisor below the months the rows themselves span.
+  const first = [
+    input.firstContributionOn ?? null,
+    ...past.map((c) => c.occurredOn),
+  ].reduce<string | null>(
+    (min, d) => (d !== null && (min === null || d < min) ? d : min),
+    null,
+  );
   const firstMonth = first === null ? null : monthIndex(first);
 
   const perPeriod: Minor[] = [];
@@ -263,14 +267,18 @@ export function projectGoal(input: GoalProjectionInput): GoalProjectionResult {
           };
   }
 
+  // Behind is judged in months, on the same count the requirement uses: a
+  // user saving exactly `requiredMonthlyContributionMinor` needs exactly
+  // `monthsUntilTarget` months, and is on track. Comparing the projected
+  // month-end date with targetDate instead would call that user behind,
+  // because the projection lands its first month at the end of next month
+  // while monthsUntil counts this one.
   let behindTarget = false;
-  if (
-    goal.targetDate !== null &&
-    projectedCompletion.kind !== 'already_reached'
-  ) {
+  if (monthsUntilTarget !== null) {
     behindTarget =
-      projectedCompletion.date === null ||
-      projectedCompletion.date > goal.targetDate;
+      projectedCompletion.kind === 'projected'
+        ? projectedCompletion.monthsNeeded > monthsUntilTarget
+        : projectedCompletion.kind !== 'already_reached';
   }
 
   return {

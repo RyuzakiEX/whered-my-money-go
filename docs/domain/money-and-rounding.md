@@ -234,6 +234,7 @@ visible in review:
 | Required monthly contribution | `(target − current) / monthsUntil` | up (see below) | [goal-projection.md](goal-projection.md) |
 | Observed contribution rate | `contributedInWindow / periodsCounted` | half-up | [goal-projection.md](goal-projection.md#observed-contribution-rate) |
 | Months to reach a goal | `remaining / observedRate` | up — a count of months, not money: a goal 13.2 months away is not reached in 13 | [goal-projection.md](goal-projection.md#projected-completion-date) |
+| Goal progress | `current × 10000 / target` (basis points) | down — display only, so a goal one centavo short never shows 100% | [goal-projection.md](goal-projection.md#function-contract) |
 | Linear run-rate | `spentToDate / daysElapsed × daysInPeriod` | half-up | [budget-forecasting.md](budget-forecasting.md) |
 | Percentage-of thresholds | `amount × bps / 10000` | half-up | this page |
 

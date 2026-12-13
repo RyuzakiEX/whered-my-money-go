@@ -414,9 +414,10 @@ export interface GoalProjection {
   readonly trailingWindow: GoalTrailingWindow;
   readonly projectedCompletion: ProjectedCompletion;
   /**
-   * True when a dated goal's projection is later than `targetDate`, or has no
-   * date. Always false for an undated goal (nothing to be behind) and for a
-   * reached one. Judged on the observed rate, not the commitment.
+   * True when a dated goal needs more months at the observed rate than
+   * `monthsUntilTarget`, or has no projected date. Always false for an
+   * undated goal (nothing to be behind) and for a reached one. Judged on the
+   * observed rate, not the commitment.
    */
   readonly behindTarget: boolean;
   readonly confidence: ProjectionConfidence;

@@ -508,8 +508,8 @@ number is wrong.
 
 *As built (M6-B04):* `lib/core/goals/projection.ts` implements `projectGoal`
 with the position, forward-looking, backward-looking and projection fields
-below; dates are `YYYY-MM-DD` strings and `PeriodKey` is `YYYY-MM`. Three
-differences from the contract as drafted:
+below; dates are `YYYY-MM-DD` strings and `PeriodKey` is `YYYY-MM`. Where it
+differs from the contract as drafted:
 
 - `currency` is not an input: the goal carries its own, and every contribution
   must match it (`MixedCurrencyError`). The profile-currency check belongs to
@@ -517,10 +517,20 @@ differences from the contract as drafted:
 - An optional `firstContributionOn` input lets the caller pass only the
   trailing window's contributions plus the goal's first contribution date, so
   the query need not load a goal's whole history to count `periodsCounted`.
-- `behindTarget` is `false` for an undated goal and a reached one. The What-If
-  inputs (`extraSpendThisPeriodMinor`, `monthlyContributionOverrideMinor`) and
-  `compareScenarios` are V2 and not built; the PlannedSavings fields land with
-  M6-B05.
+- `behindTarget` is judged in **months**, not dates: behind when
+  `monthsNeeded > monthsUntilTarget`, or when there is no projected date. The
+  date comparison drafted below calls a user saving exactly the required
+  amount behind: `monthsUntil` counts the current month, while the projection
+  lands its first month at the end of next month. The month count agrees with
+  the requirement by construction — a rate of at least
+  `requiredMonthlyContributionMinor` always needs at most `monthsUntilTarget`
+  months. `behindTarget` is `false` for an undated goal and a reached one. The
+  What-If inputs (`extraSpendThisPeriodMinor`,
+  `monthlyContributionOverrideMinor`) and `compareScenarios` are V2 and not
+  built; the PlannedSavings fields land with M6-B05.
+- The projected date is the end of the month `monthsNeeded` after today's, not
+  an anchor-preserving `addMonthsClamped`: from January it is February 28/29,
+  and from February it is March 31.
 
 ```typescript
 // lib/core/goals/index.ts

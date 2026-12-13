@@ -354,6 +354,21 @@ describe('observed rate and the trailing window', () => {
     expect(r.observedMonthlyRateMinor).toBe(100_000);
   });
 
+  it('never lets a late firstContributionOn shrink the divisor below the rows passed', () => {
+    const r = projectGoal(
+      input({
+        goal: goal({ currentAmountMinor: 600 }),
+        contributions: [
+          contribution('2026-06-01', 300),
+          contribution('2026-08-01', 300),
+        ],
+        firstContributionOn: '2026-09-01',
+      }),
+    );
+    expect(r.trailingWindow.periodsCounted).toBe(3);
+    expect(r.observedMonthlyRateMinor).toBe(200);
+  });
+
   it('ignores a contribution dated after today', () => {
     const r = projectGoal(
       input({
@@ -432,9 +447,10 @@ describe('projected completion', () => {
       goal: goal({ targetAmountMinor: 1_200, currentAmountMinor: 300 }),
       contributions: [contribution('2026-08-01', 300)],
     };
-    // 900 left at 300/month: 3 months → 2026-12-31.
+    // 900 left at 300/month: 3 months → 2026-12-31. October leaves 2 months
+    // (behind); December leaves 4.
     const late = projectGoal(
-      input({ ...base, goal: { ...base.goal, targetDate: '2026-11-30' } }),
+      input({ ...base, goal: { ...base.goal, targetDate: '2026-10-31' } }),
     );
     const onTime = projectGoal(
       input({ ...base, goal: { ...base.goal, targetDate: '2026-12-31' } }),
@@ -442,6 +458,46 @@ describe('projected completion', () => {
     expect(late.projectedCompletion.date).toBe('2026-12-31');
     expect(late.behindTarget).toBe(true);
     expect(onTime.behindTarget).toBe(false);
+  });
+
+  it('saving exactly the required amount is on track, not behind', () => {
+    // 1,200 left over Sep–Dec needs 300 a month; the user saves 300 a month.
+    const r = projectGoal(
+      input({
+        goal: goal({
+          targetAmountMinor: 2_100,
+          currentAmountMinor: 900,
+          targetDate: '2026-12-31',
+        }),
+        contributions: [
+          contribution('2026-06-01', 300),
+          contribution('2026-07-01', 300),
+          contribution('2026-08-01', 300),
+        ],
+      }),
+    );
+    expect(r.requiredMonthlyContributionMinor).toBe(300);
+    expect(r.observedMonthlyRateMinor).toBe(300);
+    expect(r.behindTarget).toBe(false);
+  });
+
+  it('saving one unit under the requirement is behind', () => {
+    const r = projectGoal(
+      input({
+        goal: goal({
+          targetAmountMinor: 2_101,
+          currentAmountMinor: 900,
+          targetDate: '2026-12-31',
+        }),
+        contributions: [
+          contribution('2026-06-01', 300),
+          contribution('2026-07-01', 300),
+          contribution('2026-08-01', 300),
+        ],
+      }),
+    );
+    expect(r.requiredMonthlyContributionMinor).toBe(301);
+    expect(r.behindTarget).toBe(true);
   });
 
   it(`is beyond the horizon past ${String(MAX_PROJECTION_MONTHS)} months, with no date`, () => {
@@ -516,7 +572,7 @@ describe('confidence', () => {
     expect(r.confidence).toBe('low');
   });
 
-  it('decides the coefficient of variation exactly, at the 0.5 boundary', () => {
+  it('decides the coefficient of variation on integers, either side of 0.5', () => {
     // Population CV of (1, 1, 4) = sqrt(2)/2 ≈ 0.707: medium. Of (2, 3, 4):
     // sqrt(2/3)/3 ≈ 0.27: high.
     const uneven = projectGoal(
@@ -541,6 +597,25 @@ describe('confidence', () => {
     );
     expect(uneven.confidence).toBe('medium');
     expect(steady.confidence).toBe('high');
+  });
+});
+
+describe('confidence at exactly CV 0.5', () => {
+  it('is not high: the bound is strict (4nQ === 5S²)', () => {
+    // (3, 3, 1, 1): mean 2, population SD 1, CV exactly 0.5.
+    const r = projectGoal(
+      input({
+        trailingPeriods: 4,
+        goal: goal({ currentAmountMinor: 8 }),
+        contributions: [
+          contribution('2026-05-01', 3),
+          contribution('2026-06-01', 3),
+          contribution('2026-07-01', 1),
+          contribution('2026-08-01', 1),
+        ],
+      }),
+    );
+    expect(r.confidence).toBe('medium');
   });
 });
 
