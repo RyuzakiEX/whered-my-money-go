@@ -7,6 +7,8 @@ const {
   revalidateForAccountChange,
   revalidateForAccountRemoval,
   revalidateForBudgetChange,
+  revalidateForGoalChange,
+  revalidateForGoalContribution,
   revalidateForCategoryChange,
   revalidateForProfileChange,
   revalidateForTransferCreation,
@@ -134,7 +136,26 @@ const TRANSFER_CREATION_ROW = [
  */
 const BUDGET_CHANGE_ROW = ['budgets', 'dashboard'] as const;
 
+/** "Create / update / delete goal" (M6-B06): `sts`, for PlannedSavings. */
+const GOAL_CHANGE_ROW = ['goals', 'dashboard', 'sts'] as const;
+
+/** "Add goal contribution" (M6-B06), written out. */
+const GOAL_CONTRIBUTION_ROW = [
+  'accounts',
+  'transactions',
+  'goals',
+  'dashboard',
+  'sts',
+  'timeline',
+] as const;
+
 describe.each([
+  ['revalidateForGoalChange', revalidateForGoalChange, GOAL_CHANGE_ROW],
+  [
+    'revalidateForGoalContribution',
+    revalidateForGoalContribution,
+    GOAL_CONTRIBUTION_ROW,
+  ],
   ['revalidateForBudgetChange', revalidateForBudgetChange, BUDGET_CHANGE_ROW],
   [
     'revalidateForTransferCreation',
