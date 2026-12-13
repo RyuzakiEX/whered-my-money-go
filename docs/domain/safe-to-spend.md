@@ -271,7 +271,7 @@ Summarised here because it is the term most likely to be implemented wrongly:
 ```text
 plannedSavingsMinor =
   Σ over active goals of
-      max(0, requiredMonthlyContributionMinor(goal) - contributedThisPeriodMinor(goal))
+      max(0, effectiveMonthlyTargetMinor(goal) - contributedThisPeriodMinor(goal))
 ```
 
 Two details that are easy to get wrong:
@@ -285,8 +285,12 @@ Two details that are easy to get wrong:
   money has already left `CurrentBalance` as a contribution, and charging it
   again would double-count.
 
-Goals with `status != 'active'`, goals already met, and goals past their target
-date contribute `0`. See [goal-projection.md](goal-projection.md#edge-cases).
+`effectiveMonthlyTargetMinor` is the user's explicit monthly commitment when
+they set one, otherwise the requirement derived from the target date, measured
+from the start of the month (M6-B05). Goals with `status != 'active'`, goals
+already met, undated goals with no commitment, and goals past their target date
+with no commitment contribute `0`. See
+[goal-projection.md](goal-projection.md#plannedsavings--the-term-safe-to-spend-consumes).
 
 ## DebtPayments
 

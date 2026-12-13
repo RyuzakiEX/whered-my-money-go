@@ -468,9 +468,35 @@ PlannedSavingsMinor = sum over ACTIVE goals g of
 | Term | Definition |
 |---|---|
 | ACTIVE goals | `status === 'active'` only. `paused`, `achieved`, `archived` contribute `0` |
-| `effectiveMonthlyTarget(g)` | `g.monthlyTargetMinor ?? requiredMonthlyContribution(g, today)`, and `0` when the goal has neither an explicit target nor a target date |
+| `effectiveMonthlyTarget(g)` | `g.monthlyTargetMinor ?? requiredMonthlyContribution(g, periodStart)`, and `0` when the goal has neither an explicit target nor a target date, when it is past due without an explicit target, or when it is met — see *As built* below |
 | `contributedThisPeriod(g)` | Sum of `g`'s contributions dated within `[periodStart, today]`, where `periodStart` is the first day of `today`'s calendar month — the same period Safe to Spend's horizon `H` closes |
 | `max(0, …)` | Floored per goal, **before** summing |
+
+*As built (M6-B05):* `lib/core/goals/planned-savings.ts` exports
+`computePlannedSavings`, and it settles where this section and
+[safe-to-spend.md](safe-to-spend.md#plannedsavings) disagreed:
+
+- **The effective figure, not the required one.** An explicit
+  `monthlyTargetMinor` wins (an explicit `0` included); otherwise a dated goal
+  reserves its requirement; an undated goal with no commitment reserves `0`.
+- **A past-due goal with no explicit commitment reserves `0`**, not its whole
+  remainder. `projectGoal` still reports the remainder as the requirement — the
+  honest *display* — but reserving it would take the whole shortfall out of one
+  month's Safe to Spend, and again every month until the user edits the goal.
+  An explicit commitment on a past-due goal is still reserved.
+- **The dated requirement is measured from the start of the month**:
+  `ceil(remainingOnThe1st / monthsUntil(1st, targetDate))`, with
+  `remainingOnThe1st = target − (current − contributedThisPeriod)`. Deriving it
+  from today's remainder while also subtracting `contributedThisPeriod` counts
+  the contribution twice: ₱20,000 over two months reserves ₱10,000, and after a
+  ₱5,000 contribution it would reserve ₱15,000 / 2 − ₱5,000 = ₱2,500 rather
+  than ₱5,000, so saving would *raise* Safe to Spend by ₱2,500.
+- **A met goal reserves `0`**, commitment or not.
+- **Inactive goals are inert**: their line is all zeros, and they are not
+  currency-checked, so a paused goal left in an old currency cannot break Safe
+  to Spend. An *active* goal, or its contribution, in another currency throws
+  `MixedCurrencyError`.
+- Contributions after `today` do not count toward `contributedThisPeriod`.
 
 ### Why the floor is per goal, not on the sum
 

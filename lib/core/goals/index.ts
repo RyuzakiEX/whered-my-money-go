@@ -10,3 +10,8 @@ export {
   type ProjectionContribution,
   type ProjectionGoal,
 } from './projection';
+export {
+  computePlannedSavings,
+  type PlannedSavings,
+  type PlannedSavingsInput,
+} from './planned-savings';
