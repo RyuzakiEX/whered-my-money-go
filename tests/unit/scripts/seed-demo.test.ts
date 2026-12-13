@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEMO_ACCOUNTS,
   DEMO_BUDGETS,
+  DEMO_GOALS,
   generateDemoData,
   prng,
 } from '@/scripts/seed-demo/generate.mjs';
@@ -53,6 +54,60 @@ describe('generateDemoData budgets (M5-B01)', () => {
         return spent > b.amountMinor;
       });
     expect(over.length).toBeGreaterThan(0);
+  });
+});
+
+describe('generateDemoData goals (M6-B01)', () => {
+  it('has two goals at spec §13 figures, ₱35,000 and ₱42,000 saved', () => {
+    const { goals } = generateDemoData(ANCHOR);
+    expect(goals).toHaveLength(DEMO_GOALS.length);
+    expect(
+      goals.map((goal) => ({
+        name: goal.name,
+        target: goal.targetAmountMinor,
+        saved: goal.contributions.reduce((sum, c) => sum + c.amountMinor, 0),
+        targetDate: goal.targetDate,
+        account: goal.account,
+      })),
+    ).toEqual([
+      {
+        name: 'Emergency Fund',
+        target: 100_000_00,
+        saved: 35_000_00,
+        targetDate: null,
+        account: 'savings',
+      },
+      {
+        name: 'Japan Trip',
+        target: 120_000_00,
+        saved: 42_000_00,
+        targetDate: '2027-06-01',
+        account: null,
+      },
+    ]);
+  });
+
+  it.each(['2026-12-01', '2026-12-07', '2026-12-31', '2027-03-02'])(
+    'dates every contribution in a whole month before %s, one a month',
+    (anchor) => {
+      for (const goal of generateDemoData(anchor).goals) {
+        const months = goal.contributions.map((c) => c.occurredOn.slice(0, 7));
+        expect(new Set(months).size).toBe(months.length);
+        for (const c of goal.contributions) {
+          expect(c.occurredOn < anchor.slice(0, 7)).toBe(true);
+          expect(c.occurredOn.slice(8)).toBe('16');
+          expect(Number.isSafeInteger(c.amountMinor)).toBe(true);
+          expect(c.amountMinor).toBeGreaterThan(0);
+        }
+      }
+    },
+  );
+
+  it('names an account that exists in the seed', () => {
+    const keys = DEMO_ACCOUNTS.map((account) => account.key);
+    for (const goal of generateDemoData(ANCHOR).goals) {
+      if (goal.account !== null) expect(keys).toContain(goal.account);
+    }
   });
 });
 

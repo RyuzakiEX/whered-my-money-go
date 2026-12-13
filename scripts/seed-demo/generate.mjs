@@ -19,6 +19,33 @@ export const DEMO_BUDGETS = [
   { category: ['Transportation', 'expense'], amountMinor: 12_000_00 },
 ];
 
+/**
+ * Savings goals (M6-B01): two of spec §13's three, at spec §13's saved
+ * amounts (₱35,000 and ₱42,000) by the anchor's month. One is undated and
+ * held in the savings account; one is dated six months out. Contributions are
+ * ₱7,000 on the 16th of each of the last few whole months, so the projection
+ * has a steady trailing rate to read. No PRNG: adding goals must not move a
+ * single transaction.
+ */
+export const DEMO_GOALS = [
+  {
+    name: 'Emergency Fund',
+    targetAmountMinor: 100_000_00,
+    account: 'savings',
+    monthsAhead: null,
+    monthlyMinor: 7_000_00,
+    monthsContributed: 5,
+  },
+  {
+    name: 'Japan Trip',
+    targetAmountMinor: 120_000_00,
+    account: null,
+    monthsAhead: 6,
+    monthlyMinor: 7_000_00,
+    monthsContributed: 6,
+  },
+];
+
 export const DEMO_ACCOUNTS = [
   {
     key: 'cash',
@@ -384,5 +411,19 @@ export function generateDemoData(anchor) {
     (periodStart) => DEMO_BUDGETS.map((budget) => ({ ...budget, periodStart })),
   );
 
-  return { anchor, accounts: DEMO_ACCOUNTS, transactions, budgets };
+  const goals = DEMO_GOALS.map((goal) => ({
+    name: goal.name,
+    targetAmountMinor: goal.targetAmountMinor,
+    account: goal.account,
+    targetDate:
+      goal.monthsAhead === null ? null : monthStart(anchor, -goal.monthsAhead),
+    contributions: Array.from({ length: goal.monthsContributed }, (_, i) => ({
+      amountMinor: goal.monthlyMinor,
+      occurredOn: fromDay(
+        toDay(monthStart(anchor, goal.monthsContributed - i)) + 15,
+      ),
+    })),
+  }));
+
+  return { anchor, accounts: DEMO_ACCOUNTS, transactions, budgets, goals };
 }
