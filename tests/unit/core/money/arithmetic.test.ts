@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   assertSameCurrency,
+  divideRoundHalfUp,
+  divideRoundUp,
   MixedCurrencyError,
   MoneyError,
   sumMinor,
@@ -67,5 +69,66 @@ describe('assertSameCurrency', () => {
       found: 'USD',
       context: 'accounts total',
     });
+  });
+});
+
+/**
+ * money-and-rounding.md#division-and-rounding: half-up away from zero by
+ * default, ceiling for the required monthly contribution. Both refuse a zero
+ * divisor — "what does an empty period mean" is the caller's domain question.
+ */
+describe('divideRoundHalfUp', () => {
+  it.each([
+    [7, 2, 4],
+    [-7, 2, -4],
+    [1, 3, 0],
+    [2, 3, 1],
+    [5, 2, 3],
+    [1_800_000, 3, 600_000],
+    [0, 5, 0],
+  ])('%d / %d = %d', (n, d, q) => {
+    expect(divideRoundHalfUp(n, d)).toBe(q);
+  });
+
+  it('is exact past the float-precision edge', () => {
+    // 2 * n would exceed MAX_SAFE_INTEGER in a naive (2q + d) / 2d.
+    expect(divideRoundHalfUp(Number.MAX_SAFE_INTEGER, 2)).toBe(
+      4_503_599_627_370_496,
+    );
+  });
+
+  it('refuses a zero divisor', () => {
+    expect(() => divideRoundHalfUp(5, 0)).toThrow(MoneyError);
+  });
+
+  it('refuses a non-integer operand', () => {
+    expect(() => divideRoundHalfUp(5.5, 2)).toThrow(MoneyError);
+    expect(() => divideRoundHalfUp(5, 1.5)).toThrow(MoneyError);
+  });
+});
+
+describe('divideRoundUp', () => {
+  it.each([
+    [1_000_000, 3, 333_334],
+    [7_800_000, 600_000, 13],
+    [5_000_000, 1_125_000, 5],
+    [6, 3, 2],
+    [0, 4, 0],
+    [1, 4, 1],
+    [-7, 2, -3],
+  ])('ceil(%d / %d) = %d', (n, d, q) => {
+    expect(divideRoundUp(n, d)).toBe(q);
+  });
+
+  it('never undershoots: ₱10,000 over 3 months is ₱3,333.34, not ₱3,333.33', () => {
+    expect(divideRoundUp(1_000_000, 3) * 3).toBeGreaterThanOrEqual(1_000_000);
+  });
+
+  it('refuses a zero divisor', () => {
+    expect(() => divideRoundUp(5, 0)).toThrow(MoneyError);
+  });
+
+  it('refuses a non-integer operand', () => {
+    expect(() => divideRoundUp(0.1, 1)).toThrow(MoneyError);
   });
 });

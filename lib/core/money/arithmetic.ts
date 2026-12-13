@@ -60,6 +60,50 @@ export function assertSameCurrency(
   if (stray) throw new MixedCurrencyError(expected, stray.currency, context);
 }
 
+function assertOperands(numerator: number, denominator: number): void {
+  if (!Number.isSafeInteger(numerator) || !Number.isSafeInteger(denominator)) {
+    throw new MoneyError(
+      `division needs integer operands: ${String(numerator)} / ${String(denominator)}`,
+    );
+  }
+  if (denominator === 0) throw new MoneyError('division by zero');
+}
+
+/**
+ * Divides, rounding halves away from zero (money-and-rounding.md#division-and-rounding):
+ * 7 / 2 → 4, −7 / 2 → −4, 1 / 3 → 0. Exact for every safe integer, in BigInt.
+ * Throws on a zero divisor: what an empty period means is the caller's
+ * domain question, not a rounding one.
+ */
+export function divideRoundHalfUp(
+  numerator: number,
+  denominator: number,
+): Minor {
+  assertOperands(numerator, denominator);
+  const negative = numerator < 0 !== denominator < 0 && numerator !== 0;
+  const q = BigInt(Math.abs(numerator));
+  const d = BigInt(Math.abs(denominator));
+  const magnitude = Number((2n * q + d) / (2n * d));
+  return negative ? -magnitude : magnitude;
+}
+
+/**
+ * Divides, rounding toward positive infinity. The domain's one ceiling: the
+ * required monthly contribution, because ₱3,333 × 3 misses ₱10,000 by a
+ * centavo (money-and-rounding.md#rounding-direction-deliberately-chosen-per-site).
+ */
+export function divideRoundUp(numerator: number, denominator: number): Minor {
+  assertOperands(numerator, denominator);
+  const n = BigInt(numerator);
+  const d = BigInt(denominator);
+  // BigInt division truncates toward zero; step up when a positive quotient
+  // left a remainder.
+  const quotient = n / d;
+  const remainder = n % d;
+  const up = remainder !== 0n && remainder < 0n === d < 0n;
+  return Number(up ? quotient + 1n : quotient);
+}
+
 function assertProduct(value: number): number {
   if (!Number.isSafeInteger(value)) {
     throw new MoneyError('allocation exceeds the safe-integer ceiling');
