@@ -274,3 +274,145 @@ export interface UnbudgetedSpend {
   readonly category: BudgetCategory;
   readonly spentMinor: Minor;
 }
+
+/**
+ * A goal's lifecycle (docs/architecture/data-model.md#enums). Only `active`
+ * goals reserve money in Safe to Spend; `paused` keeps a goal visible without
+ * reserving; `achieved` is a reached goal; `archived` one put away. Must match
+ * the database enum `goal_status` exactly — lib/validation/goals.ts fails to
+ * compile if they differ.
+ */
+export const GOAL_STATUSES = [
+  'active',
+  'paused',
+  'achieved',
+  'archived',
+] as const;
+
+export type GoalStatus = (typeof GOAL_STATUSES)[number];
+
+/**
+ * A savings goal (spec §13). `currentAmountMinor` is the sum of its
+ * contributions, derived on read — the database stores no running total
+ * (data-model.md, decision 6).
+ */
+export interface Goal {
+  readonly id: string;
+  readonly name: string;
+  /** Positive integer minor units of `currency`. */
+  readonly targetAmountMinor: Minor;
+  /** The sum of the goal's contributions. Never negative. */
+  readonly currentAmountMinor: Minor;
+  readonly currency: SupportedCurrency;
+  /** A calendar date `YYYY-MM-DD`, or null for "eventually". May be past. */
+  readonly targetDate: string | null;
+  /**
+   * A monthly amount the user commits to, overriding the requirement derived
+   * from `targetDate`; null derives it, 0 means "not contributing right now"
+   * (docs/domain/goal-projection.md#the-two-contribution-figures).
+   */
+  readonly monthlyTargetMinor: Minor | null;
+  readonly status: GoalStatus;
+  /** The account holding the money, if the user linked one. */
+  readonly accountId: string | null;
+  /**
+   * When contributions first reached the target. Whether it is cleared if
+   * they later fall below is M6-B06's to decide (data-model.md#triggers says
+   * it is kept).
+   */
+  readonly achievedAt: string | null;
+  readonly displayOrder: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+/** Money set aside for a goal, optionally linked to the transaction that moved it. */
+export interface GoalContribution {
+  readonly id: string;
+  readonly goalId: string;
+  /** Positive integer minor units, in the goal's currency. */
+  readonly amountMinor: Minor;
+  readonly currency: SupportedCurrency;
+  /** A calendar date `YYYY-MM-DD` in the user's timezone. */
+  readonly occurredOn: string;
+  readonly note: string | null;
+  readonly transactionId: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+/** Where a goal stands today (goal-projection.md#function-contract, "position"). */
+export interface GoalProgress {
+  readonly targetAmountMinor: Minor;
+  readonly currentAmountMinor: Minor;
+  /** `max(0, target − current)`: an over-funded goal has 0 left, never less. */
+  readonly remainingMinor: Minor;
+  /**
+   * Progress in basis points, 10_000 = 100%, capped there: a 143% bar is a
+   * rendering bug. Display only, never fed back into arithmetic.
+   */
+  readonly progressBps: number;
+}
+
+/**
+ * When the goal will be reached at the observed contribution rate. The
+ * outcomes are explicit members, never a magic date: *"at this rate, never"*
+ * is `never_at_this_rate` with no date, not the year 9999
+ * (goal-projection.md#function-contract).
+ */
+export type ProjectedCompletion =
+  | {
+      readonly kind: 'already_reached';
+      /** The calendar date it was reached by. */
+      readonly date: string;
+      readonly monthsNeeded: 0;
+    }
+  | {
+      readonly kind: 'projected';
+      readonly date: string;
+      readonly monthsNeeded: number;
+    }
+  | { readonly kind: 'never_at_this_rate'; readonly date: null }
+  | {
+      /** More than 600 months away: shown in years, not as a date. */
+      readonly kind: 'beyond_horizon';
+      readonly date: null;
+      readonly monthsNeeded: number;
+    };
+
+/** How far a projection can be trusted; `low` must be shown hedged. */
+export type ProjectionConfidence = 'low' | 'medium' | 'high';
+
+/**
+ * The forward- and backward-looking figures for one goal (M6-B04). Being
+ * ahead or behind is `behindTarget`, so the goals page compares no dates
+ * itself.
+ */
+export interface GoalProjection {
+  /** Whole months to `targetDate`, this month included; null when undated. */
+  readonly monthsUntilTarget: number | null;
+  /** What the target date demands each month; null when undated. */
+  readonly requiredMonthlyContributionMinor: Minor | null;
+  /** What the user has committed to: the explicit target, else the required. */
+  readonly effectiveMonthlyTargetMinor: Minor;
+  /** The trailing-window average of completed months' contributions. */
+  readonly observedMonthlyRateMinor: Minor;
+  readonly projectedCompletion: ProjectedCompletion;
+  /** True when the projection is later than `targetDate`, or has no date. */
+  readonly behindTarget: boolean;
+  readonly confidence: ProjectionConfidence;
+}
+
+/**
+ * One goal's line in Safe to Spend's `PlannedSavings` (M6-B05, consumed by
+ * M7): what is still owed to it this month, floored at 0 per goal. Carries the
+ * goal's id and name so M7-F02's breakdown can attribute the line.
+ */
+export interface PlannedSavingsEntry {
+  readonly goalId: string;
+  readonly goalName: string;
+  readonly effectiveMonthlyTargetMinor: Minor;
+  readonly contributedThisPeriodMinor: Minor;
+  /** `max(0, effective − contributed)`. Never negative. */
+  readonly plannedMinor: Minor;
+}
