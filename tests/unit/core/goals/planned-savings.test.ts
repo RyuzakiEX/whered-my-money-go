@@ -185,6 +185,44 @@ describe('computePlannedSavings', () => {
     expect(r.totalMinor).toBe(500_000);
   });
 
+  it('caps a commitment at what the goal still needs, so the last contribution releases nothing', () => {
+    // ₱5,000 a month toward a goal ₱100 short reserves ₱100, not ₱5,000.
+    const g = goal({
+      id: 'g',
+      targetAmountMinor: 1_000_000,
+      currentAmountMinor: 990_000,
+      monthlyTargetMinor: 500_000,
+    });
+    const before = computePlannedSavings(input({ goals: [g] }));
+    const after = computePlannedSavings(
+      input({
+        goals: [{ ...g, currentAmountMinor: 1_000_000 }],
+        contributionsByGoalId: { g: [contribution('2026-09-05', 10_000)] },
+      }),
+    );
+    expect(before.totalMinor).toBe(10_000);
+    expect(after.totalMinor).toBe(0);
+  });
+
+  it('caps a commitment at the remainder as of the 1st, not as of today', () => {
+    // ₱3,000 short on the 1st, ₱1,000 contributed since: ₱2,000 still owed.
+    const r = computePlannedSavings(
+      input({
+        goals: [
+          goal({
+            id: 'g',
+            targetAmountMinor: 1_000_000,
+            currentAmountMinor: 998_000,
+            monthlyTargetMinor: 500_000,
+          }),
+        ],
+        contributionsByGoalId: { g: [contribution('2026-09-02', 1_000)] },
+      }),
+    );
+    expect(r.perGoal[0]?.effectiveMonthlyTargetMinor).toBe(3_000);
+    expect(r.totalMinor).toBe(2_000);
+  });
+
   it('a goal with no target date and no commitment contributes 0: nothing is invented', () => {
     const r = computePlannedSavings(
       input({ goals: [goal({ targetDate: null })] }),

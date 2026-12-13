@@ -49,7 +49,8 @@ export interface PlannedSavings {
  * The monthly figure a goal reserves this month:
  *
  * - an explicit `monthlyTargetMinor` wins, 0 included — never reserve money
- *   the user did not commit, and honour what they did;
+ *   the user did not commit, and honour what they did — capped at what the
+ *   goal still needed on the 1st;
  * - else, for a dated goal not yet past due, the requirement measured from
  *   the **start of the month**: what was left on the 1st over the months from
  *   the 1st. Measuring from today's remainder would shrink the requirement as
@@ -63,8 +64,6 @@ function effectiveMonthlyTarget(
   today: string,
   contributedThisPeriodMinor: Minor,
 ): Minor {
-  if (goal.monthlyTargetMinor !== null) return goal.monthlyTargetMinor;
-  if (goal.targetDate === null || goal.targetDate < today) return 0;
   const periodStart = `${today.slice(0, 7)}-01`;
   const savedAtPeriodStart = Math.max(
     0,
@@ -74,6 +73,13 @@ function effectiveMonthlyTarget(
     0,
     goal.targetAmountMinor - savedAtPeriodStart,
   );
+  // A commitment is capped at what the goal still needed on the 1st: ₱5,000 a
+  // month toward a goal ₱100 short reserves ₱100. Uncapped, the ₱100 that met
+  // the goal would release the other ₱4,900 into Safe to Spend.
+  if (goal.monthlyTargetMinor !== null) {
+    return Math.min(goal.monthlyTargetMinor, remainingAtPeriodStart);
+  }
+  if (goal.targetDate === null || goal.targetDate < today) return 0;
   // Not 0: the target date is today or later, so its month is available.
   return divideRoundUp(
     remainingAtPeriodStart,

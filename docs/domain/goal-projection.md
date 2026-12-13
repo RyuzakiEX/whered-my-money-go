@@ -491,7 +491,21 @@ PlannedSavingsMinor = sum over ACTIVE goals g of
   the contribution twice: ₱20,000 over two months reserves ₱10,000, and after a
   ₱5,000 contribution it would reserve ₱15,000 / 2 − ₱5,000 = ₱2,500 rather
   than ₱5,000, so saving would *raise* Safe to Spend by ₱2,500.
+- **An explicit commitment is capped at what the goal still needed on the
+  1st**: ₱5,000 a month toward a goal ₱100 short reserves ₱100. Uncapped, the
+  ₱100 contribution that meets the goal would release the other ₱4,900.
 - **A met goal reserves `0`**, commitment or not.
+- **Two deliberate differences from `projectGoal`'s figures.** The month count
+  here is taken from the 1st, so the target's month always counts; the goal
+  card's `monthsUntilTarget` is taken from today and drops the target's month
+  once today's day is past the target's. Viewed on Sep 9, a goal due Oct 1
+  with ₱20,000 left shows ₱20,000 required on the card (one month) and
+  reserves ₱10,000 this month (two months from Sep 1) — the plan the month
+  started with, which does not jump mid-month. And a goal reserves its
+  requirement up to and including its target date, then `0` from the day
+  after: missing a deadline frees that month's reserve. That is the trade
+  against reserving the whole shortfall at once; the goal card shows the goal
+  as behind, and the fix is an explicit commitment or a new date.
 - **Inactive goals are inert**: their line is all zeros, and they are not
   currency-checked, so a paused goal left in an old currency cannot break Safe
   to Spend. An *active* goal, or its contribution, in another currency throws
