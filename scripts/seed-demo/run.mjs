@@ -183,7 +183,41 @@ await must(
   'insert budgets',
 );
 
+// 7. Goals and their contributions (M6-B01), in the goal's currency.
+const goals = await must(
+  admin
+    .from('goals')
+    .insert(
+      data.goals.map((goal, index) => ({
+        user_id: userId,
+        name: goal.name,
+        target_amount_minor: goal.targetAmountMinor,
+        currency: CURRENCY,
+        target_date: goal.targetDate,
+        account_id: goal.account === null ? null : accountId[goal.account],
+        display_order: index,
+      })),
+    )
+    .select('id, name'),
+  'insert goals',
+);
+await must(
+  admin.from('goal_contributions').insert(
+    data.goals.flatMap((goal) =>
+      goal.contributions.map((contribution) => ({
+        user_id: userId,
+        goal_id: goals.find((row) => row.name === goal.name).id,
+        amount_minor: contribution.amountMinor,
+        currency: CURRENCY,
+        occurred_on: contribution.occurredOn,
+      })),
+    ),
+  ),
+  'insert goal contributions',
+);
+
 console.log(
   `Seeded ${DEMO_EMAIL} on ${target}: ${String(accounts.length)} accounts, ` +
-    `${String(rows.length)} transactions, ${String(data.budgets.length)} budgets, anchor ${anchor}.`,
+    `${String(rows.length)} transactions, ${String(data.budgets.length)} budgets, ` +
+    `${String(data.goals.length)} goals, anchor ${anchor}.`,
 );

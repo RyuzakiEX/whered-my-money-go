@@ -29,9 +29,9 @@ document requires:
 | Field | Type | Why |
 |---|---|---|
 | `target_amount_minor` | `bigint NOT NULL CHECK (> 0)` | Minor units per [money-and-rounding.md](money-and-rounding.md); a zero-target goal is meaningless |
-| `current_amount_minor` | `bigint NOT NULL DEFAULT 0` | Denormalized sum of contributions — see below |
+| `current_amount_minor` | ~~`bigint NOT NULL DEFAULT 0`~~ | **Superseded (M6-B01): not stored.** Derived as the sum of contributions, per [data-model.md](../architecture/data-model.md#6-goal_contributions-is-a-new-table). `Goal.currentAmountMinor` below is that derived sum |
 | `target_date` | `date NULL` | **Nullable.** "Save ₱100,000 eventually" is a real goal; a required date forces users to invent one |
-| `status` | `text` — `active` / `paused` / `achieved` / `archived` | Only `active` goals contribute to `PlannedSavings`. Without this, a completed goal keeps suppressing Safe to Spend forever |
+| `status` | enum `goal_status` — `active` / `paused` / `achieved` / `archived` | Only `active` goals contribute to `PlannedSavings`. Without this, a completed goal keeps suppressing Safe to Spend forever |
 | `monthly_target_minor` | `bigint NULL` | An explicit user-set contribution, overriding the derived requirement. See [The two contribution figures](#the-two-contribution-figures) |
 
 `goal_contributions` is a new table, not a nullable column on `transactions`:
@@ -43,16 +43,18 @@ goal_contributions
 ├── goal_id
 ├── transaction_id      -- NULL for a manual "I moved ₱5,000" entry
 ├── amount_minor        -- bigint, > 0
-├── date                -- date, calendar date in the user's timezone
+├── currency            -- char(3), the goal's currency
+├── occurred_on         -- date, calendar date in the user's timezone
 ├── created_at
 └── updated_at
 ```
 
-`current_amount_minor` on `goals` is the running sum, maintained by the write
-path so the dashboard does not aggregate on every render. `lib/core` never
-trusts it as an independent fact — [G1](#invariants-for-property-tests) asserts
-it equals the contribution sum, and the integration test that seeds
-contributions and re-reads the goal is the guard against drift.
+*As built (M6-B01):* there is no `current_amount_minor` column. A goal's saved
+amount is the sum of its contributions, derived on read, for the same reason an
+account's balance is: a stored running total drifts from its ledger. The
+`goal_contributions` column is `occurred_on`, as on `transactions`, not `date`.
+`lib/core` receives the derived sum as `currentAmountMinor`, and
+[G1](#invariants-for-property-tests) still holds by construction.
 
 Contributions carry a `date` because **every projection in this document is a
 function of the contribution history, not of the current balance**. A goal at

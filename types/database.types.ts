@@ -109,6 +109,58 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"goal_contributions": {
+                  Row: {
+                    "amount_minor": number,"created_at": string,"currency": string,"goal_id": string,"id": string,"note": string | null,"occurred_on": string,"transaction_id": string | null,"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount_minor": number,"created_at"?: string,"currency": string,"goal_id": string,"id"?: string,"note"?: string | null,"occurred_on": string,"transaction_id"?: string | null,"updated_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "amount_minor"?: number,"created_at"?: string,"currency"?: string,"goal_id"?: string,"id"?: string,"note"?: string | null,"occurred_on"?: string,"transaction_id"?: string | null,"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "goal_contributions_goal_id_fkey"
+      columns: ["goal_id"]
+isOneToOne: false
+      referencedRelation: "goals"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "goal_contributions_transaction_id_fkey"
+      columns: ["transaction_id"]
+isOneToOne: false
+      referencedRelation: "transactions"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"goals": {
+                  Row: {
+                    "account_id": string | null,"achieved_at": string | null,"created_at": string,"currency": string,"display_order": number,"id": string,"monthly_target_minor": number | null,"name": string,"status": Database["public"]['Enums']["goal_status"],"target_amount_minor": number,"target_date": string | null,"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "account_id"?: string | null,"achieved_at"?: string | null,"created_at"?: string,"currency": string,"display_order"?: number,"id"?: string,"monthly_target_minor"?: number | null,"name": string,"status"?: Database["public"]['Enums']["goal_status"],"target_amount_minor": number,"target_date"?: string | null,"updated_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "account_id"?: string | null,"achieved_at"?: string | null,"created_at"?: string,"currency"?: string,"display_order"?: number,"id"?: string,"monthly_target_minor"?: number | null,"name"?: string,"status"?: Database["public"]['Enums']["goal_status"],"target_amount_minor"?: number,"target_date"?: string | null,"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "goals_account_id_fkey"
+      columns: ["account_id"]
+isOneToOne: false
+      referencedRelation: "account_balances"
+      referencedColumns: ["account_id"]
+    },{
+      foreignKeyName: "goals_account_id_fkey"
+      columns: ["account_id"]
+isOneToOne: false
+      referencedRelation: "accounts"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"profiles": {
                   Row: {
                     "created_at": string,"currency": string,"display_name": string | null,"id": string,"onboarding_completed_at": string | null,"timezone": string,"updated_at": string
@@ -200,7 +252,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "account_type": "cash"|"bank"|"ewallet"|"credit_card"|"savings"|"other","budget_period": "monthly","category_type": "income"|"expense","transaction_type": "income"|"expense"|"transfer","transfer_direction": "out"|"in"
+            "account_type": "cash"|"bank"|"ewallet"|"credit_card"|"savings"|"other","budget_period": "monthly","category_type": "income"|"expense","goal_status": "active"|"paused"|"achieved"|"archived","transaction_type": "income"|"expense"|"transfer","transfer_direction": "out"|"in"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -320,7 +372,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "account_type": ["cash", "bank", "ewallet", "credit_card", "savings", "other"],"budget_period": ["monthly"],"category_type": ["income", "expense"],"transaction_type": ["income", "expense", "transfer"],"transfer_direction": ["out", "in"]
+            "account_type": ["cash", "bank", "ewallet", "credit_card", "savings", "other"],"budget_period": ["monthly"],"category_type": ["income", "expense"],"goal_status": ["active", "paused", "achieved", "archived"],"transaction_type": ["income", "expense", "transfer"],"transfer_direction": ["out", "in"]
           }
         }
 } as const

@@ -29,15 +29,38 @@ export interface DemoBudget {
   readonly periodStart: string;
 }
 
+export interface DemoGoalContribution {
+  readonly amountMinor: number;
+  readonly occurredOn: string;
+}
+
+export interface DemoGoal {
+  readonly name: string;
+  readonly targetAmountMinor: number;
+  /** An account `key`, or null. */
+  readonly account: string | null;
+  readonly targetDate: string | null;
+  readonly contributions: readonly DemoGoalContribution[];
+}
+
 export interface DemoData {
   readonly anchor: string;
   readonly accounts: readonly DemoAccount[];
   readonly transactions: readonly DemoTransaction[];
   readonly budgets: readonly DemoBudget[];
+  readonly goals: readonly DemoGoal[];
 }
 
 export const DEMO_SEED: number;
 export const DEMO_ACCOUNTS: readonly DemoAccount[];
 export const DEMO_BUDGETS: readonly Omit<DemoBudget, 'periodStart'>[];
+export const DEMO_GOALS: readonly {
+  readonly name: string;
+  readonly targetAmountMinor: number;
+  readonly account: string | null;
+  readonly monthsAhead: number | null;
+  readonly monthlyMinor: number;
+  readonly monthsContributed: number;
+}[];
 export function prng(seed: number): () => number;
 export function generateDemoData(anchor: string): DemoData;

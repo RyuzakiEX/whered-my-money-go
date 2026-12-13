@@ -397,7 +397,7 @@ closed set like transaction direction is a feature, not a limitation.
 | `category_type` | `income`, `expense` | Spec §7. No `transfer` value — transfers are uncategorised by constraint |
 | `budget_period` | `monthly` | Spec §11 is monthly-only for MVP. The enum exists so `weekly`/`yearly` are an `alter type`, not a column change |
 | `recurrence_frequency` | `weekly`, `biweekly`, `monthly`, `quarterly`, `yearly` | Spec §15 verbatim |
-| `goal_status` | `active`, `achieved`, `paused`, `archived` | Additive infrastructure. A goal list needs to distinguish "reached ₱100,000" from "gave up" without deleting history |
+| `goal_status` | `active`, `paused`, `achieved`, `archived` | Additive infrastructure. A goal list needs to distinguish "reached ₱100,000" from "gave up" without deleting history. M6-B01 created it with these values, not the backlog's earlier `completed` / `abandoned`: `achieved` is the reached goal, `archived` the one put away |
 
 > [!NOTE]
 > `ewallet` covers GCash and Maya (spec §5 names both). A provider column is not
@@ -566,12 +566,13 @@ Spec §13. `current_amount` is **not** a column — see
 | `user_id` | `uuid` | no | — | FK → `auth.users(id) on delete cascade` |
 | `name` | `text` | no | — | Check `length between 1 and 80` |
 | `target_amount_minor` | `bigint` | no | — | Check `> 0`. Spec §22 `target_amount` |
-| `currency` | `char(3)` | no | — | See decision 7 |
+| `currency` | `char(3)` | no | — | See decision 7. The allowlist check, as on `budgets`. Cannot change once the goal has contributions |
 | `target_date` | `date` | yes | `null` | Spec §13 "set target date". Nullable — "save ₱100,000 eventually" is a real goal. With no target date, projected completion is computed from contribution rate alone |
+| `monthly_target_minor` | `bigint` | yes | `null` | **Additive infrastructure, not a product change** (M6-B01). A monthly amount the user commits to, overriding the requirement derived from `target_date` ([goal-projection.md](../domain/goal-projection.md#the-two-contribution-figures)). `null` derives it; an explicit `0` means "not contributing right now". Check `>= 0` |
 | `status` | `goal_status` | no | `'active'` | **Additive infrastructure, not a product change.** See [Enums](#enums) |
 | `account_id` | `uuid` | yes | `null` | FK → `accounts(id) on delete set null`. **Additive infrastructure, not a product change.** Optionally links a goal to the account holding the money, so spec §9's planned-savings deduction can avoid double-counting a savings account that is both excluded from Safe to Spend and backing a goal |
-| `achieved_at` | `timestamptz` | yes | `null` | **Additive infrastructure, not a product change.** Set when contributions first reach the target. Stored rather than derived because it is a moment in time, not a running total — and a later withdrawal should not erase the fact that the goal was reached |
-| `display_order` | `smallint` | no | `0` | **Additive infrastructure, not a product change** |
+| `achieved_at` | `timestamptz` | yes | `null` | **Additive infrastructure, not a product change.** Set when contributions first reach the target (written by M6-B06). Stored rather than derived because it is a moment in time, not a running total — and a later withdrawal should not erase the fact that the goal was reached |
+| `display_order` | `smallint` | no | `0` | **Additive infrastructure, not a product change.** The goals page orders by it, then by `created_at` (the backlog's "priority") |
 | `created_at` | `timestamptz` | no | `now()` | |
 | `updated_at` | `timestamptz` | no | `now()` | Trigger |
 
@@ -587,8 +588,8 @@ Spec §13. `current_amount` is **not** a column — see
 | `user_id` | `uuid` | no | — | FK → `auth.users(id) on delete cascade`. Denormalized from `goals` so RLS is a single-column predicate on the hot path rather than a join. The [cross-table ownership](rls-policies.md#cross-table-ownership) check still validates the `goal_id` |
 | `goal_id` | `uuid` | no | — | FK → `goals(id) on delete cascade`. Contributions have no meaning without their goal |
 | `amount_minor` | `bigint` | no | — | Check `> 0`. A withdrawal is a separate concern, not a negative contribution — same reasoning as decision 1 |
-| `currency` | `char(3)` | no | — | See decision 7 |
-| `occurred_on` | `date` | no | `current_date` | When the money was set aside. Drives the contribution-rate calculation |
+| `currency` | `char(3)` | no | — | See decision 7. Must equal the goal's currency (`goal_contributions_currency_matches_goal`): the saved amount is a plain sum |
+| `occurred_on` | `date` | no | — | When the money was set aside, a calendar date in the user's timezone. Drives the contribution-rate calculation. **No default** (M6-B01): the database's `current_date` is UTC's, so the app supplies it |
 | `note` | `text` | yes | `null` | Check `length <= 200` |
 | `transaction_id` | `uuid` | yes | `null` | FK → `transactions(id) on delete set null`. Optional link to the ledger entry that funded this contribution. `set null` so deleting the transaction does not silently reduce goal progress |
 | `created_at` | `timestamptz` | no | `now()` | |
@@ -842,8 +843,15 @@ names to translate a violation into a user-facing message
 | `transactions_amount_positive` | `transactions` | `check (amount_minor > 0)` | Sign lives in `type`; a negative amount would make direction ambiguous |
 | `budgets_amount_positive` | `budgets` | `check (amount_minor > 0)` | A zero budget is a deleted budget |
 | `budgets_currency_allowed` | `budgets` | `check (currency in ('PHP', 'USD', 'EUR', 'JPY'))` | The profile allowlist, as `accounts_currency_allowed` (M5-B01) |
-| `goals_target_positive` | `goals` | `check (target_amount_minor > 0)` | |
-| `goal_contributions_amount_positive` | `goal_contributions` | `check (amount_minor > 0)` | |
+| `goals_target_positive` | `goals` | `check (target_amount_minor > 0)` | A zero target has no meaning; progress would divide by it |
+| `goals_name_length` | `goals` | `check (char_length(btrim(name)) between 1 and 80)` | As `accounts_name_length` |
+| `goals_unique_name` | `goals` | `unique (user_id, lower(name))` (an index) | Two "Japan Trip" goals are indistinguishable in a picker (M6-B01) |
+| `goals_currency_allowed` | `goals` | `check (currency in ('PHP', 'USD', 'EUR', 'JPY'))` | The profile allowlist |
+| `goals_monthly_target_non_negative` | `goals` | `check (monthly_target_minor is null or monthly_target_minor >= 0)` | An explicit `0` is a real choice; a negative commitment is not |
+| `goal_contributions_amount_positive` | `goal_contributions` | `check (amount_minor > 0)` | A withdrawal is not a negative contribution |
+| `goal_contributions_currency_allowed` | `goal_contributions` | `check (currency in ('PHP', 'USD', 'EUR', 'JPY'))` | The profile allowlist |
+| `goal_contributions_note_length` | `goal_contributions` | `check (note is null or char_length(note) <= 200)` | As `transactions_description_length` |
+| `goal_contributions_currency_matches_goal` | `goal_contributions`, `goals` | Trigger-enforced: a contribution's currency equals its goal's, and a goal's currency cannot change while it has contributions (M6-B01) | A goal's saved amount is a plain sum; a contribution in another currency makes it a wrong number. Two halves, as `budgets_expense_categories_only` and `categories_type_locked_when_used` |
 | `recurring_amount_positive` | `recurring_transactions` | `check (amount_minor > 0)` | |
 | `accounts_unique_name` | `accounts` | `unique (user_id, lower(name))` (an index) | Two accounts a human cannot tell apart. Mapped to a field error on the name by the Server Action |
 | `accounts_name_length` | `accounts` | `check (char_length(btrim(name)) between 1 and 60)` | A blank or runaway name breaks every card and picker |
@@ -896,6 +904,10 @@ exist "just in case" cost write throughput and buy nothing.
 | `budgets_category_idx` | `(category_id)` | The category delete cascade and the category type lock look budgets up by category; `budgets_unique_period` leads with `user_id`, so it cannot serve them (M5-B01) |
 | `recurring_next_on_idx` | `(user_id, next_on) where next_on is not null and not is_paused` | Money Timeline (spec §10) and the future materialisation job. Partial index: ended and paused rules are never scanned, so excluding them keeps it small |
 | `goal_contributions_goal_occurred_idx` | `(goal_id, occurred_on)` | `goal_progress`, and the contribution-rate calculation behind spec §13's projected completion date |
+| `goal_contributions_user_occurred_idx` | `(user_id, occurred_on)` | "Contributed this month" across a user's goals, for `PlannedSavings` (M6-B01) |
+| `goal_contributions_transaction_idx` | `(transaction_id) where transaction_id is not null` | The transaction's `set null` cascade. Partial: most contributions carry no transaction |
+| `goals_user_status_idx` | `(user_id, status)` | The active goals: goals page, dashboard widget, `PlannedSavings` (M6-B01) |
+| `goals_account_idx` | `(account_id) where account_id is not null` | The account's `set null` cascade |
 | `categories_user_type_idx` | `(user_id, type)` | Category pickers, which always filter by transaction type, and the settings list grouped by type. Not partial on `archived_at` (M3-B01): the settings list shows archived categories too, and `categories_unique_name` already leads with `user_id` |
 | `accounts_user_archived_idx` | `(user_id, archived_at)` | The account list and pickers, with or without archived accounts. `accounts_unique_name` also leads with `user_id`, so no `(user_id)`-only index |
 | `audit_log_user_occurred_idx` | `(user_id, occurred_at desc)` | V2 audit review |
@@ -923,7 +935,9 @@ Not created, deliberately:
 | `transactions_category_type_guard` | `before insert or update` on `transactions` | Enforces `transactions_category_type_matches`. Reads the category `for share` (M3-B08), so the category's type cannot change until the transaction commits |
 | `categories_type_locked_when_used` | `before update of type` on `categories` | Enforces `categories_type_locked_when_used` |
 | `transactions_transfer_group_balanced_{insert,update,delete}` | `after` each, on `transactions`, `deferrable initially deferred`, only for rows with a `transfer_group_id` | Enforce `transactions_transfer_group_balanced` at commit |
-| `goals_mark_achieved` | `after insert or delete` on `goal_contributions` | Sets `goals.achieved_at` the first time contributions reach the target. Only ever sets it; a later deletion does not clear it — the goal *was* reached |
+| `goal_contributions_currency_matches_goal` | `before insert or update of goal_id, currency` on `goal_contributions` | Enforces `goal_contributions_currency_matches_goal`, reading the goal `for share` (M6-B01) |
+| `goals_currency_locked_when_contributed` | `before update of currency` on `goals` | The other half of `goal_contributions_currency_matches_goal` (M6-B01) |
+| `goals_mark_achieved` | `after insert or delete` on `goal_contributions` | *Planned, M6-B06.* Sets `goals.achieved_at` the first time contributions reach the target. Only ever sets it; a later deletion does not clear it — the goal *was* reached |
 
 ```sql
 create or replace function public.set_updated_at()
@@ -998,6 +1012,12 @@ lands, so a backend task is unambiguous about which file it creates. Protocol:
 `20261211090100_create_copy_budgets.sql` (M5-B06).
 `20261212090000_profiles_timezone_not_factory.sql` re-creates
 `profiles_timezone_known` to refuse `Factory` too (see `profiles.timezone`).
+
+*As built (M6):* `20261213090000_create_goals.sql`,
+`20261213090100_create_goal_contributions.sql`,
+`20261213090200_goal_contributions_currency_guard.sql` and
+`20261213090300_enable_goals_rls.sql` (M6-B01/B02, one PR). The
+`goal_progress` view and `goals_mark_achieved` come with M6-B06's queries.
 
 Three ordering rules that are non-obvious and cost real time when broken:
 
