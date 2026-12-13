@@ -384,6 +384,20 @@ export type ProjectedCompletion =
 export type ProjectionConfidence = 'low' | 'medium' | 'high';
 
 /**
+ * The evidence behind `observedMonthlyRateMinor`, so the UI can explain the
+ * number: "based on ₱6,000/month over Jun–Aug" (goal-projection.md#function-contract).
+ */
+export interface GoalTrailingWindow {
+  /** The window's completed months, oldest first, as `YYYY-MM`. */
+  readonly periods: readonly string[];
+  readonly contributedMinor: Minor;
+  /** Window months at or after the goal's first contribution: the divisor. */
+  readonly periodsCounted: number;
+  /** The ids of the contributions inside the window, sorted. */
+  readonly contributionsConsidered: readonly string[];
+}
+
+/**
  * The forward- and backward-looking figures for one goal (M6-B04). Being
  * ahead or behind is `behindTarget`, so the goals page compares no dates
  * itself.
@@ -397,8 +411,13 @@ export interface GoalProjection {
   readonly effectiveMonthlyTargetMinor: Minor;
   /** The trailing-window average of completed months' contributions. */
   readonly observedMonthlyRateMinor: Minor;
+  readonly trailingWindow: GoalTrailingWindow;
   readonly projectedCompletion: ProjectedCompletion;
-  /** True when the projection is later than `targetDate`, or has no date. */
+  /**
+   * True when a dated goal's projection is later than `targetDate`, or has no
+   * date. Always false for an undated goal (nothing to be behind) and for a
+   * reached one. Judged on the observed rate, not the commitment.
+   */
   readonly behindTarget: boolean;
   readonly confidence: ProjectionConfidence;
 }

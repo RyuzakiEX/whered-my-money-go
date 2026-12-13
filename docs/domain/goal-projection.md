@@ -506,6 +506,22 @@ number is wrong.
 
 ## Function contract
 
+*As built (M6-B04):* `lib/core/goals/projection.ts` implements `projectGoal`
+with the position, forward-looking, backward-looking and projection fields
+below; dates are `YYYY-MM-DD` strings and `PeriodKey` is `YYYY-MM`. Three
+differences from the contract as drafted:
+
+- `currency` is not an input: the goal carries its own, and every contribution
+  must match it (`MixedCurrencyError`). The profile-currency check belongs to
+  `computePlannedSavings`, which sums across goals.
+- An optional `firstContributionOn` input lets the caller pass only the
+  trailing window's contributions plus the goal's first contribution date, so
+  the query need not load a goal's whole history to count `periodsCounted`.
+- `behindTarget` is `false` for an undated goal and a reached one. The What-If
+  inputs (`extraSpendThisPeriodMinor`, `monthlyContributionOverrideMinor`) and
+  `compareScenarios` are V2 and not built; the PlannedSavings fields land with
+  M6-B05.
+
 ```typescript
 // lib/core/goals/index.ts
 
@@ -624,7 +640,7 @@ projected date must be rendered with hedging copy, never as a fact.
 | `status: 'paused'` | `plannedSavings: 0`; projection still computed for display | A paused goal shows its position without reserving money |
 | `status: 'achieved'` / `'archived'` | `plannedSavings: 0` | — |
 | `monthlyTargetMinor: 0` (explicit) | `effectiveMonthlyTarget: 0`; the explicit `0` **wins** over the derived requirement | "Not contributing right now" is a real choice and must be respected |
-| `monthlyTargetMinor` < required | `behindTarget: true`; STS reserves the committed amount | Never reserve money the user did not commit |
+| `monthlyTargetMinor` < required | STS reserves the committed amount. `behindTarget` is judged on the **observed rate**, not the commitment *(as built, M6-B04)*: a user committing ₱5,000 against a ₱12,000 requirement shows behind once their contributions bear it out | Never reserve money the user did not commit |
 | `contributedThisPeriod > effectiveMonthlyTarget` | `plannedSavings: 0` for that goal, floored per goal | See [the per-goal floor](#why-the-floor-is-per-goal-not-on-the-sum) |
 | Projection from Jan 31 + 1 month | Feb 28/29, clamped | [recurrence.md](recurrence.md#month-end-clamping-with-anchor-preservation) |
 | `extraSpend` exceeds the observed rate | `adjustedRate` floors at `0` → `never_at_this_rate` | Rate can't go negative; the honest answer is "paused" |

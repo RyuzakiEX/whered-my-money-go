@@ -226,16 +226,21 @@ centavos than pesos have") instead of a generic "Invalid number".
 
 ## Division and rounding
 
-Only three places in the domain divide, and each is named here so a fourth is
+Only these places in the domain divide, and each is named here so a new one is
 visible in review:
 
-| Site | Expression | Doc |
-|---|---|---|
-| Required monthly contribution | `(target − current) / monthsUntil` | [goal-projection.md](goal-projection.md) |
-| Linear run-rate | `spentToDate / daysElapsed × daysInPeriod` | [budget-forecasting.md](budget-forecasting.md) |
-| Percentage-of thresholds | `amount × bps / 10000` | this page |
+| Site | Expression | Rounding | Doc |
+|---|---|---|---|
+| Required monthly contribution | `(target − current) / monthsUntil` | up (see below) | [goal-projection.md](goal-projection.md) |
+| Observed contribution rate | `contributedInWindow / periodsCounted` | half-up | [goal-projection.md](goal-projection.md#observed-contribution-rate) |
+| Months to reach a goal | `remaining / observedRate` | up — a count of months, not money: a goal 13.2 months away is not reached in 13 | [goal-projection.md](goal-projection.md#projected-completion-date) |
+| Linear run-rate | `spentToDate / daysElapsed × daysInPeriod` | half-up | [budget-forecasting.md](budget-forecasting.md) |
+| Percentage-of thresholds | `amount × bps / 10000` | half-up | this page |
 
-All three round **half-up away from zero** to the nearest minor unit.
+Money results round **half-up away from zero** to the nearest minor unit,
+except where the table says otherwise. `divideRoundHalfUp` and `divideRoundUp`
+live in `lib/core/money/arithmetic.ts` (M6-B04) and compute in `BigInt`, so they
+stay exact for every safe-integer operand.
 
 ```typescript
 /**
