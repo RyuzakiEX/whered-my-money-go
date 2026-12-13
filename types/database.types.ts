@@ -125,6 +125,12 @@ isOneToOne: false
       foreignKeyName: "goal_contributions_goal_id_fkey"
       columns: ["goal_id"]
 isOneToOne: false
+      referencedRelation: "goal_progress"
+      referencedColumns: ["goal_id"]
+    },{
+      foreignKeyName: "goal_contributions_goal_id_fkey"
+      columns: ["goal_id"]
+isOneToOne: false
       referencedRelation: "goals"
       referencedColumns: ["id"]
     },{
@@ -218,6 +224,14 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"goal_progress": {
+                  Row: {
+                    "contribution_count": number | null,"currency": string,"first_contribution_on": string | null,"goal_id": string,"last_contribution_on": string | null,"remaining_minor": number | null,"saved_minor": number | null,"target_amount_minor": number,"user_id": string
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
                 }
           }
           Functions: {
@@ -237,6 +251,9 @@ isOneToOne: false
                            },
 "dashboard_totals":
 { Args: { "p_period_end": string,"p_period_start": string,"p_prior_end": string,"p_prior_start": string,"p_range_from": string,"p_range_to": string,"p_today": string }; Returns: Json
+                           },
+"goal_status_for_saved":
+{ Args: { "p_saved": number,"p_status": Database["public"]['Enums']["goal_status"],"p_target": number }; Returns: Database["public"]['Enums']["goal_status"]
                            },
 "ingest_exchange_rates":
 { Args: { "p_payload": Json }; Returns: number

@@ -37,7 +37,8 @@ export type ActionError =
   | { kind: 'unexpected'; correlationId: string };
 
 /** What a `not_found` was looking for. Grows with each aggregate's actions. */
-export type EntityName = 'account' | 'budget' | 'category' | 'transaction';
+export type EntityName =
+  'account' | 'budget' | 'category' | 'goal' | 'transaction';
 
 /** Why a `conflict` refused a change. Grows with each aggregate's actions. */
 export type ConflictReason =

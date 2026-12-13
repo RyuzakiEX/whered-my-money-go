@@ -803,6 +803,9 @@ caller's own rows.
 
 ### `goal_progress` — a goal's saved amount (M6)
 
+*As built (M6-B06):* the sums are cast to `bigint` and the count to `integer`
+so the generated types carry numbers; `anon` has no access.
+
 ```sql
 create view goal_progress with (security_invoker = true) as
 select
@@ -937,7 +940,8 @@ Not created, deliberately:
 | `transactions_transfer_group_balanced_{insert,update,delete}` | `after` each, on `transactions`, `deferrable initially deferred`, only for rows with a `transfer_group_id` | Enforce `transactions_transfer_group_balanced` at commit |
 | `goal_contributions_currency_matches_goal` | `before insert or update of goal_id, currency` on `goal_contributions` | Enforces `goal_contributions_currency_matches_goal`, reading the goal `for share` (M6-B01) |
 | `goals_currency_locked_when_contributed` | `before update of currency` on `goals` | The other half of `goal_contributions_currency_matches_goal` (M6-B01) |
-| `goals_mark_achieved` | `after insert or delete` on `goal_contributions` | *Planned, M6-B06.* Sets `goals.achieved_at` the first time contributions reach the target. Only ever sets it; a later deletion does not clear it — the goal *was* reached |
+| `goal_contributions_sync_achieved` | `after insert or update of goal_id, amount_minor or delete` on `goal_contributions` | *M6-B06 (planned as `goals_mark_achieved`).* Locks the goal, re-sums its contributions, and moves an `active` goal to `achieved` when they reach the target and an `achieved` goal back to `active` when they fall below. Stamps `achieved_at` the first time; never clears it — the goal *was* reached. `paused` and `archived` are the user's and are left alone (only the stamp is set). Not security definer |
+| `goals_sync_achieved_on_target` | `before insert or update of target_amount_minor, status, achieved_at` on `goals` | *M6-B06.* Owns `achieved_at`: a new goal starts with none (and cannot be created `achieved`), and an update keeps the stored stamp whatever the writer sent. The same status rule when the target or status changes: raising the target reopens an achieved goal, lowering it to the saved amount achieves an active one, and a status written directly is held to the saved amount. Both triggers share `goal_status_for_saved` |
 
 ```sql
 create or replace function public.set_updated_at()
@@ -1016,8 +1020,12 @@ lands, so a backend task is unambiguous about which file it creates. Protocol:
 *As built (M6):* `20261213090000_create_goals.sql`,
 `20261213090100_create_goal_contributions.sql`,
 `20261213090200_goal_contributions_currency_guard.sql` and
-`20261213090300_enable_goals_rls.sql` (M6-B01/B02, one PR). The
-`goal_progress` view and `goals_mark_achieved` come with M6-B06's queries.
+`20261213090300_enable_goals_rls.sql` (M6-B01/B02, one PR);
+`20261214090000_goal_progress_and_achieved.sql` (M6-B06): the `goal_progress`
+view, the two achieved-state triggers, and the currency guard re-created to
+lock the goal `for no key update` instead of `for share` — the achieved
+trigger updates the goal after the insert, and two concurrent contributions
+each holding a share lock would deadlock waiting to update it.
 
 Three ordering rules that are non-obvious and cost real time when broken:
 

@@ -24,7 +24,9 @@ export const INVALIDATES: Readonly<
     | 'transactionChange'
     | 'transferCreation'
     | 'categoryChange'
-    | 'budgetChange',
+    | 'budgetChange'
+    | 'goalChange'
+    | 'goalContribution',
     readonly TagName[]
   >
 > = {
@@ -85,6 +87,20 @@ export const INVALIDATES: Readonly<
   // budget-health widget. Not `sts`: Safe to Spend's PlannedSavings term comes
   // from goals, not budgets.
   budgetChange: ['budgets', 'dashboard'],
+  // "Create / update / delete goal": the goals page, the dashboard's goals
+  // widget, and Safe to Spend — its PlannedSavings term comes from goals.
+  goalChange: ['goals', 'dashboard', 'sts'],
+  // "Add goal contribution": as a goal change, plus balances, the
+  // transaction list and the Timeline, because a contribution may be linked
+  // to a real transaction moving money into savings.
+  goalContribution: [
+    'accounts',
+    'transactions',
+    'goals',
+    'dashboard',
+    'sts',
+    'timeline',
+  ],
 };
 
 function invalidate(row: keyof typeof INVALIDATES, userId: string): void {
@@ -124,4 +140,14 @@ export function revalidateForCategoryChange(userId: string): void {
 /** Create, update, and delete budget (M5-B05). */
 export function revalidateForBudgetChange(userId: string): void {
   invalidate('budgetChange', userId);
+}
+
+/** Create, update, and delete goal (M6-B06). */
+export function revalidateForGoalChange(userId: string): void {
+  invalidate('goalChange', userId);
+}
+
+/** Add goal contribution (M6-B06). */
+export function revalidateForGoalContribution(userId: string): void {
+  invalidate('goalContribution', userId);
 }

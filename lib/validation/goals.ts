@@ -55,6 +55,8 @@ export const GOAL_MESSAGES = {
   // Server-side checks (M6-B06): they need the goal, account or transaction row.
   duplicate:
     'You already have a goal with this name. Pick another name, or edit that one.',
+  accountMovementUnavailable:
+    "Moving money from an account isn't available yet. Add the contribution on its own, or link a transaction you've already recorded.",
 } as const;
 
 /** A goal row's status, for the goal mapper (M6-B06) rather than for input. */
