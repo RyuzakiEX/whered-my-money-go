@@ -148,7 +148,7 @@ interface RefinementPayload {
  * not a validation error — and a string body would collect invented field
  * errors.
  */
-function readyToRefine(
+export function readyToRefine(
   payload: RefinementPayload,
   fields: readonly string[],
 ): boolean {

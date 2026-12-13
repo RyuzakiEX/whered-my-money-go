@@ -875,7 +875,7 @@ names to translate a violation into a user-facing message
 | `profiles_currency_allowed` | `profiles` | `check (currency in ('PHP', 'USD', 'EUR', 'JPY'))` | The MVP allowlist (M1-B01). Rejects `php`, unknown codes, and a two-letter code padded by `char(3)`. Other `currency` columns (`accounts`, `transactions`) take the same allowlist when their milestones land, so no row can hold a currency the profile could not |
 | `recurring_no_transfers` | `recurring_transactions` | `check (type <> 'transfer')` | See the table note |
 | `recurring_end_after_start` | `recurring_transactions` | `check (end_on is null or end_on >= start_on)` | |
-| `goals_target_date_future_on_insert` | `goals` | *Not enforced in SQL* | A user backdating a goal target is entering valid historical data. Validated in Zod at creation time with a warning, not a database rejection — see [api-and-data-access.md](api-and-data-access.md) |
+| `goals_target_date_future_on_insert` | `goals` | *Not enforced anywhere* | A user backdating a goal target is entering valid historical data, or is simply behind. `goalCreateSchema` accepts a past date (M6-B03); the goal dialog explains inline that the goal will show as behind (M6-F02), and the projection reports it (`behindTarget`) |
 
 The two trigger-enforced rules are the interesting ones. Postgres check
 constraints cannot see other tables, so cross-table invariants need either a
