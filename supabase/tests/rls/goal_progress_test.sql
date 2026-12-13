@@ -9,6 +9,8 @@ create function tests.gp_goal_a() returns uuid language sql immutable
   as $$ select 'a0000000-0000-4000-8000-0000000007a1'::uuid $$;
 create function tests.gp_goal_b() returns uuid language sql immutable
   as $$ select 'b0000000-0000-4000-8000-0000000007b1'::uuid $$;
+create function tests.gp_goal_c() returns uuid language sql immutable
+  as $$ select 'a0000000-0000-4000-8000-0000000007a3'::uuid $$;
 create function tests.gp_contribution_a() returns uuid language sql immutable
   as $$ select 'a0000000-0000-4000-8000-0000000007a2'::uuid $$;
 grant execute on all functions in schema tests to anon, authenticated;
@@ -22,7 +24,7 @@ insert into public.goal_contributions
 values
   (tests.user_b(), tests.gp_goal_b(), 700, 'PHP', '2026-11-02');
 
-select plan(25);
+select plan(30);
 
 -- ---------------------------------------------------------------------------
 -- The view.
@@ -89,8 +91,28 @@ select results_eq(
 
 -- Pin the stamp to a known past moment: now() is constant inside this test's
 -- transaction, so only a fixed value proves it is never moved or cleared.
+-- Only the database writes the stamp (the trigger keeps the stored one), so
+-- the runner pins it with triggers off.
+select tests.reset_role();
+set local session_replication_role = replica;
 update public.goals set achieved_at = '2000-01-01T00:00:00Z'
 where id = tests.gp_goal_a();
+set local session_replication_role = origin;
+select tests.authenticate_as(tests.user_a());
+
+-- The owner can neither clear nor move it through the API.
+update public.goals set achieved_at = null where id = tests.gp_goal_a();
+select is(
+  (select achieved_at from public.goals where id = tests.gp_goal_a()),
+  '2000-01-01T00:00:00Z'::timestamptz,
+  'achieved_at cannot be cleared by a direct update'
+);
+update public.goals set achieved_at = now() where id = tests.gp_goal_a();
+select is(
+  (select achieved_at from public.goals where id = tests.gp_goal_a()),
+  '2000-01-01T00:00:00Z'::timestamptz,
+  'achieved_at cannot be moved by a direct update'
+);
 
 -- Over-funding keeps it achieved with the same stamp.
 insert into public.goal_contributions
@@ -171,22 +193,38 @@ select is(
   'a goal below its target cannot be set achieved directly'
 );
 
+-- A goal cannot be created achieved, or with a stamp, before anything is
+-- saved.
+insert into public.goals
+  (id, user_id, name, target_amount_minor, currency, status, achieved_at)
+values
+  (tests.gp_goal_c(), tests.user_a(), 'Bike', 100, 'PHP', 'achieved', '2001-01-01T00:00:00Z');
+select results_eq(
+  $$ select status::text, achieved_at from public.goals where id = tests.gp_goal_c() $$,
+  $$ values ('active', null::timestamptz) $$,
+  'a new goal is active with no stamp, whatever the writer sent'
+);
+
 -- Paused and archived are the user's choices: funding a paused goal stamps
 -- achieved_at but leaves it paused.
-update public.goals set status = 'paused', target_amount_minor = 200
-where id = tests.gp_goal_a();
+update public.goals set status = 'paused' where id = tests.gp_goal_c();
 insert into public.goal_contributions
   (user_id, goal_id, amount_minor, currency, occurred_on)
 values
-  (tests.user_a(), tests.gp_goal_a(), 100, 'PHP', '2026-12-03');
+  (tests.user_a(), tests.gp_goal_c(), 100, 'PHP', '2026-12-03');
 select is(
-  (select status::text from public.goals where id = tests.gp_goal_a()),
+  (select status::text from public.goals where id = tests.gp_goal_c()),
   'paused',
   'a paused goal stays paused when funded'
 );
-update public.goals set status = 'active' where id = tests.gp_goal_a();
+select isnt(
+  (select achieved_at from public.goals where id = tests.gp_goal_c()),
+  null,
+  'funding a paused goal stamps achieved_at'
+);
+update public.goals set status = 'active' where id = tests.gp_goal_c();
 select is(
-  (select status::text from public.goals where id = tests.gp_goal_a()),
+  (select status::text from public.goals where id = tests.gp_goal_c()),
   'achieved',
   'resuming a funded goal makes it achieved, not active'
 );
@@ -194,6 +232,13 @@ select is(
 -- ---------------------------------------------------------------------------
 -- No reach into another user's goal through the trigger, and none for anon.
 -- ---------------------------------------------------------------------------
+-- user_b's goal is 300 short; user_a tries to fund it with user_a's own id.
+select throws_ok(
+  $$ insert into public.goal_contributions (user_id, goal_id, amount_minor, currency, occurred_on)
+     values (tests.user_a(), tests.gp_goal_b(), 300, 'PHP', '2026-12-04') $$,
+  '42501', null,
+  'user_a cannot contribute to user_b''s goal to flip its status'
+);
 select is(
   (select status::text from public.goals where id = tests.gp_goal_b()),
   null,
@@ -211,7 +256,7 @@ select tests.reset_role();
 select is(
   (select status::text from public.goals where id = tests.gp_goal_b()),
   'active',
-  'user_b''s goal is untouched by user_a''s writes'
+  'user_b''s goal stays active after user_a''s attempt'
 );
 
 -- A goal delete cascades its contributions; the trigger finds no goal to

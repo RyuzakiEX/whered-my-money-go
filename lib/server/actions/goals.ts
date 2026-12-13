@@ -58,8 +58,12 @@ export interface GoalRef {
 export interface ContributionResult {
   id: string;
   goalId: string;
-  /** The goal's status after the contribution: `achieved` when it reached the target. */
-  goalStatus: GoalStatus;
+  /**
+   * The goal's status after the contribution: `achieved` when it reached the
+   * target. Null when it could not be read back — the contribution is saved
+   * either way.
+   */
+  goalStatus: GoalStatus | null;
 }
 
 /** A step either produces its value or the envelope to return instead. */
@@ -364,6 +368,9 @@ export async function addContribution(
   }
   // Read after the write, not embedded in it: PostgREST's insert-and-select
   // is one statement, whose read does not see the achieved trigger's update.
+  // The contribution is already saved, so a failed read still answers ok —
+  // with the status unknown — rather than inviting a retry that would count
+  // the money twice.
   const after = await ctx.supabase
     .from('goals')
     .select('status')
@@ -372,16 +379,17 @@ export async function addContribution(
     .maybeSingle();
   const status = goalStatusSchema.safeParse(after.data?.status);
   if (after.error || !status.success) {
-    return unexpected(
-      ctx,
-      'goal.status_unreadable',
-      after.error?.code ?? 'bad_shape',
-    );
+    logger.warn('goal.status_unreadable', {
+      requestId: ctx.requestId,
+      userId: ctx.userId,
+      action: ctx.action,
+      errorCode: after.error?.code ?? 'bad_shape',
+    });
   }
   return succeeded(
     ctx,
     'goal.contribution_added',
-    { id: data.id, goalId, goalStatus: status.data },
+    { id: data.id, goalId, goalStatus: status.success ? status.data : null },
     revalidateForGoalContribution,
   );
 }

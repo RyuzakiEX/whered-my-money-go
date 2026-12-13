@@ -38,10 +38,11 @@ import { todayIn } from '@/lib/utils/today';
 
 /**
  * PostgREST returns at most this many rows (supabase/config.toml max_rows)
- * and truncates silently past it. A window holding that many contributions
- * would project from part of the evidence, so it throws instead.
+ * and truncates silently past it. Reaching it on any read would show part
+ * of the truth — a goal with nothing saved, or a projection from part of the
+ * evidence — so listGoals throws instead.
  */
-export const CONTRIBUTION_WINDOW_LIMIT = 1000;
+export const READ_LIMIT = 1000;
 
 export interface GoalListItem {
   readonly goal: Goal;
@@ -79,14 +80,20 @@ export const listGoals = cache(
 
     const supabase = await createServerSupabaseClient();
     const [goals, progress, contributions] = await Promise.all([
-      supabase.from('goals').select(GOAL_COLUMNS),
-      supabase.from('goal_progress').select(GOAL_PROGRESS_COLUMNS),
+      supabase
+        .from('goals')
+        .select(GOAL_COLUMNS)
+        .range(0, READ_LIMIT - 1),
+      supabase
+        .from('goal_progress')
+        .select(GOAL_PROGRESS_COLUMNS)
+        .range(0, READ_LIMIT - 1),
       supabase
         .from('goal_contributions')
         .select(CONTRIBUTION_WINDOW_COLUMNS)
         .gte('occurred_on', windowStart)
         .lte('occurred_on', today)
-        .range(0, CONTRIBUTION_WINDOW_LIMIT - 1),
+        .range(0, READ_LIMIT - 1),
     ]);
     if (goals.error) throw new Error(`goals read failed: ${goals.error.code}`);
     if (progress.error) {
@@ -97,8 +104,14 @@ export const listGoals = cache(
         `goal contributions read failed: ${contributions.error.code}`,
       );
     }
-    if (contributions.data.length >= CONTRIBUTION_WINDOW_LIMIT) {
-      throw new Error('goal contributions exceed the window read limit');
+    // Every read is checked against the cap: a goal missing from a truncated
+    // goal_progress read would show nothing saved.
+    if (
+      goals.data.length >= READ_LIMIT ||
+      progress.data.length >= READ_LIMIT ||
+      contributions.data.length >= READ_LIMIT
+    ) {
+      throw new Error('goals read reached the row limit');
     }
 
     const progressByGoal = toGoalProgressRows(progress.data);

@@ -12,9 +12,12 @@
 --    alone; only `achieved_at` is stamped on them.
 -- 3. The currency guard now takes the goal row `for no key update` rather
 --    than `for share`. The achieved trigger updates the goal after the
---    insert, and two concurrent contributions each holding a share lock while
---    waiting to update would deadlock. With the stronger lock the second
---    contribution waits for the first to commit, and then sums both.
+--    insert, and two concurrent contributions to one goal, each holding a
+--    share lock while waiting to update, would deadlock. With the stronger
+--    lock the second waits for the first to commit, and then sums both.
+--    Writes that touch two goals in opposite orders (moving contributions
+--    between goals both ways at once) can still deadlock; Postgres aborts
+--    one with 40P01, so no figure is wrong, and no action moves contributions.
 --
 -- None of these functions is security definer: each runs as the caller,
 -- touching only the caller's own goal (RLS answers for anything else).
@@ -148,22 +151,33 @@ begin
   where c.goal_id = new.id;
 
   new.status := public.goal_status_for_saved(new.status, v_saved, new.target_amount_minor);
-  if v_saved >= new.target_amount_minor and new.achieved_at is null then
-    new.achieved_at := now();
+
+  -- achieved_at is the database's to write, once. A new goal has no
+  -- contributions and so no stamp; on update the stored stamp is kept
+  -- whatever the writer sent, and set only the first time the goal is funded.
+  -- A direct API write can neither forge nor clear it.
+  if tg_op = 'INSERT' then
+    new.achieved_at := null;
+  else
+    new.achieved_at := old.achieved_at;
+    if new.achieved_at is null and v_saved >= new.target_amount_minor then
+      new.achieved_at := now();
+    end if;
   end if;
   return new;
 end;
 $$;
 
 comment on function public.goals_sync_achieved_on_target() is
-  'Re-judges a goal''s achieved state when its target or status changes. Not security definer.';
+  'Re-judges a goal''s achieved state on insert and when its target, status or stamp changes; achieved_at is written once, by the database only. Not security definer.';
 
 revoke execute on function public.goals_sync_achieved_on_target() from public, anon, authenticated;
 
--- `of target_amount_minor, status`: a goal set back to active that is already
--- funded is achieved, not active.
+-- On insert too: a goal cannot be created `achieved` (or with a stamp) before
+-- anything is saved. On update of the target, the status (a goal set back to
+-- active that is already funded is achieved, not active), or the stamp itself.
 create trigger goals_sync_achieved_on_target
-  before update of target_amount_minor, status on public.goals
+  before insert or update of target_amount_minor, status, achieved_at on public.goals
   for each row execute function public.goals_sync_achieved_on_target();
 
 -- 3 -----------------------------------------------------------------------
