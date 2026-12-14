@@ -18,7 +18,8 @@ import {
 import { OnboardingChecklist } from '@/components/dashboard/onboarding-checklist';
 import { BudgetHealthWidget } from '@/components/dashboard/budget-health';
 import { ConvertedNote } from '@/components/money/converted-note';
-import { GoalsSlot, UpcomingSlot } from '@/components/dashboard/reserved-slots';
+import { GoalsWidget } from '@/components/dashboard/goals-widget';
+import { UpcomingSlot } from '@/components/dashboard/reserved-slots';
 import { RecentTransactions } from '@/components/dashboard/recent-transactions';
 import { SafeToSpendSlot } from '@/components/dashboard/safe-to-spend-slot';
 import { CashFlowChart } from '@/components/charts/cash-flow-chart';
@@ -27,6 +28,7 @@ import type { DateRangePreset } from '@/lib/core/dates/date-range';
 import { MixedCurrencyError } from '@/lib/core/money/arithmetic';
 import { getBudgetHealth } from '@/lib/server/queries/budget-health';
 import { getDashboardSummary } from '@/lib/server/queries/dashboard';
+import { getDashboardGoals } from '@/lib/server/queries/goals-overview';
 import { getOnboardingProgress } from '@/lib/server/queries/onboarding';
 import { getProfile } from '@/lib/server/queries/profile';
 
@@ -44,10 +46,11 @@ export default async function DashboardPage({
   if (!profile) redirect('/auth/signout');
   const range = parseRange(params['range']);
 
-  const [summary, progress, budgetHealth] = await Promise.all([
+  const [summary, progress, budgetHealth, goals] = await Promise.all([
     summaryOrNull(range),
     getOnboardingProgress(),
     getBudgetHealth(),
+    getDashboardGoals(),
   ]);
 
   return (
@@ -104,7 +107,7 @@ export default async function DashboardPage({
               />
             </section>
           </div>
-          <GoalsSlot />
+          <GoalsWidget goals={goals} />
           <UpcomingSlot />
           <section
             aria-labelledby="recent-title"

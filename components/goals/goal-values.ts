@@ -34,3 +34,39 @@ export function goalPayload(values: GoalFormValues) {
     displayOrder: orderNumber(values.displayOrder),
   };
 }
+
+/** The contribution sheet's values, as typed (M6-F03). The goal is bound by the page. */
+export interface ContributionFormValues {
+  /** Decimal text, e.g. `5,000`. */
+  amount: string;
+  /** `YYYY-MM-DD`; the sheet starts it at today. */
+  occurredOn: string;
+  note: string;
+  /** The account the money came from; empty: a contribution only. */
+  fromAccountId: string;
+  /** The account it went into; empty with a source: the goal's own. */
+  toAccountId: string;
+}
+
+export type ContributionSaveResult =
+  | {
+      ok: true;
+      goalStatus: 'active' | 'paused' | 'achieved' | 'archived' | null;
+    }
+  | { ok: false; fields?: Record<string, string[]>; message?: string };
+
+/** The values as addContribution's schema takes them. Blank ids are none. */
+export function contributionPayload(
+  goalId: string,
+  values: ContributionFormValues,
+) {
+  const id = (text: string) => (text.trim() === '' ? null : text.trim());
+  return {
+    goalId,
+    amount: values.amount,
+    occurredOn: values.occurredOn,
+    note: values.note,
+    accountId: id(values.fromAccountId),
+    toAccountId: id(values.toAccountId),
+  };
+}

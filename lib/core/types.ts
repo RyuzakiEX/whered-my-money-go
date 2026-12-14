@@ -450,3 +450,8 @@ export interface GoalListItem {
   /** For the delete confirmation: how many contributions go with the goal. */
   readonly contributionCount: number;
 }
+
+/** The dashboard's goals widget (M6-F03): the goals, or that they failed to load. */
+export type DashboardGoals =
+  | { readonly kind: 'goals'; readonly items: readonly GoalListItem[] }
+  | { readonly kind: 'error' };
