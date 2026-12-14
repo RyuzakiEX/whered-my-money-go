@@ -55,8 +55,17 @@ export const GOAL_MESSAGES = {
   // Server-side checks (M6-B06): they need the goal, account or transaction row.
   duplicate:
     'You already have a goal with this name. Pick another name, or edit that one.',
-  accountMovementUnavailable:
-    "Moving money from an account isn't available yet. Add the contribution on its own, or link a transaction you've already recorded.",
+  // M6-F03: a contribution that moved money between two of the user's accounts.
+  fromAccountRequired: 'Pick the account the money came from.',
+  toAccountRequired: 'Pick the account the money went into.',
+  sameAccount: 'Pick two different accounts: money has to move to count.',
+  accountArchived: 'That account is archived. Pick an active one.',
+  accountCurrency: (currency: string) =>
+    `Pick an account in ${currency}, the goal's currency.`,
+  transactionCurrency: (currency: string) =>
+    `That transaction isn't in ${currency}, the goal's currency.`,
+  transactionTaken:
+    'That transaction already counts toward a goal. Each one can back only one contribution.',
 } as const;
 
 /** A goal row's status, for the goal mapper (M6-B06) rather than for input. */
@@ -175,7 +184,16 @@ export function contributionCreateSchema(currency: SupportedCurrency) {
         .max(200, { error: GOAL_MESSAGES.noteTooLong })
         .nullish()
         .transform((text) => (text?.length ? text : null)),
+      /** The account the money came from: set, the action records a transfer. */
       accountId: z
+        .uuid({ error: GOAL_MESSAGES.accountInvalid })
+        .nullish()
+        .transform((id) => id ?? null),
+      /**
+       * The account it went into (M6-F03). Optional with a source: the action
+       * falls back to the goal's own account, and asks when there is none.
+       */
+      toAccountId: z
         .uuid({ error: GOAL_MESSAGES.accountInvalid })
         .nullish()
         .transform((id) => id ?? null),
@@ -192,6 +210,20 @@ export function contributionCreateSchema(currency: SupportedCurrency) {
         // Runs even when other fields failed, so every error shows at once.
         when: (payload) =>
           readyToRefine(payload, ['accountId', 'transactionId']),
+      },
+    )
+    .refine((value) => value.toAccountId === null || value.accountId !== null, {
+      error: GOAL_MESSAGES.fromAccountRequired,
+      path: ['accountId'],
+      when: (payload) => readyToRefine(payload, ['accountId', 'toAccountId']),
+    })
+    .refine(
+      (value) =>
+        value.toAccountId === null || value.toAccountId !== value.accountId,
+      {
+        error: GOAL_MESSAGES.sameAccount,
+        path: ['toAccountId'],
+        when: (payload) => readyToRefine(payload, ['accountId', 'toAccountId']),
       },
     )
     .transform(({ amount, ...rest }) => ({ ...rest, amountMinor: amount }));

@@ -243,6 +243,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: true
       } },
+"add_goal_contribution_with_transfer":
+{ Args: { "p_amount_minor": number,"p_from_account_id": string,"p_goal_id": string,"p_note"?: string,"p_occurred_on": string,"p_to_account_id": string }; Returns: Json
+                           },
 "budget_spend":
 { Args: { "p_period_end": string,"p_period_start": string,"p_today": string }; Returns: Json
                            },

@@ -99,7 +99,7 @@ async function transaction(userId: string) {
     .from('accounts')
     .insert({
       user_id: userId,
-      name: 'Savings',
+      name: `Savings ${randomUUID().slice(0, 8)}`,
       type: 'savings',
       currency: 'PHP',
     })
@@ -465,20 +465,243 @@ describe('addContribution', () => {
     expect(count).toBe(0);
   });
 
-  it('refuses an account movement until M6-F03 records it', async () => {
+  describe('moving the money between accounts (M6-F03)', () => {
+    async function account(
+      userId: string,
+      { currency = 'PHP', archived = false } = {},
+    ) {
+      const { data, error } = await admin
+        .from('accounts')
+        .insert({
+          user_id: userId,
+          name: `Acct ${randomUUID().slice(0, 8)}`,
+          type: 'savings',
+          currency,
+          archived_at: archived ? new Date().toISOString() : null,
+        })
+        .select('id')
+        .single();
+      if (error) throw error;
+      return data.id;
+    }
+
+    async function legsOf(contributionId: string) {
+      const { data: c, error } = await admin
+        .from('goal_contributions')
+        .select('amount_minor, transaction_id')
+        .eq('id', contributionId)
+        .single();
+      if (error) throw error;
+      const out = await admin
+        .from('transactions')
+        .select('transfer_group_id')
+        .eq('id', c.transaction_id ?? '')
+        .single();
+      if (out.error) throw out.error;
+      const legs = await admin
+        .from('transactions')
+        .select(
+          'id, account_id, type, transfer_direction, amount_minor, currency, occurred_on',
+        )
+        .eq('transfer_group_id', out.data.transfer_group_id ?? '')
+        .order('transfer_direction');
+      if (legs.error) throw legs.error;
+      return { contribution: c, legs: legs.data };
+    }
+
+    async function writtenFor(userId: string) {
+      const [tx, contributions] = await Promise.all([
+        admin
+          .from('transactions')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', userId)
+          .eq('type', 'transfer'),
+        admin
+          .from('goal_contributions')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', userId),
+      ]);
+      return { transfers: tx.count, contributions: contributions.count };
+    }
+
+    const refusal = (field: string, message: string) => ({
+      ok: false,
+      error: { kind: 'validation', fields: { [field]: [message] } },
+    });
+
+    it('records a transfer from one account into another, and the contribution linked to it', async () => {
+      const id = await goal(owner.id);
+      const wallet = await account(owner.id);
+      const savings = await account(owner.id);
+      const result = await actions.addContribution({
+        goalId: id,
+        amount: '5,000',
+        occurredOn: '2026-12-01',
+        accountId: wallet,
+        toAccountId: savings,
+      });
+      expect(result).toMatchObject({
+        ok: true,
+        data: { goalId: id, goalStatus: 'active' },
+      });
+      if (!result.ok) return;
+      const { contribution, legs } = await legsOf(result.data.id);
+      expect(contribution.amount_minor).toBe(500_000);
+      expect(legs.map((l) => [l.account_id, l.transfer_direction])).toEqual([
+        [wallet, 'out'],
+        [savings, 'in'],
+      ]);
+      expect(contribution.transaction_id).toBe(
+        legs.find((l) => l.transfer_direction === 'out')?.id,
+      );
+      for (const leg of legs) {
+        expect(leg).toMatchObject({
+          type: 'transfer',
+          amount_minor: 500_000,
+          currency: 'PHP',
+          occurred_on: '2026-12-01',
+        });
+      }
+      expect(invalidated()).toEqual(
+        ['accounts', 'dashboard', 'goals', 'sts', 'timeline', 'transactions']
+          .map((tag) => tags[tag as keyof typeof tags](owner.id))
+          .sort(),
+      );
+    });
+
+    it('moves it into the goal’s own account when no destination is given', async () => {
+      const savings = await account(owner.id);
+      const id = await goal(owner.id);
+      const linked = await admin
+        .from('goals')
+        .update({ account_id: savings })
+        .eq('id', id);
+      if (linked.error) throw linked.error;
+      const wallet = await account(owner.id);
+      const result = await actions.addContribution({
+        goalId: id,
+        amount: '1,000',
+        occurredOn: '2026-12-01',
+        accountId: wallet,
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      const { legs } = await legsOf(result.data.id);
+      expect(legs.map((l) => l.account_id)).toEqual([wallet, savings]);
+    });
+
+    it('asks where the money went when the goal has no account', async () => {
+      const leaver = await createUser();
+      await signInAs(leaver.email);
+      const id = await goal(leaver.id);
+      const wallet = await account(leaver.id);
+      expect(
+        await actions.addContribution({
+          goalId: id,
+          amount: '1',
+          occurredOn: '2026-12-01',
+          accountId: wallet,
+        }),
+      ).toEqual(refusal('toAccountId', GOAL_MESSAGES.toAccountRequired));
+      expect(await writtenFor(leaver.id)).toEqual({
+        transfers: 0,
+        contributions: 0,
+      });
+    });
+
+    it('refuses an account in another currency than the goal', async () => {
+      const id = await goal(owner.id);
+      const dollars = await account(owner.id, { currency: 'USD' });
+      const savings = await account(owner.id);
+      expect(
+        await actions.addContribution({
+          goalId: id,
+          amount: '1',
+          occurredOn: '2026-12-01',
+          accountId: dollars,
+          toAccountId: savings,
+        }),
+      ).toEqual(refusal('accountId', GOAL_MESSAGES.accountCurrency('PHP')));
+    });
+
+    it('refuses an archived account', async () => {
+      const id = await goal(owner.id);
+      const wallet = await account(owner.id);
+      const closed = await account(owner.id, { archived: true });
+      expect(
+        await actions.addContribution({
+          goalId: id,
+          amount: '1',
+          occurredOn: '2026-12-01',
+          accountId: wallet,
+          toAccountId: closed,
+        }),
+      ).toEqual(refusal('toAccountId', GOAL_MESSAGES.accountArchived));
+    });
+
+    it('treats another user’s account like one that does not exist, and writes nothing', async () => {
+      const leaver = await createUser();
+      await signInAs(leaver.email);
+      const id = await goal(leaver.id);
+      const wallet = await account(leaver.id);
+      const theirs = await account(other.id);
+      expect(
+        await actions.addContribution({
+          goalId: id,
+          amount: '1',
+          occurredOn: '2026-12-01',
+          accountId: wallet,
+          toAccountId: theirs,
+        }),
+      ).toEqual(refusal('toAccountId', GOAL_MESSAGES.accountInvalid));
+      expect(await writtenFor(leaver.id)).toEqual({
+        transfers: 0,
+        contributions: 0,
+      });
+    });
+  });
+
+  it('refuses a transaction that already backs a contribution', async () => {
     const id = await goal(owner.id);
+    const tx = await transaction(owner.id);
+    const first = await actions.addContribution({
+      goalId: id,
+      amount: '1',
+      occurredOn: '2026-12-01',
+      transactionId: tx,
+    });
+    expect(first.ok).toBe(true);
     expect(
       await actions.addContribution({
-        goalId: id,
+        goalId: await goal(owner.id),
         amount: '1',
         occurredOn: '2026-12-01',
-        accountId: randomUUID(),
+        transactionId: tx,
       }),
     ).toEqual({
       ok: false,
       error: {
         kind: 'validation',
-        fields: { accountId: [GOAL_MESSAGES.accountMovementUnavailable] },
+        fields: { transactionId: [GOAL_MESSAGES.transactionTaken] },
+      },
+    });
+  });
+
+  it('refuses a linked transaction in another currency than the goal', async () => {
+    const id = await goal(owner.id, 1_000_000, 'USD');
+    const tx = await transaction(owner.id);
+    expect(
+      await actions.addContribution({
+        goalId: id,
+        amount: '1',
+        occurredOn: '2026-12-01',
+        transactionId: tx,
+      }),
+    ).toEqual({
+      ok: false,
+      error: {
+        kind: 'validation',
+        fields: { transactionId: [GOAL_MESSAGES.transactionCurrency('USD')] },
       },
     });
   });
