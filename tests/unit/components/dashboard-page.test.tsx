@@ -8,6 +8,9 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { projectGoal } from '@/lib/core/goals';
+import type { DashboardGoals, Goal, GoalListItem } from '@/lib/core/types';
+
 import DashboardPage from '@/app/(app)/dashboard/page';
 import { MixedCurrencyError } from '@/lib/core/money/arithmetic';
 import type { Account } from '@/lib/core/types';
@@ -52,6 +55,14 @@ vi.mock('@/lib/server/queries/onboarding', () => ({
 const budgets = vi.fn(() => Promise.resolve(null as unknown));
 vi.mock('@/lib/server/queries/budgets', () => ({
   listBudgets: () => budgets(),
+}));
+
+// M6-F03: the goals widget reads the user's goals.
+const goals = vi.fn(() =>
+  Promise.resolve({ kind: 'goals', items: [] } as DashboardGoals),
+);
+vi.mock('@/lib/server/queries/goals-overview', () => ({
+  getDashboardGoals: () => goals(),
 }));
 
 // Recharts' ResponsiveContainer measures its parent; jsdom has no layout
@@ -368,6 +379,7 @@ describe('dashboard layout and first run', () => {
       'Budget health',
       'Where did my money go?',
       'Cash flow',
+      'Savings goals',
       'Recent transactions',
     ]);
   });
@@ -472,5 +484,113 @@ describe('budget health on the dashboard (M5-F03)', () => {
     expect(
       screen.getByRole('region', { name: 'Budget health' }).textContent,
     ).toMatch(/unavailable/);
+  });
+});
+
+describe('the goals widget (M6-F03)', () => {
+  const TODAY = '2026-12-14';
+  function goalItem(
+    name: string,
+    savedMinor: number,
+    targetMinor: number,
+    status: Goal['status'] = 'active',
+  ): GoalListItem {
+    const goal: Goal = {
+      id: `00000000-0000-4000-8000-${String(savedMinor).padStart(12, '0')}`,
+      name,
+      targetAmountMinor: targetMinor,
+      currentAmountMinor: savedMinor,
+      currency: 'PHP',
+      targetDate: null,
+      monthlyTargetMinor: null,
+      status,
+      accountId: null,
+      achievedAt: null,
+      displayOrder: 0,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    return {
+      goal,
+      projection: projectGoal({ today: TODAY, goal, contributions: [] }),
+      contributionCount: 0,
+    };
+  }
+  const widget = () => screen.getByRole('region', { name: 'Savings goals' });
+
+  it('lists the active goals as saved / target with the percent, linking to the goals page', async () => {
+    summary.mockResolvedValue(base());
+    goals.mockResolvedValueOnce({
+      kind: 'goals',
+      items: [
+        goalItem('Japan Trip', 4_200_000, 12_000_000),
+        goalItem('Laptop', 7_000_000, 7_000_000, 'achieved'),
+      ],
+    });
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    const japan = within(widget()).getByRole('listitem', {
+      name: 'Japan Trip',
+    });
+    expect(
+      plain(within(japan).getByTestId('goal-widget-figures').textContent),
+    ).toBe('₱42,000.00 / ₱120,000.00');
+    expect(within(japan).getByTestId('goal-widget-percent').textContent).toBe(
+      '35%',
+    );
+    expect(
+      within(japan).getByRole('progressbar').getAttribute('aria-valuenow'),
+    ).toBe('35');
+    // A reached goal is history: the goals page has it.
+    expect(
+      within(widget()).queryByRole('listitem', { name: 'Laptop' }),
+    ).toBeNull();
+    expect(
+      within(widget())
+        .getByRole('link', { name: 'See all goals' })
+        .getAttribute('href'),
+    ).toBe('/goals');
+  });
+
+  it('shows three, and says how many more', async () => {
+    summary.mockResolvedValue(base());
+    goals.mockResolvedValueOnce({
+      kind: 'goals',
+      items: [1, 2, 3, 4, 5].map((n) =>
+        goalItem(`Goal ${String(n)}`, n * 100, 10_000),
+      ),
+    });
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    expect(within(widget()).getAllByRole('listitem')).toHaveLength(3);
+    expect(widget().textContent).toContain('And 2 more on the goals page.');
+  });
+
+  it('invites the first goal when there are none', async () => {
+    summary.mockResolvedValue(base());
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    expect(
+      within(widget())
+        .getByRole('link', { name: 'Set a goal' })
+        .getAttribute('href'),
+    ).toBe('/goals');
+  });
+
+  it('cheers when every goal is reached', async () => {
+    summary.mockResolvedValue(base());
+    goals.mockResolvedValueOnce({
+      kind: 'goals',
+      items: [goalItem('Laptop', 7_000_000, 7_000_000, 'achieved')],
+    });
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    expect(widget().textContent).toContain(
+      'Every goal you’re working on is reached.',
+    );
+  });
+
+  it('says so when the goals did not load, and the page still renders', async () => {
+    summary.mockResolvedValue(base());
+    goals.mockResolvedValueOnce({ kind: 'error' });
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    expect(widget().textContent).toMatch(/didn’t load this time/);
+    expect(screen.getByRole('region', { name: 'Monthly income' })).toBeTruthy();
   });
 });

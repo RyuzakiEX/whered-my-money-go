@@ -7,11 +7,19 @@
 
 import type { DeleteGoalResult } from '@/components/goals/delete-goal-button';
 import {
+  contributionPayload,
   goalPayload,
+  type ContributionFormValues,
+  type ContributionSaveResult,
   type GoalFormValues,
   type GoalSaveResult,
 } from '@/components/goals/goal-values';
-import { createGoal, deleteGoal, updateGoal } from '@/lib/server/actions/goals';
+import {
+  addContribution,
+  createGoal,
+  deleteGoal,
+  updateGoal,
+} from '@/lib/server/actions/goals';
 import type { ActionResult } from '@/lib/server/result';
 
 /**
@@ -55,7 +63,35 @@ export async function remove(id: string): Promise<DeleteGoalResult> {
   return result.ok ? { ok: true } : { ok: false, message: messageOf(result) };
 }
 
+/**
+ * Add to a goal (M6-F03), with the goal's id bound by the page. Answers the
+ * goal's status after it, so the sheet can celebrate a goal it completed.
+ */
+export async function contribute(
+  goalId: string,
+  values: ContributionFormValues | null | undefined,
+): Promise<ContributionSaveResult> {
+  const text = (value: unknown) => (typeof value === 'string' ? value : '');
+  const result = await addContribution(
+    contributionPayload(goalId, {
+      amount: text(values?.amount),
+      occurredOn: text(values?.occurredOn),
+      note: text(values?.note),
+      fromAccountId: text(values?.fromAccountId),
+      toAccountId: text(values?.toAccountId),
+    }),
+  );
+  if (result.ok) return { ok: true, goalStatus: result.data.goalStatus };
+  return toSaveResult(result);
+}
+
 /** Field errors stay keyed by field; anything else is one message. */
+function toSaveResult(result: ActionResult<unknown> & { ok: false }): {
+  ok: false;
+  fields?: Record<string, string[]>;
+  message?: string;
+};
+function toSaveResult(result: ActionResult<unknown>): GoalSaveResult;
 function toSaveResult(result: ActionResult<unknown>): GoalSaveResult {
   if (result.ok) return { ok: true };
   if (result.error.kind === 'validation') {
@@ -73,7 +109,9 @@ function messageOf(result: ActionResult<unknown> & { ok: false }): string {
         "That didn't work. Refresh and try again."
       );
     case 'not_found':
-      return "We couldn't find that goal. It may have been deleted in another tab. Refresh to see the latest.";
+      return error.entity === 'transaction'
+        ? "We couldn't find that transaction. It may have been deleted in another tab. Refresh to see the latest."
+        : "We couldn't find that goal. It may have been deleted in another tab. Refresh to see the latest.";
     case 'conflict':
       return error.message;
     case 'unauthenticated':

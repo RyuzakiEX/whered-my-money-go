@@ -6,23 +6,29 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 
+import {
+  ContributeSheet,
+  type ContributionAccount,
+} from '@/components/goals/contribute-sheet';
 import { DeleteGoalButton } from '@/components/goals/delete-goal-button';
 import { GoalCard } from '@/components/goals/goal-card';
 import { GoalDialog } from '@/components/goals/goal-dialog';
 import type { SupportedCurrency } from '@/lib/core/money/currency';
-import type { GoalListItem } from '@/lib/core/types';
+import type { Account, GoalListItem } from '@/lib/core/types';
+import { listAccounts } from '@/lib/server/queries/accounts';
 import { listGoals } from '@/lib/server/queries/goals';
 import { formatMinorForInput } from '@/lib/utils/format-money';
 
-import { create, remove, update } from './actions';
+import { contribute, create, remove, update } from './actions';
 
 export const metadata: Metadata = { title: 'Goals' };
 
 const SECTION = 'flex flex-col gap-3 rounded-xl p-4 ring-1 ring-foreground/10';
 
 export default async function GoalsPage() {
-  const view = await listGoals();
+  const [view, accounts] = await Promise.all([listGoals(), listAccounts()]);
   if (!view) redirect('/auth/signout');
+  const context: CardContext = { today: view.today, accounts };
 
   // Reached and archived goals are history: kept, but folded away so the
   // goals still in progress lead.
@@ -63,7 +69,7 @@ export default async function GoalsPage() {
           title="In progress"
           id="in-progress"
           items={inProgress}
-          today={view.today}
+          context={context}
         />
       ) : null}
       {reached.length > 0 ? (
@@ -71,7 +77,7 @@ export default async function GoalsPage() {
           title="Reached"
           id="reached"
           items={reached}
-          today={view.today}
+          context={context}
         />
       ) : null}
       {archived.length > 0 ? (
@@ -79,7 +85,7 @@ export default async function GoalsPage() {
           title="Archived"
           id="archived"
           items={archived}
-          today={view.today}
+          context={context}
         />
       ) : null}
     </div>
@@ -90,12 +96,12 @@ function GoalList({
   title,
   id,
   items,
-  today,
+  context,
 }: {
   title: string;
   id: string;
   items: readonly GoalListItem[];
-  today: string;
+  context: CardContext;
 }) {
   return (
     <section aria-labelledby={`${id}-title`} className="flex flex-col gap-3">
@@ -107,7 +113,7 @@ function GoalList({
           <GoalCard
             key={item.goal.id}
             item={item}
-            actions={<GoalActions item={item} today={today} />}
+            actions={<GoalActions item={item} context={context} />}
           />
         ))}
       </ul>
@@ -120,12 +126,12 @@ function FoldedGoals({
   title,
   id,
   items,
-  today,
+  context,
 }: {
   title: string;
   id: string;
   items: readonly GoalListItem[];
-  today: string;
+  context: CardContext;
 }) {
   return (
     <details className="group flex flex-col gap-3">
@@ -140,7 +146,7 @@ function FoldedGoals({
           <GoalCard
             key={item.goal.id}
             item={item}
-            actions={<GoalActions item={item} today={today} />}
+            actions={<GoalActions item={item} context={context} />}
           />
         ))}
       </ul>
@@ -148,15 +154,50 @@ function FoldedGoals({
   );
 }
 
-/** Edit and delete, with the goal's id bound here, never taken from the client. */
-function GoalActions({ item, today }: { item: GoalListItem; today: string }) {
+interface CardContext {
+  /** The user's local today. */
+  readonly today: string;
+  /** The user's active accounts, for the contribution sheet. */
+  readonly accounts: readonly Account[];
+}
+
+/**
+ * Contribute, edit and delete, with the goal's id bound here, never taken
+ * from the client. An archived goal takes no more money.
+ */
+function GoalActions({
+  item,
+  context,
+}: {
+  item: GoalListItem;
+  context: CardContext;
+}) {
   const { goal } = item;
   const currency: SupportedCurrency = goal.currency;
+  // Only accounts in the goal's currency can move money into it.
+  const accounts: ContributionAccount[] = context.accounts
+    .filter((account) => account.currency === currency)
+    .map((account) => ({ id: account.id, name: account.name }));
   return (
     <>
+      {goal.status === 'archived' ? null : (
+        <ContributeSheet
+          goalId={goal.id}
+          goalName={goal.name}
+          currency={currency}
+          today={context.today}
+          accounts={accounts}
+          goalAccountId={
+            accounts.some((a) => a.id === goal.accountId)
+              ? goal.accountId
+              : null
+          }
+          contributeAction={contribute.bind(null, goal.id)}
+        />
+      )}
       <GoalDialog
         mode="edit"
-        today={today}
+        today={context.today}
         currency={currency}
         goalId={goal.id}
         goalName={goal.name}

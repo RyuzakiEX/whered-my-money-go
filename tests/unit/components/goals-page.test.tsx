@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import GoalsPage from '@/app/(app)/goals/page';
 import { projectGoal, type ProjectionContribution } from '@/lib/core/goals';
-import type { Goal, GoalListItem } from '@/lib/core/types';
+import type { Account, Goal, GoalListItem } from '@/lib/core/types';
 import type { GoalsView } from '@/lib/server/queries/goals';
 
 /**
@@ -23,8 +23,14 @@ const list = vi.fn<() => Promise<GoalsView | null>>();
 vi.mock('@/lib/server/queries/goals', () => ({
   listGoals: () => list(),
 }));
+// M6-F03: the contribution sheet offers the user's accounts.
+const accounts = vi.fn(() => Promise.resolve([] as Account[]));
+vi.mock('@/lib/server/queries/accounts', () => ({
+  listAccounts: () => accounts(),
+}));
 // The page's adapters, so the server actions never load here.
 vi.mock('@/app/(app)/goals/actions', () => ({
+  contribute: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
   remove: vi.fn(),
@@ -201,6 +207,27 @@ describe('the goals page', () => {
   it('offers Add on an empty page too', async () => {
     await renderPage({ today: TODAY, currency: 'PHP', items: [] });
     expect(screen.getByRole('button', { name: 'Add goal' })).toBeTruthy();
+  });
+
+  it('offers Add money on every goal still taking money, not on an archived one (M6-F03)', async () => {
+    await renderPage({
+      today: TODAY,
+      currency: 'PHP',
+      items: [
+        japan,
+        laptop,
+        { ...fund, goal: { ...fund.goal, status: 'archived' } },
+      ],
+    });
+    expect(
+      screen.getByRole('button', { name: 'Add money to Japan Trip' }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Add money to Laptop' }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Add money to Emergency Fund' }),
+    ).toBeNull();
   });
 
   it('signs out without a session or profile', async () => {
