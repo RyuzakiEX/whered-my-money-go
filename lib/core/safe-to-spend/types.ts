@@ -1,0 +1,108 @@
+/**
+ * Safe to Spend's contract (docs/domain/safe-to-spend.md#function-contract),
+ * as built by M7-B01. The status band and the income it is measured against
+ * arrive with M7-B02.
+ */
+
+import type { SupportedCurrency } from '../money/currency';
+import type { Minor } from '../money/parse';
+import type { Account, PlannedSavingsEntry } from '../types';
+
+/** The five terms, in spec §9's arithmetic order. */
+export const SAFE_TO_SPEND_TERM_KEYS = [
+  'currentBalance',
+  'expectedIncome',
+  'upcomingExpenses',
+  'plannedSavings',
+  'debtPayments',
+] as const;
+
+export type SafeToSpendTermKey = (typeof SAFE_TO_SPEND_TERM_KEYS)[number];
+
+/** One item that contributed to a term: the row the breakdown links to. */
+export interface SafeToSpendContribution {
+  readonly sourceKind: 'account' | 'transaction' | 'recurring' | 'goal';
+  readonly sourceId: string;
+  /** 'Rent', 'BPI', 'Emergency Fund'. */
+  readonly label: string;
+  /** A magnitude, always >= 0, except an account balance, which may be negative. */
+  readonly amountMinor: Minor;
+  /** When a scheduled item falls; absent for accounts and goals. */
+  readonly date?: string;
+}
+
+export interface SafeToSpendTerm {
+  readonly key: SafeToSpendTermKey;
+  /** The sum of `contributions`. Non-negative except `currentBalance`. */
+  readonly totalMinor: Minor;
+  /** How the term enters the identity. */
+  readonly sign: 1 | -1;
+  readonly contributions: readonly SafeToSpendContribution[];
+}
+
+/**
+ * An account as Safe to Spend reads it: the `account_balances` figure plus
+ * what decides whether it counts. A full Account satisfies it.
+ */
+export type SafeToSpendAccount = Pick<
+  Account,
+  | 'id'
+  | 'name'
+  | 'type'
+  | 'currency'
+  | 'balanceMinor'
+  | 'excludeFromSafeToSpend'
+  | 'archivedAt'
+>;
+
+/**
+ * A future-dated transaction (the MVP) or a deduplicated recurring occurrence
+ * (V2). Own-account transfers never appear here: the query excludes them.
+ */
+export interface ScheduledItem {
+  /** The transaction's id, or the recurring rule's. */
+  readonly id: string;
+  readonly label: string;
+  /** `YYYY-MM-DD` in the user's timezone. */
+  readonly date: string;
+  /** Always positive; `direction` carries the sign. */
+  readonly amountMinor: Minor;
+  readonly currency: string;
+  readonly direction: 'in' | 'out';
+  /** A minimum payment on a card or loan: DebtPayments, not UpcomingExpenses. */
+  readonly isDebtPayment: boolean;
+  /**
+   * A `transaction` is a recorded row: one dated today is actual, already in
+   * the balance, so only rows after today count. A `recurring` occurrence
+   * due today with no matching actual still counts.
+   */
+  readonly sourceKind: 'transaction' | 'recurring';
+}
+
+export interface SafeToSpendHorizon {
+  /** Must equal `today`. */
+  readonly from: string;
+  /** The last day of the current budget period, inclusive. */
+  readonly to: string;
+}
+
+export interface SafeToSpendInput {
+  /** The user's local today, `YYYY-MM-DD`. Injected; lib/core reads no clock. */
+  readonly today: string;
+  readonly horizon: SafeToSpendHorizon;
+  /** The profile currency. Every counted amount must already be in it. */
+  readonly currency: SupportedCurrency;
+  readonly accounts: readonly SafeToSpendAccount[];
+  readonly scheduled: readonly ScheduledItem[];
+  /** `computePlannedSavings(...).perGoal` (M6-B05), passed through unchanged. */
+  readonly plannedSavings: readonly PlannedSavingsEntry[];
+}
+
+export interface SafeToSpendResult {
+  /** The headline: exactly the signed sum of `terms`. May be negative. */
+  readonly totalMinor: Minor;
+  /** Always all five, ordered as spec §9's arithmetic layout. */
+  readonly terms: readonly SafeToSpendTerm[];
+  readonly currency: SupportedCurrency;
+  readonly horizon: SafeToSpendHorizon;
+}
