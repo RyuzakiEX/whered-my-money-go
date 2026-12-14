@@ -150,8 +150,10 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  // Throws: a user that cannot be deleted is a bug (one hid here once).
   for (const id of users) {
-    await admin.auth.admin.deleteUser(id);
+    const { error } = await admin.auth.admin.deleteUser(id);
+    if (error) throw error;
   }
 });
 
