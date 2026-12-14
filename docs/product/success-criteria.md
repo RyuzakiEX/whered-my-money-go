@@ -129,21 +129,21 @@ Spec §11.
 
 Spec §13.
 
-- [ ] Goals page shows each goal as `saved / target` (spec §13's format)
-- [ ] Progress bar or ring per goal
-- [ ] Current amount is **derived** from contributions, not stored
-- [ ] Contributions are addable from the goal card
-- [ ] Dashboard widget shows active goals (spec §8)
+- [x] Goals page shows each goal as `saved / target` (spec §13's format) — *M6-B07: `goals.spec.ts` asserts `₱0.00 / ₱120,000.00`, then `₱42,000.00 / ₱120,000.00` and `35% saved`, through the UI only*
+- [x] Progress bar or ring per goal — *M6-F01's bar, its value asserted (`aria-valuenow` 35) by M6-B07*
+- [x] Current amount is **derived** from contributions, not stored — *M6-B01 has no `current_amount` column; M6-B06's `goal_progress` view sums the contributions on read*
+- [x] Contributions are addable from the goal card — *M6-F03's Add money sheet; M6-B07 adds ₱42,000 through it, and `contribution-sheet.spec.ts` moves real money between accounts*
+- [x] Dashboard widget shows active goals (spec §8) — *M6-F03; M6-B07 asserts the widget's `₱42,000.00 / ₱120,000.00` and 35% match the card*
 
 **Reachable in:** one click, plus a dashboard widget.
 
 ### 9. Am I on track for my savings goal?
 
-- [ ] Each goal shows its **projected completion date**
-- [ ] Required monthly contribution shown, and updates live while editing a goal
-- [ ] Projected vs target date compared visibly
-- [ ] *"At this rate, never"* handled explicitly when the contribution rate is not positive
-- [ ] A goal already met, and one past its target date, both render sensibly
+- [x] Each goal shows its **projected completion date** — *M6-B07: ₱78,000 left at ₱42,000 a month projects the month two ahead, asserted exactly*
+- [x] Required monthly contribution shown, and updates live while editing a goal — *M6-B07: ₱20,000.00 a month for six months, ₱13,000.00 once ₱42,000 is in; `goal-dialog.spec.ts` watches it change as the amount and date are typed (M6-F02)*
+- [x] Projected vs target date compared visibly — *M6-F01: side by side, the projected one in amber and announced when behind; M6-B07 asserts "Not yet (behind the target date)"*
+- [x] *"At this rate, never"* handled explicitly when the contribution rate is not positive — *M6-B07: "Not yet" and "Not moving right now. Add your first contribution and we’ll project a date.", never a date*
+- [x] A goal already met, and one past its target date, both render sensibly — *met: M6-B07 contributes past the target and asserts Reached, "Done! You hit ₱5,000.00. 🎉" and the celebration; past its date: "Past its target date, with ₱X to go" (`goal-copy.test.ts`), and the dialog accepts a past date with a note (`goal-dialog.test.tsx`)*
 
 **Reachable in:** one click.
 
