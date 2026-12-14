@@ -1,9 +1,12 @@
 // The goal card's words (M6-F01), from a projection lib/core computed: the
 // copy table in docs/domain/goal-projection.md#the-four-outcomes-and-their-copy,
 // in spec §32's register — non-judgmental, never scolding. Formatting only;
-// the one division here turns months into whole years for display.
+// the one division here turns months into whole years for display. goalPlan
+// (M6-F02) gives the goal dialog the same words live, from projectGoal.
 
-import type { GoalProjectionResult } from '@/lib/core/goals';
+import { projectGoal, type GoalProjectionResult } from '@/lib/core/goals';
+import type { SupportedCurrency } from '@/lib/core/money/currency';
+import type { Minor } from '@/lib/core/money/parse';
 import { formatCalendarDate, formatMonthLabel } from '@/lib/utils/format-date';
 import { formatMoney } from '@/lib/utils/format-money';
 
@@ -85,4 +88,48 @@ export function requiredCopy(
     return `Past its target date, with ${formatMoney(p.remainingMinor, p.currency)} to go`;
   }
   return `${formatMoney(required, p.currency)} a month to reach it by ${formatCalendarDate(targetDate)}`;
+}
+
+export interface GoalPlanInput {
+  /** The user's local today, from the page. */
+  readonly today: string;
+  readonly currency: SupportedCurrency;
+  readonly targetAmountMinor: Minor;
+  /** What the goal already holds: 0 for a new goal. */
+  readonly savedMinor: Minor;
+  readonly targetDate: string | null;
+}
+
+export interface GoalPlan {
+  /** The commitment line, or null when there is nothing to commit to. */
+  readonly required: string | null;
+  /** The date has passed: the goal will show as behind (M6-B03 accepts it). */
+  readonly pastDue: boolean;
+}
+
+/**
+ * The goal dialog's live commitment line (M6-F02): lib/core's projectGoal on
+ * the typed values, worded as the card words it, so the figure the user agrees
+ * to is the figure the card then shows. No contributions are passed: only the
+ * required contribution is read, and it depends on the saved amount alone.
+ */
+export function goalPlan(input: GoalPlanInput): GoalPlan {
+  const p = projectGoal({
+    today: input.today,
+    goal: {
+      id: 'preview',
+      name: 'preview',
+      targetAmountMinor: input.targetAmountMinor,
+      currentAmountMinor: input.savedMinor,
+      currency: input.currency,
+      targetDate: input.targetDate,
+      monthlyTargetMinor: null,
+      status: 'active',
+    },
+    contributions: [],
+  });
+  return {
+    required: requiredCopy(p, input.targetDate),
+    pastDue: p.monthsUntilTarget === 0 && p.remainingMinor > 0,
+  };
 }
