@@ -23,6 +23,12 @@ const list = vi.fn<() => Promise<GoalsView | null>>();
 vi.mock('@/lib/server/queries/goals', () => ({
   listGoals: () => list(),
 }));
+// The page's adapters, so the server actions never load here.
+vi.mock('@/app/(app)/goals/actions', () => ({
+  create: vi.fn(),
+  update: vi.fn(),
+  remove: vi.fn(),
+}));
 
 afterEach(cleanup);
 beforeEach(() => {
@@ -175,6 +181,26 @@ describe('the goals page', () => {
     await renderPage({ today: TODAY, currency: 'PHP', items: [] });
     expect(screen.getByRole('heading', { name: 'No goals yet' })).toBeTruthy();
     expect(screen.queryByRole('list')).toBeNull();
+  });
+
+  it('offers Add in the header, and Edit and Delete on every card (M6-F02)', async () => {
+    await renderPage({
+      today: TODAY,
+      currency: 'PHP',
+      items: [japan, fund, laptop],
+    });
+    expect(screen.getByRole('button', { name: 'Add goal' })).toBeTruthy();
+    for (const name of ['Japan Trip', 'Emergency Fund', 'Laptop']) {
+      expect(screen.getByRole('button', { name: `Edit ${name}` })).toBeTruthy();
+      expect(
+        screen.getByRole('button', { name: `Delete ${name}` }),
+      ).toBeTruthy();
+    }
+  });
+
+  it('offers Add on an empty page too', async () => {
+    await renderPage({ today: TODAY, currency: 'PHP', items: [] });
+    expect(screen.getByRole('button', { name: 'Add goal' })).toBeTruthy();
   });
 
   it('signs out without a session or profile', async () => {

@@ -56,3 +56,63 @@ describe('client boundaries in the app shell', () => {
     expect(isClient('app/(app)/layout.tsx')).toBe(false);
   });
 });
+
+/**
+ * A Server Action module may take TYPES from a client module, never values:
+ * a function exported from a 'use client' file is a client reference on the
+ * server, and calling it throws at runtime ("Attempted to call … from the
+ * server"). Vitest ignores the directive, so only this scan catches it before
+ * the browser does (found by M6-F02's e2e).
+ */
+function isServerActions(file: string): boolean {
+  const code = readFileSync(file, 'utf8')
+    .replace(/^\s*(\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*/g, '')
+    .trimStart();
+  return /^['"]use server['"]/.test(code);
+}
+
+/** The value (non-type) names each `@/` import brings in, by resolved file. */
+function valueImports(file: string): { from: string; names: string[] }[] {
+  const code = readFileSync(file, 'utf8');
+  const found: { from: string; names: string[] }[] = [];
+  for (const match of code.matchAll(
+    /import\s+(type\s+)?\{([^}]*)\}\s+from\s+'@\/([^']+)'/g,
+  )) {
+    if (match[1]) continue;
+    const names = (match[2] ?? '')
+      .split(',')
+      .map((part) => part.trim())
+      .filter((part) => part !== '' && !part.startsWith('type '));
+    if (names.length === 0) continue;
+    const base = match[3] ?? '';
+    const resolved = ['.tsx', '.ts', '/index.ts']
+      .map((ext) => `${base}${ext}`)
+      .find((candidate) => {
+        try {
+          return statSync(candidate).isFile();
+        } catch {
+          return false;
+        }
+      });
+    if (resolved) found.push({ from: resolved, names });
+  }
+  return found;
+}
+
+describe('server actions and client modules', () => {
+  const actions = walk('app').filter(isServerActions);
+
+  it('scans the action adapters (guards against a wrong path silently passing)', () => {
+    expect(actions).toContain('app/(app)/budget/actions.ts');
+    expect(actions).toContain('app/(app)/goals/actions.ts');
+  });
+
+  it("import only types from 'use client' modules", () => {
+    const offending = actions.flatMap((file) =>
+      valueImports(file)
+        .filter(({ from }) => isClient(from))
+        .map(({ from, names }) => `${file} ← ${from}: ${names.join(', ')}`),
+    );
+    expect(offending).toEqual([]);
+  });
+});
