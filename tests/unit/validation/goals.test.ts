@@ -28,6 +28,7 @@ const ID = '0b6f3a4e-8f1c-4c2a-9d3e-5a7b8c9d0e1f';
 const GOAL = '5c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
 const ACCOUNT = '7e8f9a0b-1c2d-4e3f-8a5b-6c7d8e9f0a1b';
 const TRANSACTION = '2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d';
+const TO_ACCOUNT = '3b4c5d6e-7f8a-4b9c-8d1e-2f3a4b5c6d7e';
 const valid = {
   name: 'Japan Trip',
   targetAmount: '120,000',
@@ -258,6 +259,7 @@ describe('contributionCreateSchema', () => {
       occurredOn: '2026-12-13',
       note: null,
       accountId: null,
+      toAccountId: null,
       transactionId: null,
     });
   });
@@ -267,6 +269,53 @@ describe('contributionCreateSchema', () => {
       contribute.safeParse({ ...contribution, accountId: ACCOUNT }).data
         ?.accountId,
     ).toBe(ACCOUNT);
+  });
+
+  it('takes the account the money went into, with the one it came from (M6-F03)', () => {
+    const parsed = contribute.safeParse({
+      ...contribution,
+      accountId: ACCOUNT,
+      toAccountId: TO_ACCOUNT,
+    }).data;
+    expect([parsed?.accountId, parsed?.toAccountId]).toEqual([
+      ACCOUNT,
+      TO_ACCOUNT,
+    ]);
+  });
+
+  it('refuses a destination without a source: there is no movement to record', () => {
+    expect(
+      messageFor(
+        contribute.safeParse({ ...contribution, toAccountId: TO_ACCOUNT }),
+        'accountId',
+      ),
+    ).toBe(GOAL_MESSAGES.fromAccountRequired);
+  });
+
+  it('refuses the same account on both sides', () => {
+    expect(
+      messageFor(
+        contribute.safeParse({
+          ...contribution,
+          accountId: ACCOUNT,
+          toAccountId: ACCOUNT,
+        }),
+        'toAccountId',
+      ),
+    ).toBe(GOAL_MESSAGES.sameAccount);
+  });
+
+  it('refuses a destination that is not an id', () => {
+    expect(
+      messageFor(
+        contribute.safeParse({
+          ...contribution,
+          accountId: ACCOUNT,
+          toAccountId: 'savings',
+        }),
+        'toAccountId',
+      ),
+    ).toBe(GOAL_MESSAGES.accountInvalid);
   });
 
   it('takes an existing transaction to link instead', () => {

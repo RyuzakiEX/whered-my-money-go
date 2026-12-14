@@ -591,7 +591,7 @@ Spec §13. `current_amount` is **not** a column — see
 | `currency` | `char(3)` | no | — | See decision 7. Must equal the goal's currency (`goal_contributions_currency_matches_goal`): the saved amount is a plain sum |
 | `occurred_on` | `date` | no | — | When the money was set aside, a calendar date in the user's timezone. Drives the contribution-rate calculation. **No default** (M6-B01): the database's `current_date` is UTC's, so the app supplies it |
 | `note` | `text` | yes | `null` | Check `length <= 200` |
-| `transaction_id` | `uuid` | yes | `null` | FK → `transactions(id) on delete set null`. Optional link to the ledger entry that funded this contribution. `set null` so deleting the transaction does not silently reduce goal progress |
+| `transaction_id` | `uuid` | yes | `null` | FK → `transactions(id) on delete set null`. Optional link to the ledger entry that funded this contribution. `set null` so deleting the transaction does not silently reduce goal progress. **Unique where set** (M6-F03, `goal_contributions_transaction_unique`): one transaction backs at most one contribution, so the same money cannot count twice, and it must be in the goal's currency (checked by `addContribution`) |
 | `created_at` | `timestamptz` | no | `now()` | |
 | `updated_at` | `timestamptz` | no | `now()` | Trigger |
 
@@ -801,6 +801,26 @@ budgets cannot be edited or deleted either, and `copy_budgets` refuses
 direct API call can reach a month the action refuses, but only with the
 caller's own rows.
 
+### `add_goal_contribution_with_transfer(...)` — a contribution that moved money
+
+M6-F03. When the user says the money came from one of their accounts, saving
+for a goal moved money between two of their own accounts: a **transfer**,
+neither income nor spending, so both balances stay true. The function writes
+the transfer's `out` and `in` legs and the contribution, linked to the `out`
+leg, in **one function call** (one transaction): a refusal anywhere leaves
+none of the three. The destination is the account the user picks, or the
+goal's own `account_id`.
+
+Security invoker, so the RLS policies (and their cross-table checks) decide
+what it may write. Being callable directly, it also re-checks what the action
+does: both accounts are the caller's and active, they differ, and both are in
+the goal's currency (`23514` otherwise); a missing goal or account, or another
+user's, raises `P0002` alike. Executable by `authenticated` only.
+
+Deleting the contribution leaves the transfer: the money really moved.
+Deleting the transfer leaves the contribution with `transaction_id` null, as
+any linked transaction does.
+
 ### `goal_progress` — a goal's saved amount (M6)
 
 *As built (M6-B06):* the sums are cast to `bigint` and the count to `integer`
@@ -908,7 +928,7 @@ exist "just in case" cost write throughput and buy nothing.
 | `recurring_next_on_idx` | `(user_id, next_on) where next_on is not null and not is_paused` | Money Timeline (spec §10) and the future materialisation job. Partial index: ended and paused rules are never scanned, so excluding them keeps it small |
 | `goal_contributions_goal_occurred_idx` | `(goal_id, occurred_on)` | `goal_progress`, and the contribution-rate calculation behind spec §13's projected completion date |
 | `goal_contributions_user_occurred_idx` | `(user_id, occurred_on)` | "Contributed this month" across a user's goals, for `PlannedSavings` (M6-B01) |
-| `goal_contributions_transaction_idx` | `(transaction_id) where transaction_id is not null` | The transaction's `set null` cascade. Partial: most contributions carry no transaction |
+| `goal_contributions_transaction_unique` | `unique (transaction_id) where transaction_id is not null` | One transaction backs at most one contribution, and the transaction's `set null` cascade. Partial: most contributions carry no transaction. *M6-F03: replaced the plain `goal_contributions_transaction_idx`* |
 | `goals_user_status_idx` | `(user_id, status)` | The active goals: goals page, dashboard widget, `PlannedSavings` (M6-B01) |
 | `goals_account_idx` | `(account_id) where account_id is not null` | The account's `set null` cascade |
 | `categories_user_type_idx` | `(user_id, type)` | Category pickers, which always filter by transaction type, and the settings list grouped by type. Not partial on `archived_at` (M3-B01): the settings list shows archived categories too, and `categories_unique_name` already leads with `user_id` |
@@ -940,7 +960,7 @@ Not created, deliberately:
 | `transactions_transfer_group_balanced_{insert,update,delete}` | `after` each, on `transactions`, `deferrable initially deferred`, only for rows with a `transfer_group_id` | Enforce `transactions_transfer_group_balanced` at commit |
 | `goal_contributions_currency_matches_goal` | `before insert or update of goal_id, currency` on `goal_contributions` | Enforces `goal_contributions_currency_matches_goal`, reading the goal `for share` (M6-B01) |
 | `goals_currency_locked_when_contributed` | `before update of currency` on `goals` | The other half of `goal_contributions_currency_matches_goal` (M6-B01) |
-| `goal_contributions_sync_achieved` | `after insert or update of goal_id, amount_minor or delete` on `goal_contributions` | *M6-B06 (planned as `goals_mark_achieved`).* Locks the goal, re-sums its contributions, and moves an `active` goal to `achieved` when they reach the target and an `achieved` goal back to `active` when they fall below. Stamps `achieved_at` the first time; never clears it — the goal *was* reached. `paused` and `archived` are the user's and are left alone (only the stamp is set). Not security definer |
+| `goal_contributions_sync_achieved` | `after insert or update of goal_id, amount_minor or delete` on `goal_contributions` | *M6-B06 (planned as `goals_mark_achieved`).* Locks the goal, re-sums its contributions, and moves an `active` goal to `achieved` when they reach the target and an `achieved` goal back to `active` when they fall below. Stamps `achieved_at` the first time; never clears it — the goal *was* reached. `paused` and `archived` are the user's and are left alone (only the stamp is set). Steps aside on a `delete` by a role that cannot read `goals` — the cascade when GoTrue deletes a user as `supabase_auth_admin`, where the goal is going too (`20261214100000`, as the transfer-group check does) — or no user who ever contributed could delete their account. Not security definer |
 | `goals_sync_achieved_on_target` | `before insert or update of target_amount_minor, status, achieved_at` on `goals` | *M6-B06.* Owns `achieved_at`: a new goal starts with none (and cannot be created `achieved`), and an update keeps the stored stamp whatever the writer sent. The same status rule when the target or status changes: raising the target reopens an achieved goal, lowering it to the saved amount achieves an active one, and a status written directly is held to the saved amount. Both triggers share `goal_status_for_saved` |
 
 ```sql
@@ -1026,6 +1046,10 @@ view, the two achieved-state triggers, and the currency guard re-created to
 lock the goal `for no key update` instead of `for share` — the achieved
 trigger updates the goal after the insert, and two concurrent contributions
 each holding a share lock would deadlock waiting to update it.
+`20261214110000_goal_contribution_with_transfer.sql` (M6-F03) adds
+`add_goal_contribution_with_transfer(...)` and replaces
+`goal_contributions_transaction_idx` with the unique
+`goal_contributions_transaction_unique`.
 
 Three ordering rules that are non-obvious and cost real time when broken:
 

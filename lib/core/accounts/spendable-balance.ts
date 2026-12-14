@@ -14,18 +14,40 @@ import { assertSameCurrency, sumMinor } from '../money/arithmetic';
 import type { Minor } from '../money/parse';
 import type { Account } from '../types';
 
+/** The fields the spendable filter and sum read; a full Account satisfies it. */
+export type SpendableAccountFields = Pick<
+  Account,
+  'archivedAt' | 'excludeFromSafeToSpend' | 'currency' | 'balanceMinor'
+>;
+
+/**
+ * The accounts that count: active and not excluded from Safe to Spend, in
+ * input order. Throws MixedCurrencyError if one is not in `currency`.
+ * Safe to Spend lists these as CurrentBalance's contributions.
+ */
+export function spendableAccounts<T extends SpendableAccountFields>(
+  accounts: readonly T[],
+  currency: string,
+): T[] {
+  const counted = accounts.filter(
+    (account) => account.archivedAt === null && !account.excludeFromSafeToSpend,
+  );
+  assertSameCurrency(currency, counted, 'spendable balance');
+  return counted;
+}
+
 /**
  * Sums active accounts that are not excluded from Safe to Spend. Throws
  * MixedCurrencyError if a counted account is not in `currency`, the user's
  * profile currency.
  */
 export function spendableBalanceMinor(
-  accounts: readonly Account[],
+  accounts: readonly SpendableAccountFields[],
   currency: string,
 ): Minor {
-  const counted = accounts.filter(
-    (account) => account.archivedAt === null && !account.excludeFromSafeToSpend,
+  return sumMinor(
+    spendableAccounts(accounts, currency).map(
+      (account) => account.balanceMinor,
+    ),
   );
-  assertSameCurrency(currency, counted, 'spendable balance');
-  return sumMinor(counted.map((account) => account.balanceMinor));
 }

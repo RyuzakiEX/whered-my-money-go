@@ -164,10 +164,10 @@ async function profileCurrency(ctx: Context): Promise<Step<SupportedCurrency>> {
 async function ownedGoal(
   ctx: Context,
   id: string,
-): Promise<Step<{ currency: SupportedCurrency }>> {
+): Promise<Step<{ currency: SupportedCurrency; accountId: string | null }>> {
   const { data, error } = await ctx.supabase
     .from('goals')
-    .select('currency')
+    .select('currency, account_id')
     .eq('id', id)
     .eq('user_id', ctx.userId)
     .maybeSingle();
@@ -177,10 +177,14 @@ async function ownedGoal(
   if (!data) return { failure: GOAL_NOT_FOUND };
   // The column's check allows only supported currencies.
   if (!isSupportedCurrency(data.currency)) return { failure: GOAL_NOT_FOUND };
-  return { value: { currency: data.currency } };
+  return { value: { currency: data.currency, accountId: data.account_id } };
 }
 
-// The unique index's name is in a 23505's message.
+// A unique index's name is in a 23505's message.
+const isTransactionTaken = (error: { code: string; message: string }) =>
+  error.code === '23505' &&
+  error.message.includes('goal_contributions_transaction_unique');
+
 const isDuplicate = (error: { code: string; message: string }) =>
   error.code === '23505' && error.message.includes('goals_unique_name');
 
@@ -299,10 +303,14 @@ export async function deleteGoal(
 }
 
 /**
- * Adds a contribution in the goal's currency, optionally linked to one of the
- * user's own transactions — re-verified here even though the cross-table
- * policy also refuses another user's. Recording a new money movement from an
- * account (`accountId`) is M6-F03's and is refused until then.
+ * Adds a contribution in the goal's currency. Three shapes:
+ * - on its own: the user set money aside somewhere we don't track;
+ * - linked to one of the user's own transactions (re-verified here even though
+ *   the cross-table policy also refuses another user's), in the goal's
+ *   currency, and not already backing a contribution;
+ * - with `accountId` (M6-F03): the money moved from that account into
+ *   `toAccountId`, or the goal's own account — recorded as a transfer, written
+ *   with the contribution in one database call.
  */
 export async function addContribution(
   input: unknown,
@@ -329,19 +337,42 @@ export async function addContribution(
     parsed.data;
 
   if (accountId !== null) {
-    return fieldError('accountId', GOAL_MESSAGES.accountMovementUnavailable);
+    const toAccountId = parsed.data.toAccountId ?? owned.value.accountId;
+    if (toAccountId === null) {
+      return fieldError('toAccountId', GOAL_MESSAGES.toAccountRequired);
+    }
+    if (toAccountId === accountId) {
+      return fieldError('toAccountId', GOAL_MESSAGES.sameAccount);
+    }
+    return contributeWithTransfer(ctx, {
+      goalId,
+      currency,
+      amountMinor,
+      occurredOn,
+      note,
+      fromAccountId: accountId,
+      toAccountId,
+    });
   }
 
   if (transactionId !== null) {
     const { data, error } = await ctx.supabase
       .from('transactions')
-      .select('id')
+      .select('currency')
       .eq('id', transactionId)
       .eq('user_id', ctx.userId)
       .maybeSingle();
     if (error)
       return unexpected(ctx, 'goal.transaction_read_failed', error.code);
     if (!data) return TRANSACTION_NOT_FOUND;
+    // The contribution counts in the goal's currency: a linked movement in
+    // another one would make the goal's progress disagree with the ledger.
+    if (data.currency !== currency) {
+      return fieldError(
+        'transactionId',
+        GOAL_MESSAGES.transactionCurrency(currency),
+      );
+    }
   }
 
   const { data, error } = await ctx.supabase
@@ -358,6 +389,9 @@ export async function addContribution(
     .select('id')
     .single();
   if (error) {
+    if (isTransactionTaken(error)) {
+      return fieldError('transactionId', GOAL_MESSAGES.transactionTaken);
+    }
     // The goal or transaction vanished between the re-check and the write.
     if (error.code === '42501' || error.code === '23503') {
       const still = await ownedGoal(ctx, goalId);
@@ -366,11 +400,21 @@ export async function addContribution(
     }
     return unexpected(ctx, 'goal.contribution_write_failed', error.code);
   }
-  // Read after the write, not embedded in it: PostgREST's insert-and-select
-  // is one statement, whose read does not see the achieved trigger's update.
-  // The contribution is already saved, so a failed read still answers ok —
-  // with the status unknown — rather than inviting a retry that would count
-  // the money twice.
+  return contributed(ctx, data.id, goalId);
+}
+
+/**
+ * Reads the goal's status after a contribution and answers ok. Read after the
+ * write, not embedded in it: PostgREST's insert-and-select is one statement,
+ * whose read does not see the achieved trigger's update. The contribution is
+ * already saved, so a failed read still answers ok — with the status unknown —
+ * rather than inviting a retry that would count the money twice.
+ */
+async function contributed(
+  ctx: Context,
+  id: string,
+  goalId: string,
+): Promise<ActionResult<ContributionResult>> {
   const after = await ctx.supabase
     .from('goals')
     .select('status')
@@ -389,7 +433,101 @@ export async function addContribution(
   return succeeded(
     ctx,
     'goal.contribution_added',
-    { id: data.id, goalId, goalStatus: status.success ? status.data : null },
+    { id, goalId, goalStatus: status.success ? status.data : null },
     revalidateForGoalContribution,
   );
 }
+
+interface TransferContribution {
+  goalId: string;
+  currency: SupportedCurrency;
+  amountMinor: number;
+  occurredOn: string;
+  note: string | null;
+  fromAccountId: string;
+  toAccountId: string;
+}
+
+/**
+ * The accounts a transfer contribution names, re-checked with field errors
+ * the sheet can show: each is the user's (another user's reads as missing),
+ * active, and in the goal's currency. The database function re-checks the
+ * same, since it is callable directly.
+ */
+async function checkTransferAccounts(
+  ctx: Context,
+  t: TransferContribution,
+): Promise<ActionResult<never> | null> {
+  const { data, error } = await ctx.supabase
+    .from('accounts')
+    .select('id, currency, archived_at')
+    .in('id', [t.fromAccountId, t.toAccountId])
+    .eq('user_id', ctx.userId);
+  if (error) return unexpected(ctx, 'goal.account_read_failed', error.code);
+  for (const [field, id] of [
+    ['accountId', t.fromAccountId],
+    ['toAccountId', t.toAccountId],
+  ] as const) {
+    const account = data.find((row) => row.id === id);
+    if (!account) return fieldError(field, GOAL_MESSAGES.accountInvalid);
+    if (account.archived_at !== null) {
+      return fieldError(field, GOAL_MESSAGES.accountArchived);
+    }
+    if (account.currency !== t.currency) {
+      return fieldError(field, GOAL_MESSAGES.accountCurrency(t.currency));
+    }
+  }
+  return null;
+}
+
+/**
+ * A contribution that moved real money (M6-F03): a transfer between two of
+ * the user's accounts and the contribution linked to its out leg, written in
+ * one database call so neither can exist without the other.
+ */
+async function contributeWithTransfer(
+  ctx: Context,
+  t: TransferContribution,
+): Promise<ActionResult<ContributionResult>> {
+  const refused = await checkTransferAccounts(ctx, t);
+  if (refused) return refused;
+
+  const { data, error } = await ctx.supabase.rpc(
+    'add_goal_contribution_with_transfer',
+    {
+      p_goal_id: t.goalId,
+      p_from_account_id: t.fromAccountId,
+      p_to_account_id: t.toAccountId,
+      p_amount_minor: t.amountMinor,
+      p_occurred_on: t.occurredOn,
+      ...(t.note === null ? {} : { p_note: t.note }),
+    },
+  );
+  if (error) {
+    // Something changed between the re-checks and the call (P0002: a goal or
+    // account gone; 23514: one archived): the re-checks name it.
+    if (error.code === 'P0002' || error.code === '23514') {
+      const goal = await ownedGoal(ctx, t.goalId);
+      if ('failure' in goal) return goal.failure;
+      const explained = await checkTransferAccounts(ctx, t);
+      if (explained) return explained;
+    }
+    return unexpected(ctx, 'goal.contribution_write_failed', error.code);
+  }
+  const written = transferContributionSchema.safeParse(data);
+  if (!written.success) {
+    // Unreachable while the function returns what it wrote. If it did not,
+    // the ids are unknown, and the caller must not be told it succeeded
+    // (createTransfer's rule). It is logged, so the row can be found.
+    return unexpected(ctx, 'goal.contribution_write_unconfirmed', 'shape');
+  }
+  return contributed(ctx, written.data.contribution_id, t.goalId);
+}
+
+/** What add_goal_contribution_with_transfer returns. */
+const transferContributionSchema = z.object({
+  contribution_id: z.uuid(),
+  transfer_group_id: z.uuid(),
+  out_id: z.uuid(),
+  in_id: z.uuid(),
+});
