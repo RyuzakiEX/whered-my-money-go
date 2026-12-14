@@ -23,11 +23,11 @@ cannot be demonstrated, it was scoped wrong.
 | **M3** | [Transactions & Categories](backlog/m3-transactions-and-categories.md) | `██████████` | 16/16 | 100% | done |
 | **M4** | [Dashboard Core](backlog/m4-dashboard-core.md) | `██████████` | 10/10 | 100% | done |
 | **M5** | [Budgets](backlog/m5-budgets.md) | `██████████` | 10/10 | 100% | done |
-| **M6** | [Savings Goals](backlog/m6-goals.md) | `█████████░` | 9/10 | 90% | in progress |
+| **M6** | [Savings Goals](backlog/m6-goals.md) | `██████████` | 10/10 | 100% | done |
 | **M7** | [Safe to Spend ⭐](backlog/m7-safe-to-spend.md) | `░░░░░░░░░░` | 0/10 | 0% | not started |
 | **M8** | [Money Timeline ⭐](backlog/m8-money-timeline.md) | `░░░░░░░░░░` | 0/13 | 0% | not started |
 | **M9** | [MVP Hardening & Launch](backlog/m9-mvp-hardening-and-launch.md) | `███░░░░░░░` | 4/15 | 27% | in progress |
-| | **MVP total** | `███████░░░` | **86/121** | **71%** | |
+| | **MVP total** | `███████░░░` | **87/121** | **72%** | |
 
 ## Contents
 
