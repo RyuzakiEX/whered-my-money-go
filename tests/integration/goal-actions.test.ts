@@ -139,8 +139,10 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
+  // Throws: a user that cannot be deleted is a bug (one hid here once).
   for (const id of users) {
-    await admin.auth.admin.deleteUser(id);
+    const { error } = await admin.auth.admin.deleteUser(id);
+    if (error) throw error;
   }
 });
 
@@ -718,5 +720,46 @@ describe('addContribution', () => {
         fields: { goalId: [GOAL_MESSAGES.goalRequired] },
       },
     });
+  });
+});
+
+describe('deleting the user', () => {
+  // GoTrue deletes from auth.users as supabase_auth_admin, which has no
+  // privilege on goals. The cascade removes the user's contributions and the
+  // achieved trigger fires as that role: it must step aside, or no user who
+  // ever contributed to a goal could delete their account.
+  it('still lets a user with goal contributions be deleted', async () => {
+    const leaver = await createUser();
+    const goalId = await goal(leaver.id, 1_000);
+    const { error: insertError } = await admin
+      .from('goal_contributions')
+      .insert([
+        {
+          user_id: leaver.id,
+          goal_id: goalId,
+          amount_minor: 400,
+          currency: 'PHP',
+          occurred_on: '2026-12-01',
+        },
+        {
+          user_id: leaver.id,
+          goal_id: goalId,
+          amount_minor: 600,
+          currency: 'PHP',
+          occurred_on: '2026-12-02',
+        },
+      ]);
+    if (insertError) throw insertError;
+    expect((await goalRow(goalId))?.status).toBe('achieved');
+
+    const { error } = await admin.auth.admin.deleteUser(leaver.id);
+    expect(error).toBeNull();
+    users.splice(users.indexOf(leaver.id), 1);
+    const left = await admin
+      .from('goal_contributions')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', leaver.id);
+    expect(left.count).toBe(0);
+    expect(await goalRow(goalId)).toBeNull();
   });
 });

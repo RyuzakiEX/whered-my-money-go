@@ -475,6 +475,37 @@ interface SafeToSpendResult {
 export function computeSafeToSpend(input: SafeToSpendInput): SafeToSpendResult;
 ```
 
+### As built (M7-B01)
+
+`lib/core/safe-to-spend/compute.ts` implements the contract above, with these
+differences (types in `lib/core/safe-to-spend/types.ts`):
+
+- **No `status` yet, and no `receivedIncomeThisPeriodMinor`.** Both serve only
+  the [status band](#status-bands), which is M7-B02's; it adds them.
+- **Accounts are `Pick<Account, …>`** — `name` (the label), `currency` and
+  `archivedAt` included — because `CurrentBalance` *is*
+  `spendableBalanceMinor`, the accounts total, which currency-checks and skips
+  archived accounts. Its filter is exported as `spendableAccounts`, which lists
+  the contributions, so the lines and the total use one rule.
+- **`plannedSavings` replaces `goals`.** It is `computePlannedSavings(...).perGoal`
+  ([goal-projection.md](goal-projection.md#plannedsavings--the-term-safe-to-spend-consumes))
+  passed through unchanged; an entry reserving `0` (met, inactive, past due)
+  gets no contribution line. A negative entry throws.
+- **Each `ScheduledItem` carries `currency`**, checked like an account's: the
+  query converts or refuses, and `lib/core` asserts
+  ([money-and-rounding.md](money-and-rounding.md#single-currency-per-user)).
+- **`sourceKind` decides the start of the horizon.** A `transaction` counts
+  only when dated after `today` (one dated today is actual); a `recurring`
+  occurrence counts from `today`. Dedupe against actuals is the caller's: no
+  recurrence engine exists yet, and the input is already deduplicated.
+- **`Contribution` is named `SafeToSpendContribution`**, since
+  [the glossary](../product/glossary.md) already uses *contribution* for goals.
+- **The horizon must start on `today`** and end on or after it; otherwise
+  `InvalidHorizonError`. A non-positive scheduled amount or an incoming debt
+  payment throws `InvalidSafeToSpendInputError` (its parent class).
+- Dated contributions are ordered by date, ties in input order; accounts and
+  goals keep input order.
+
 ### Why the result is a breakdown, not a number
 
 Spec §9's whole premise is that a bare balance is unhelpful. Replacing it with a
@@ -585,11 +616,11 @@ September month-end horizon:
 | **total** | | **`2_350_000`** | **= ₱23,500** |
 
 ```typescript
-// tests/unit/safe-to-spend/spec-s9.test.ts
+// tests/unit/core/safe-to-spend/compute.test.ts
 it('reproduces spec §9 exactly', () => {
   const result = computeSafeToSpend(STS_FIXTURE_SPEC_S9);
   expect(result.totalMinor).toBe(2_350_000);   // ₱23,500
-  expect(result.status).toBe('green');         // > 0.15 × 15,000_00
+  expect(result.status).toBe('green');         // > 0.15 × 15,000_00 (M7-B02)
   expect(sumTerms(result.terms)).toBe(result.totalMinor);
 });
 ```
@@ -609,7 +640,7 @@ The status is green because ₱23,500 > 0.15 × ₱15,000 = ₱2,250.
 | `STS_FIXTURE_CREDIT_CARD_DEBT` | Card balance −₱8,500 reduces `currentBalance` |
 | `STS_FIXTURE_TRANSFER` | An own-account transfer changes nothing |
 | `STS_FIXTURE_MIXED_CURRENCY` | Throws `MixedCurrencyError` |
-| `STS_FIXTURE_MONTH_END` | `today = periodEnd`: a three-day horizon still computes correctly |
+| `STS_FIXTURE_MONTH_END` | `today = 2026-09-28`: a three-day horizon still computes correctly (a separate test covers `today = periodEnd`) |
 
 Coverage floor for `lib/core/safe-to-spend/**` is **95%** — higher than the 90%
 that applies to the rest of `lib/core`. This is the number the product is named
