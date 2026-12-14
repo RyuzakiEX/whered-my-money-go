@@ -19,11 +19,12 @@ import { budgetPeriodOf, shiftPeriod } from '@/lib/core/budgets/period';
 import {
   projectGoal,
   TRAILING_PERIODS,
-  type GoalProjectionResult,
   type ProjectionContribution,
 } from '@/lib/core/goals';
 import type { SupportedCurrency } from '@/lib/core/money/currency';
-import type { Goal } from '@/lib/core/types';
+import type { GoalListItem } from '@/lib/core/types';
+
+export type { GoalListItem };
 import {
   CONTRIBUTION_WINDOW_COLUMNS,
   GOAL_COLUMNS,
@@ -43,14 +44,6 @@ import { todayIn } from '@/lib/utils/today';
  * evidence — so listGoals throws instead.
  */
 export const READ_LIMIT = 1000;
-
-export interface GoalListItem {
-  readonly goal: Goal;
-  /** Position, requirement, observed rate and projection: computed, not to be recomputed. */
-  readonly projection: GoalProjectionResult;
-  /** For the delete confirmation: how many contributions go with the goal. */
-  readonly contributionCount: number;
-}
 
 export interface GoalsView {
   /** The user's local today: every projection is as of this date. */

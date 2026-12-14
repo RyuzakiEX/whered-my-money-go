@@ -8,6 +8,7 @@
  * (docs/architecture/source-structure.md).
  */
 
+import type { GoalProjectionResult } from './goals/projection';
 import type { SupportedCurrency } from './money/currency';
 import type { Minor } from './money/parse';
 
@@ -435,4 +436,17 @@ export interface PlannedSavingsEntry {
   readonly contributedThisPeriodMinor: Minor;
   /** `max(0, effective − contributed)`. Never negative. */
   readonly plannedMinor: Minor;
+}
+
+/**
+ * One goal on the goals page (M6-B06's listGoals): the goal with its derived
+ * saved amount, its projection, and how many contributions a delete would
+ * remove. Everything a card shows, computed.
+ */
+export interface GoalListItem {
+  readonly goal: Goal;
+  /** Position, requirement, observed rate and projection: never recomputed. */
+  readonly projection: GoalProjectionResult;
+  /** For the delete confirmation: how many contributions go with the goal. */
+  readonly contributionCount: number;
 }
