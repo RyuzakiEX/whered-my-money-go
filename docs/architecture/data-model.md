@@ -780,6 +780,26 @@ budget's progress; categories in the result with no budget are the page's
 "unbudgeted spending" list. Security invoker, filters on `auth.uid()`,
 executable by `authenticated` only.
 
+### `safe_to_spend_schedule(...)` — what is already committed
+
+M7-B04. The same shape of function again, for Safe to Spend: it takes
+`p_today`, `p_period_start` and `p_period_end` and returns **one jsonb value**:
+
+- `scheduled`: each item that will move a spendable account (active, not
+  excluded) after `p_today` and up to `p_period_end`: future-dated income and
+  expenses, and transfers out into an account that is not spendable.
+- `received_income`: income already in spendable accounts this period, per
+  currency, for the status band.
+- `later_contributions`: every goal contribution dated after `p_today`, with
+  `charged_minor`, how much of it one of the outgoing items already carries. The
+  caller does not reserve that part again, and does not count the rest as saved.
+
+**Future-dated transactions stand in for the V2 recurrence engine.**
+`account_balances` counts `occurred_on <= today` and this counts
+`occurred_on > today`, so a row is on exactly one side
+([safe-to-spend.md](../domain/safe-to-spend.md#the-mvp-degradation-path)).
+Security invoker, filters on `auth.uid()`, executable by `authenticated` only.
+
 ### `copy_budgets(...)` — copy last month
 
 M5-B06. Copies the caller's budgets of `p_from` into `p_to` in **one function
@@ -1026,6 +1046,7 @@ lands, so a backend task is unambiguous about which file it creates. Protocol:
 | `0014_goals.sql` | [M6](../../tasks/backlog/m6-goals.md) | `goals` **without** `current_amount`, RLS, indexes, trigger | 0005 |
 | `0015_goal_contributions.sql` | M6 | `goal_contributions`, RLS (incl. cross-table `goal_id` check), `goal_contributions_goal_occurred_idx` | 0014, 0008 |
 | `0016_goal_progress_view.sql` | M6 | `goal_progress` view, `goals_mark_achieved` trigger | 0015 |
+| `0016b_safe_to_spend_schedule.sql` | [M7](../../tasks/backlog/m7-safe-to-spend.md) (M7-B04) | `safe_to_spend_schedule(...)`: scheduled movements of spendable accounts, received income, and the goal contributions they carry, security invoker | 0015 |
 | `0017_audit_log.sql` | [M8](../../tasks/backlog/m9-mvp-hardening-and-launch.md) | `audit_log`, insert-only RLS, index. Empty in MVP | 0003 |
 | `0018_performance_indexes.sql` | M8 | Any index the 5,000-transaction seed benchmark in [M4](../../tasks/backlog/m4-dashboard-core.md) proves necessary. Deliberately last, and deliberately evidence-driven | all |
 
