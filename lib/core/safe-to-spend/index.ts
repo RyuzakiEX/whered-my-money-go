@@ -1,8 +1,11 @@
 export {
-  computeSafeToSpend,
-  InvalidHorizonError,
-  InvalidSafeToSpendInputError,
-} from './compute';
+  GREEN_BUFFER_PERCENT,
+  SAFE_TO_SPEND_STATUSES,
+  safeToSpendStatus,
+  type SafeToSpendStatus,
+} from './bands';
+export { computeSafeToSpend } from './compute';
+export { InvalidHorizonError, InvalidSafeToSpendInputError } from './errors';
 export {
   SAFE_TO_SPEND_TERM_KEYS,
   type SafeToSpendAccount,

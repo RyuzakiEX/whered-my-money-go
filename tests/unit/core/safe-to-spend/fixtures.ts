@@ -70,6 +70,7 @@ export function input(
     accounts: [],
     scheduled: [],
     plannedSavings: [],
+    receivedIncomeThisPeriodMinor: 0,
     ...overrides,
   };
 }
@@ -159,8 +160,8 @@ export const STS_FIXTURE_NEGATIVE = input({
 });
 
 /**
- * Total exactly 0.15 × period income: ₱10,000 expected, so ₱1,500. The band
- * assertion (amber, since green needs strictly greater) is M7-B02's.
+ * Total exactly 0.15 × period income: ₱10,000 expected, so ₱1,500. Amber,
+ * since green needs strictly greater (bands.test.ts).
  */
 export const STS_FIXTURE_AMBER_BOUNDARY = input({
   accounts: [account({ balanceMinor: 500_000 })],
@@ -170,7 +171,7 @@ export const STS_FIXTURE_AMBER_BOUNDARY = input({
   ],
 });
 
-/** Total exactly 0. The band assertion (red, not amber) is M7-B02's. */
+/** Total exactly 0: red, not amber (bands.test.ts). */
 export const STS_FIXTURE_RED_BOUNDARY = input({
   accounts: [account({ balanceMinor: 1_850_000 })],
   scheduled: [RENT, INTERNET, ELECTRICITY],
