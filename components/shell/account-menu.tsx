@@ -24,10 +24,13 @@ import {
 export function AccountMenu({
   name,
   email,
+  demo = false,
   signOutAction,
 }: {
   name: string;
   email: string;
+  /** A demo user has no email, and logging out ends the demo for good. */
+  demo?: boolean;
   /** A sign-out Server Action, passed in: components may not import lib/server. */
   signOutAction: () => Promise<void>;
 }) {
@@ -57,7 +60,7 @@ export function AccountMenu({
           container={container}
         >
           <DropdownMenuLabel className="truncate font-normal text-muted-foreground">
-            {email}
+            {demo ? 'Sample data, just for you' : email}
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
           <DropdownMenuItem asChild>
@@ -71,7 +74,16 @@ export function AccountMenu({
             <DropdownMenuItem asChild>
               <button type="submit" className="w-full">
                 <LogOutIcon aria-hidden />
-                Log out
+                {demo ? (
+                  <span className="flex flex-col items-start">
+                    End demo
+                    <span className="text-muted-foreground">
+                      You can’t come back to it
+                    </span>
+                  </span>
+                ) : (
+                  'Log out'
+                )}
               </button>
             </DropdownMenuItem>
           </form>

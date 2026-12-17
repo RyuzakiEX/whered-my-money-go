@@ -637,7 +637,7 @@ application logs are in [observability.md](observability.md#audit-log).
 | Column | Type | Null | Default | Notes |
 |---|---|---|---|---|
 | `id` | `bigint` | no | `generated always as identity` | Ordered append-only log; a UUID would lose insertion order, which is the point of a log. The only non-UUID PK in the schema |
-| `user_id` | `uuid` | yes | — | FK → `auth.users(id) on delete set null`. **Nullable and `set null`**: an audit record of a deleted account's actions must survive the deletion, or the log is useless for exactly the incident it exists for |
+| `user_id` | `uuid` | yes | — | FK → `auth.users(id) on delete set null`. **Nullable and `set null`**: an audit record of a deleted account's actions must survive the deletion, or the log is useless for exactly the incident it exists for. Expired demo users are the one exception ([Demo accounts](#demo-accounts)) |
 | `actor_id` | `uuid` | yes | `null` | Who performed the action. Equals `user_id` today; differs once V3 adds shared household budgets |
 | `action` | `text` | no | — | `<entity>.<verb>` — `account.created`, `goal.deleted`, `auth.password_reset_requested`. Text rather than an enum: audit vocabulary grows continuously, and an `alter type` per new event is friction that discourages logging |
 | `entity_type` | `text` | yes | `null` | `account`, `budget`, `goal`, `transaction` |
@@ -688,6 +688,27 @@ The functions, none of which a client can call except the last:
   the one way a client reads the table. The newest date that has
   **all three** currencies, as `{ rate_date, per_eur: { PHP: "69.2920000000", … } }`
   — rates as **strings**, so none passes through a JavaScript float.
+
+## Demo accounts
+
+M9-B13. A demo user is an `auth.users` row with `is_anonymous`; there is no
+demo table and no demo column. Besides the `limit_demo_users` [trigger](#triggers),
+two functions in `20261219090000_demo_accounts.sql`:
+
+- **`seed_demo_data(p_today)`** — `authenticated`, `security invoker`. Fills the
+  calling **anonymous** user's empty account: five accounts, six months of
+  transactions, transfers, budgets and goals, dated relative to `p_today`, with
+  fixed monthly items up to 30 days ahead. All or nothing. Refuses a registered
+  user (`42501`) and a demo that already has accounts (`55000`).
+- **`delete_expired_demo_users()`** — hourly at `:47` by `pg_cron` (job
+  `delete-expired-demo-users`); no client may call it. Deletes anonymous users
+  with no email created over 24 hours ago, and their `audit_log` rows, which
+  would otherwise outlive them. One at a time: a demo that cannot be deleted
+  raises a warning and does not hold up the rest.
+
+`20261219080000_transfer_balance_per_owner.sql` goes with them: the transfer
+balance check now counts only the owner's legs, because group ids can repeat
+across users and the cleanup's role sees everyone's.
 
 ## Derived views
 
@@ -980,6 +1001,7 @@ Not created, deliberately:
 |---|---|---|
 | `set_updated_at` | `before update` on every table with `updated_at` | One shared `public.set_updated_at()` function. **Trigger, not application code**: `updated_at` set in the Server Action is wrong the first time anyone writes from a migration, a seed script, or the SQL editor — and it is exactly the column you need to trust while debugging |
 | `on_auth_user_created` | `after insert` on `auth.users` | Creates the `profiles` row (currency `PHP`, timezone `Asia/Manila`) and seeds spec §7's default categories. See [rls-policies.md](rls-policies.md#profile-creation) — this is the one place a `security definer` function is justified, and it must `set search_path = ''` |
+| `limit_demo_users` | `before insert` on `auth.users`, only when `is_anonymous` | *M9-B13.* Refuses a new demo user while 300 exist. `security definer`, because it runs inside Auth's insert. See [T11](../security/security-model.md#t11--abuse-of-demo-accounts) |
 | `budgets_category_must_be_expense` | `before insert or update` on `budgets` | Enforces `budgets_expense_categories_only` |
 | `transactions_category_type_guard` | `before insert or update` on `transactions` | Enforces `transactions_category_type_matches`. Reads the category `for share` (M3-B08), so the category's type cannot change until the transaction commits |
 | `categories_type_locked_when_used` | `before update of type` on `categories` | Enforces `categories_type_locked_when_used` |

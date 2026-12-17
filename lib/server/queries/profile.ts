@@ -19,6 +19,8 @@ export interface Profile {
   displayName: string | null;
   currency: SupportedCurrency;
   timezone: string;
+  /** A temporary demo user (M9-B13): no email, deleted after 24 hours. */
+  isDemo: boolean;
 }
 
 /**
@@ -54,6 +56,7 @@ export const getProfile = cache(async (): Promise<Profile | null> => {
     currency: data.currency as SupportedCurrency,
     // A zone the database accepts but ICU does not reads as the default.
     timezone: usableTimeZone(data.timezone),
+    isDemo: claims.is_anonymous === true,
   };
 });
 

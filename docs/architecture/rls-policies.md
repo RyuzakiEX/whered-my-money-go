@@ -419,6 +419,13 @@ client can reach the `net` schema (PostgREST exposes `public` and
 created after its request, with every rate inside its currency's plausible band.
 `supabase/tests/rls/exchange_rates_test.sql` proves each refusal.
 
+### Demo (anonymous) users
+
+A demo user (M9-B13) signs in without an email but is **not** the `anon` role:
+Supabase gives them `authenticated` and their own `auth.uid()`. No policy
+mentions them, because none needs to: each `user_id = auth.uid()` isolates them
+like anyone else. `supabase/tests/rls/demo_accounts_test.sql` proves it.
+
 ### Summary
 
 | Table | select | insert | update | delete | Cross-table checks on write |
@@ -566,14 +573,16 @@ described above.
 everything: the function sees exactly what the caller sees, RLS applies
 normally.
 
-Two functions in the schema need `security definer`, both justified:
+These functions need `security definer`, each justified:
 
 | Function | Why it must be `definer` |
 |---|---|
 | `handle_new_user()` | Triggered on `auth.users` insert. It writes to `public.profiles` and `public.categories` at a moment when there is no authenticated session — `auth.uid()` is null during sign-up, so no `invoker` policy could match |
+| `latest_exchange_rates()` | The one way a client reads `exchange_rates`, which has no policy ([above](#exchange_rates)) |
+| `limit_demo_users()` | Counts anonymous users from inside Auth's insert into `auth.users`. Takes no input and returns only a refusal (M9-B13) |
 | `prune_audit_log()` (V2) | Deletes from a table with no `delete` policy, by design |
 
-Adding a third requires an explicit review, a comment in the migration
+Adding another requires an explicit review, a comment in the migration
 explaining why RLS cannot express the requirement, and a `CODEOWNERS`-flagged
 change. "It was easier" is not a reason; a policy that is hard to write usually
 means the data model is wrong.

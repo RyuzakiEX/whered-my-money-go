@@ -13,10 +13,12 @@ import type { ReactNode } from 'react';
 import { AccountMenu } from '@/components/shell/account-menu';
 import { AddTransactionButton } from '@/components/shell/add-transaction-button';
 import { AddTransactionProvider } from '@/components/transactions/add-transaction-provider';
+import { DemoBanner } from '@/components/shell/demo-banner';
 import { MobileNav } from '@/components/shell/mobile-nav';
 import { SidebarNav } from '@/components/shell/sidebar-nav';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
 import { signOut } from '@/lib/server/actions/auth';
+import { endDemo } from '@/lib/server/actions/demo';
 import { listAccounts } from '@/lib/server/queries/accounts';
 import { listCategories } from '@/lib/server/queries/categories';
 import { displayNameOf, getProfile } from '@/lib/server/queries/profile';
@@ -35,6 +37,12 @@ async function signOutFromForm(): Promise<void> {
   await signOut();
 }
 
+/** Form action for the demo banner. endDemo redirects to /signup. */
+async function endDemoFromForm(): Promise<void> {
+  'use server';
+  await endDemo();
+}
+
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const [profile, accounts, categories, defaultAccountId] = await Promise.all([
     getProfile(),
@@ -50,6 +58,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     <AccountMenu
       name={displayNameOf(profile)}
       email={profile.email}
+      demo={profile.isDemo}
       signOutAction={signOutFromForm}
     />
   );
@@ -104,6 +113,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             </span>
             <ThemeToggle />
           </header>
+
+          {profile.isDemo ? <DemoBanner endAction={endDemoFromForm} /> : null}
 
           <main className="flex-1 p-6">{children}</main>
 
