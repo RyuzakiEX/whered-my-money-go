@@ -36,8 +36,16 @@ import { getProfile } from '@/lib/server/queries/profile';
 import { createServerSupabaseClient } from '@/lib/server/supabase/server';
 import { todayIn } from '@/lib/utils/today';
 
+/**
+ * Whether the figure has anything to count: no open account, only accounts
+ * left out of Safe to Spend, or at least one that counts. A 0 means something
+ * different in each.
+ */
+export type CountedAccounts = 'none' | 'all_excluded' | 'counted';
+
 export interface SafeToSpendInputView {
   readonly input: SafeToSpendInput;
+  readonly accounts: CountedAccounts;
   /**
    * The ECB rate date when any amount was converted from another currency
    * (ADR-0008); null when every amount was already in the profile's.
@@ -155,6 +163,12 @@ export async function getSafeToSpendInput(): Promise<SafeToSpendInputView | null
         ).map((r) => r.amountMinor),
       ),
     },
+    accounts:
+      counted.length > 0
+        ? 'counted'
+        : accounts.some((a) => a.archivedAt === null)
+          ? 'all_excluded'
+          : 'none',
     convertedAt: rates?.rateDate ?? null,
   };
 }
@@ -162,6 +176,7 @@ export async function getSafeToSpendInput(): Promise<SafeToSpendInputView | null
 export interface SafeToSpendView {
   /** The figure, its band, and the breakdown that explains it. */
   readonly result: SafeToSpendResult;
+  readonly accounts: CountedAccounts;
   /** The ECB rate date when any amount was converted; else null (ADR-0008). */
   readonly convertedAt: string | null;
 }
@@ -177,6 +192,7 @@ export const getSafeToSpend = cache(
     return (
       view && {
         result: computeSafeToSpend(view.input),
+        accounts: view.accounts,
         convertedAt: view.convertedAt,
       }
     );

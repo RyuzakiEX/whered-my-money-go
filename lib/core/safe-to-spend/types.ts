@@ -118,3 +118,19 @@ export interface SafeToSpendResult {
   readonly currency: SupportedCurrency;
   readonly horizon: SafeToSpendHorizon;
 }
+
+/** What the dashboard's card shows (M7-F01): the figure, or why there is none. */
+export type DashboardSafeToSpend =
+  | {
+      readonly kind: 'ready';
+      readonly result: SafeToSpendResult;
+      /** The ECB rate date when any amount was converted; else null. */
+      readonly convertedAt: string | null;
+    }
+  /** Nothing to add up yet: a ₱0 would look like a real figure. */
+  | { readonly kind: 'no_accounts' }
+  /** Every open account is left out of Safe to Spend: 0 by choice, not need. */
+  | { readonly kind: 'all_excluded' }
+  /** An amount needs an exchange rate and none is stored. */
+  | { readonly kind: 'unavailable' }
+  | { readonly kind: 'error' };

@@ -58,6 +58,8 @@ test.describe('spending breakdown on the demo seed', () => {
     // Recharts draws the first (largest) slice counter-clockwise from three
     // o'clock: click on the ring just above that point, not the box's
     // centre, which is the donut's hole.
+    // Unlike locator.click, a mouse click does not scroll to its target.
+    await donut.scrollIntoViewIfNeeded();
     const box = (await donut.boundingBox())!;
     const side = Math.min(box.width, box.height);
     await expect(async () => {

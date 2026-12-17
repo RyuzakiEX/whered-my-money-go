@@ -21,7 +21,7 @@ import { ConvertedNote } from '@/components/money/converted-note';
 import { GoalsWidget } from '@/components/dashboard/goals-widget';
 import { UpcomingSlot } from '@/components/dashboard/reserved-slots';
 import { RecentTransactions } from '@/components/dashboard/recent-transactions';
-import { SafeToSpendSlot } from '@/components/dashboard/safe-to-spend-slot';
+import { SafeToSpendCard } from '@/components/dashboard/safe-to-spend-card';
 import { CashFlowChart } from '@/components/charts/cash-flow-chart';
 import { CategoryBreakdown } from '@/components/charts/category-breakdown';
 import type { DateRangePreset } from '@/lib/core/dates/date-range';
@@ -31,6 +31,7 @@ import { getDashboardSummary } from '@/lib/server/queries/dashboard';
 import { getDashboardGoals } from '@/lib/server/queries/goals-overview';
 import { getOnboardingProgress } from '@/lib/server/queries/onboarding';
 import { getProfile } from '@/lib/server/queries/profile';
+import { getDashboardSafeToSpend } from '@/lib/server/queries/safe-to-spend-overview';
 
 export const metadata: Metadata = { title: 'Dashboard' };
 
@@ -46,19 +47,21 @@ export default async function DashboardPage({
   if (!profile) redirect('/auth/signout');
   const range = parseRange(params['range']);
 
-  const [summary, progress, budgetHealth, goals] = await Promise.all([
-    summaryOrNull(range),
-    getOnboardingProgress(),
-    getBudgetHealth(),
-    getDashboardGoals(),
-  ]);
+  const [safeToSpend, summary, progress, budgetHealth, goals] =
+    await Promise.all([
+      getDashboardSafeToSpend(),
+      summaryOrNull(range),
+      getOnboardingProgress(),
+      getBudgetHealth(),
+      getDashboardGoals(),
+    ]);
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
       <h1 tabIndex={-1} className="text-2xl font-semibold outline-none">
         Dashboard
       </h1>
-      <SafeToSpendSlot />
+      <SafeToSpendCard state={safeToSpend} />
       {progress ? <OnboardingChecklist progress={progress} /> : null}
       {summary ? (
         <>

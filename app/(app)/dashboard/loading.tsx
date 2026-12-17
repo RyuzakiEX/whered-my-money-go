@@ -2,6 +2,7 @@
 // the loaded page, so nothing shifts when the figures arrive.
 
 import { MetricTilesSkeleton } from '@/components/dashboard/metric-tiles';
+import { SafeToSpendCardSkeleton } from '@/components/dashboard/safe-to-spend-card';
 import { Skeleton } from '@/components/ui/skeleton';
 
 export default function DashboardLoading() {
@@ -14,6 +15,7 @@ export default function DashboardLoading() {
         Loading your dashboard…
       </span>
       <Skeleton className="h-8 w-36" />
+      <SafeToSpendCardSkeleton />
       <MetricTilesSkeleton />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="flex flex-col gap-4 rounded-xl p-4 ring-1 ring-foreground/10">

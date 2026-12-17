@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formatBucketLabel,
   formatInstantAsDate,
+  formatMonthDay,
 } from '@/lib/utils/format-date';
 
 /**
@@ -82,5 +83,16 @@ describe('formatMonthLabel and formatMonthName (M5-F01)', () => {
   it('refuses a date that is not one', async () => {
     const { formatMonthLabel } = await import('@/lib/utils/format-date');
     expect(() => formatMonthLabel('2026-02-30')).toThrow(RangeError);
+  });
+});
+
+describe('formatMonthDay', () => {
+  it('names the month and day, and never shifts a day', () => {
+    expect(formatMonthDay('2026-09-30')).toBe('September 30');
+    expect(formatMonthDay('2028-02-29')).toBe('February 29');
+  });
+
+  it('refuses what is not a date', () => {
+    expect(() => formatMonthDay('2026-02-30')).toThrow(RangeError);
   });
 });
