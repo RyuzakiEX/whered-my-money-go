@@ -47,6 +47,20 @@ export type Database = {
                   Relationships: [
                     
                   ]
+                },"audit_log": {
+                  Row: {
+                    "action": string,"actor_id": string | null,"entity_id": string | null,"entity_type": string | null,"id": number,"ip_hash": string | null,"metadata": NonNullable<Json>,"occurred_at": string,"user_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action": string,"actor_id"?: string | null,"entity_id"?: string | null,"entity_type"?: string | null,"id"?: never,"ip_hash"?: string | null,"metadata"?: NonNullable<Json>,"occurred_at"?: string,"user_id"?: string | null
+                  }
+                  Update: {
+                    "action"?: string,"actor_id"?: string | null,"entity_id"?: string | null,"entity_type"?: string | null,"id"?: never,"ip_hash"?: string | null,"metadata"?: NonNullable<Json>,"occurred_at"?: string,"user_id"?: string | null
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"budgets": {
                   Row: {
                     "amount_minor": number,"category_id": string,"created_at": string,"currency": string,"id": string,"period": Database["public"]['Enums']["budget_period"],"period_start": string,"updated_at": string,"user_id": string

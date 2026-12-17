@@ -90,7 +90,9 @@ for the formula that drives several of the choices below.
 DERIVED (views, never stored):
    account_balances     opening_balance_minor ± transaction legs → current
    goal_progress        sum(goal_contributions.amount_minor)     → saved
-   V2: audit_log        append-only, see §24 scope
+
+LOG (a table, references nothing it describes):
+   audit_log            append-only, see §24 scope
 ```
 
 Two things the diagram is making explicit, because both are easy to get wrong:
@@ -623,11 +625,13 @@ is added without rewriting the table.
 | `created_at` | `timestamptz` | no | `now()` | |
 | `updated_at` | `timestamptz` | no | `now()` | Trigger |
 
-### `audit_log` (V2 stub)
+### `audit_log`
 
-Spec §24 asks for "audit logging where appropriate". The MVP does not write to
-this table; M8 creates it empty so the shape is settled and RLS is correct
-before anything depends on it. Scope, retention, and the distinction from
+Spec §24 asks for "audit logging where appropriate". M7-B03 created the table
+with its first event: the `accounts_audit_exclusion` trigger records
+`account.exclusion_changed`, with the new value, whenever
+`accounts.exclude_from_safe_to_spend` changes, whoever writes it. The other
+events in scope are V2. Scope, retention, and the distinction from
 application logs are in [observability.md](observability.md#audit-log).
 
 | Column | Type | Null | Default | Notes |
@@ -953,7 +957,7 @@ exist "just in case" cost write throughput and buy nothing.
 | `goals_account_idx` | `(account_id) where account_id is not null` | The account's `set null` cascade |
 | `categories_user_type_idx` | `(user_id, type)` | Category pickers, which always filter by transaction type, and the settings list grouped by type. Not partial on `archived_at` (M3-B01): the settings list shows archived categories too, and `categories_unique_name` already leads with `user_id` |
 | `accounts_user_archived_idx` | `(user_id, archived_at)` | The account list and pickers, with or without archived accounts. `accounts_unique_name` also leads with `user_id`, so no `(user_id)`-only index |
-| `audit_log_user_occurred_idx` | `(user_id, occurred_at desc)` | V2 audit review |
+| `audit_log_user_occurred_idx` | `(user_id, occurred_at desc)` | A user's own log, newest first |
 
 Not created, deliberately:
 
@@ -1047,7 +1051,7 @@ lands, so a backend task is unambiguous about which file it creates. Protocol:
 | `0015_goal_contributions.sql` | M6 | `goal_contributions`, RLS (incl. cross-table `goal_id` check), `goal_contributions_goal_occurred_idx` | 0014, 0008 |
 | `0016_goal_progress_view.sql` | M6 | `goal_progress` view, `goals_mark_achieved` trigger | 0015 |
 | `0016b_safe_to_spend_schedule.sql` | [M7](../../tasks/backlog/m7-safe-to-spend.md) (M7-B04) | `safe_to_spend_schedule(...)`: scheduled movements of spendable accounts, received income, and the goal contributions they carry, security invoker | 0015 |
-| `0017_audit_log.sql` | [M8](../../tasks/backlog/m9-mvp-hardening-and-launch.md) | `audit_log`, insert-only RLS, index. Empty in MVP | 0003 |
+| `0017_audit_log.sql` | [M7](../../tasks/backlog/m7-safe-to-spend.md) (M7-B03, moved from M9) | `audit_log`, select and insert RLS only, index, and the `accounts_audit_exclusion` trigger | 0005 |
 | `0018_performance_indexes.sql` | M8 | Any index the 5,000-transaction seed benchmark in [M4](../../tasks/backlog/m4-dashboard-core.md) proves necessary. Deliberately last, and deliberately evidence-driven | all |
 
 *As built (M5):* `20261210090000_create_budgets.sql`,

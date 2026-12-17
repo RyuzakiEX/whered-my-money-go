@@ -200,8 +200,12 @@ to restate what the row already says.
 The table lives in Postgres precisely so it inherits RLS. An audit trail of
 someone's finances stored *outside* the access-control system would be a new
 disclosure risk rather than a control. Schema:
-[data-model.md](data-model.md). It is a V2 table; the scope is fixed now so
-`M9-B01`'s security review has something to check against.
+[data-model.md](data-model.md#audit_log).
+
+**As built (M7-B03):** the table exists and records the last item above, the
+exclusion flag, from a database trigger, so a direct API write is recorded too.
+The rest of the scope is V2; it is fixed now so `M9-B01`'s security review has
+something to check against.
 
 ## What to alert on
 

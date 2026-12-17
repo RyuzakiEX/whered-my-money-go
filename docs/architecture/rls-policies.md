@@ -361,7 +361,7 @@ The one table with an asymmetric policy set.
 | Op | Allowed | `USING` | `WITH CHECK` |
 |---|---|---|---|
 | `select` | yes | `user_id = (select auth.uid())` | — |
-| `insert` | yes | — | `user_id = (select auth.uid())` |
+| `insert` | yes | — | `user_id` and `actor_id` both `= (select auth.uid())` |
 | `update` | **no policy** | — | — |
 | `delete` | **no policy** | — | — |
 
@@ -372,8 +372,12 @@ create policy audit_log_select_own on public.audit_log
 
 create policy audit_log_insert_own on public.audit_log
   for insert to authenticated
-  with check (user_id = (select auth.uid()));
--- Deliberately no update or delete policy. Append-only.
+  with check (
+    user_id = (select auth.uid())
+    and actor_id = (select auth.uid())
+  );
+-- Deliberately no update or delete policy. Append-only. The privileges are
+-- revoked as well, so an attempt is refused rather than matching no rows.
 ```
 
 An audit log a user can edit is not an audit log. With RLS enabled and no
