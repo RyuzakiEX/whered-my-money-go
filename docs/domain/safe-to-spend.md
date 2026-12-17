@@ -375,8 +375,8 @@ red    (🔴)   safeToSpend <= 0
 | 🔴 red | Committed beyond available funds | **Non-judgmental**, actionable. Never scolding. |
 
 **The 15% figure is an opinionated default, not a derived truth.** It is
-documented as tunable, lives in one named constant, and has a unit test at each
-boundary. It exists so the UI has a rule at all rather than a hardcoded guess
+documented as tunable, lives in one named constant (`GREEN_BUFFER_PERCENT`), and
+has a unit test at each boundary. It exists so the UI has a rule at all rather than a hardcoded guess
 scattered across components.
 
 **When `periodIncomeMinor` is 0** — a user with no income recorded yet — the
@@ -475,13 +475,15 @@ interface SafeToSpendResult {
 export function computeSafeToSpend(input: SafeToSpendInput): SafeToSpendResult;
 ```
 
-### As built (M7-B01)
+### As built (M7-B01, M7-B02)
 
 `lib/core/safe-to-spend/compute.ts` implements the contract above, with these
 differences (types in `lib/core/safe-to-spend/types.ts`):
 
-- **No `status` yet, and no `receivedIncomeThisPeriodMinor`.** Both serve only
-  the [status band](#status-bands), which is M7-B02's; it adds them.
+- **The band is `safeToSpendStatus`** in `lib/core/safe-to-spend/bands.ts`
+  (M7-B02), compared in exact integers: 15% of an income is rarely a whole
+  centavo, and the threshold is never rounded. A negative
+  `receivedIncomeThisPeriodMinor` throws.
 - **Accounts are `Pick<Account, …>`** — `name` (the label), `currency` and
   `archivedAt` included — because `CurrentBalance` *is*
   `spendableBalanceMinor`, the accounts total, which currency-checks and skips
@@ -532,7 +534,7 @@ forbids for exactly this reason.
 
 | Case | Behaviour | Reasoning |
 |---|---|---|
-| No accounts at all | `total = 0`, status amber, all terms present and empty | A new user must see the card explaining itself, not a crash or a blank |
+| No accounts at all | `total = 0`, status red, all terms present and empty | `red ⟺ total <= 0` has no exception ([invariant 10](#invariants-for-property-tests)). The card shows a new user an explanation of what to add instead of a band (`M7-F03`) |
 | All accounts excluded | `currentBalance = 0` | The user asked for this; respect it |
 | Negative total balance | `total` is negative, status red | Truthful. Red copy handles it non-judgmentally |
 | No goals | `plannedSavings = 0` with an empty contribution list | Not an error |
@@ -631,7 +633,7 @@ The status is green because ₱23,500 > 0.15 × ₱15,000 = ₱2,250.
 
 | Fixture | Asserts |
 |---|---|
-| `STS_FIXTURE_EMPTY` | New user: total 0, amber, all five terms present and empty |
+| `STS_FIXTURE_EMPTY` | New user: total 0, red (the card replaces the band), all five terms present and empty |
 | `STS_FIXTURE_NEGATIVE` | Committed beyond funds: negative total, red |
 | `STS_FIXTURE_AMBER_BOUNDARY` | Exactly at `0.15 × periodIncome` — green requires strictly greater |
 | `STS_FIXTURE_RED_BOUNDARY` | Exactly `0` → red, not amber |

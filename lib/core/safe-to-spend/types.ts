@@ -1,12 +1,12 @@
 /**
  * Safe to Spend's contract (docs/domain/safe-to-spend.md#function-contract),
- * as built by M7-B01. The status band and the income it is measured against
- * arrive with M7-B02.
+ * as built by M7-B01 and M7-B02.
  */
 
 import type { SupportedCurrency } from '../money/currency';
 import type { Minor } from '../money/parse';
 import type { Account, PlannedSavingsEntry } from '../types';
+import type { SafeToSpendStatus } from './bands';
 
 /** The five terms, in spec §9's arithmetic order. */
 export const SAFE_TO_SPEND_TERM_KEYS = [
@@ -96,11 +96,17 @@ export interface SafeToSpendInput {
   readonly scheduled: readonly ScheduledItem[];
   /** `computePlannedSavings(...).perGoal` (M6-B05), passed through unchanged. */
   readonly plannedSavings: readonly PlannedSavingsEntry[];
+  /**
+   * Income that already arrived this period, for the status band only: it is
+   * in the balances, so it never enters the total.
+   */
+  readonly receivedIncomeThisPeriodMinor: Minor;
 }
 
 export interface SafeToSpendResult {
   /** The headline: exactly the signed sum of `terms`. May be negative. */
   readonly totalMinor: Minor;
+  readonly status: SafeToSpendStatus;
   /** Always all five, ordered as spec §9's arithmetic layout. */
   readonly terms: readonly SafeToSpendTerm[];
   readonly currency: SupportedCurrency;

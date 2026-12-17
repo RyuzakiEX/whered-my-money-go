@@ -16,6 +16,8 @@ import {
   spendableBalanceMinor,
 } from '../accounts/spendable-balance';
 import { assertSameCurrency, sumMinor } from '../money/arithmetic';
+import { safeToSpendStatus } from './bands';
+import { InvalidHorizonError, InvalidSafeToSpendInputError } from './errors';
 import type {
   SafeToSpendContribution,
   SafeToSpendInput,
@@ -24,16 +26,6 @@ import type {
   SafeToSpendTermKey,
   ScheduledItem,
 } from './types';
-
-/** A caller bug: the input breaks the contract. Fails loudly, never guesses. */
-export class InvalidSafeToSpendInputError extends Error {
-  override name = 'InvalidSafeToSpendInputError';
-}
-
-/** The horizon does not run forward from today. */
-export class InvalidHorizonError extends InvalidSafeToSpendInputError {
-  override name = 'InvalidHorizonError';
-}
 
 function makeTerm(
   key: SafeToSpendTermKey,
@@ -179,10 +171,26 @@ export function computeSafeToSpend(input: SafeToSpendInput): SafeToSpendResult {
     debtPayments,
   ];
 
+  // The signed sum of the terms, so the headline can never disagree with the
+  // breakdown the drawer renders.
+  const totalMinor = sumMinor(terms.map((t) => t.sign * t.totalMinor));
+
+  const { receivedIncomeThisPeriodMinor } = input;
+  if (receivedIncomeThisPeriodMinor < 0) {
+    throw new InvalidSafeToSpendInputError(
+      'received income cannot be negative',
+    );
+  }
+
   return {
-    // The signed sum of the terms, so the headline can never disagree with
-    // the breakdown the drawer renders.
-    totalMinor: sumMinor(terms.map((t) => t.sign * t.totalMinor)),
+    totalMinor,
+    status: safeToSpendStatus({
+      totalMinor,
+      periodIncomeMinor: sumMinor([
+        expectedIncome.totalMinor,
+        receivedIncomeThisPeriodMinor,
+      ]),
+    }),
     terms,
     currency,
     horizon: { from: horizon.from, to: horizon.to },
