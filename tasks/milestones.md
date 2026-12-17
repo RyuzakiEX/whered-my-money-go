@@ -24,10 +24,10 @@ cannot be demonstrated, it was scoped wrong.
 | **M4** | [Dashboard Core](backlog/m4-dashboard-core.md) | `██████████` | 10/10 | 100% | done |
 | **M5** | [Budgets](backlog/m5-budgets.md) | `██████████` | 10/10 | 100% | done |
 | **M6** | [Savings Goals](backlog/m6-goals.md) | `██████████` | 10/10 | 100% | done |
-| **M7** | [Safe to Spend ⭐](backlog/m7-safe-to-spend.md) | `██░░░░░░░░` | 2/10 | 20% | in progress |
+| **M7** | [Safe to Spend ⭐](backlog/m7-safe-to-spend.md) | `███░░░░░░░` | 3/10 | 30% | in progress |
 | **M8** | [Money Timeline ⭐](backlog/m8-money-timeline.md) | `░░░░░░░░░░` | 0/13 | 0% | not started |
 | **M9** | [MVP Hardening & Launch](backlog/m9-mvp-hardening-and-launch.md) | `███░░░░░░░` | 4/15 | 27% | in progress |
-| | **MVP total** | `███████░░░` | **89/121** | **74%** | |
+| | **MVP total** | `███████░░░` | **90/121** | **74%** | |
 
 ## Contents
 

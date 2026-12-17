@@ -556,8 +556,9 @@ forbids for exactly this reason.
 ## Invariants for property tests
 
 These hold for **all** valid inputs and are the specification a property-based
-test suite (fast-check) encodes. They catch the class of bug that
-example-based tests miss.
+test suite encodes (fast-check, in
+`tests/unit/core/safe-to-spend/invariants.test.ts`). They catch the class of
+bug that example-based tests miss.
 
 1. **Breakdown sums to the total.**
    `Σ term.totalMinor × term.sign === result.totalMinor`
