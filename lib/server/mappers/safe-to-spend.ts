@@ -37,12 +37,12 @@ const scheduleSchema = z.object({
     }),
   ),
   received_income: z.array(z.object({ currency, amount_minor: minor })),
-  later_contributions: z.array(
+  contributions: z.array(
     z.object({
       id: z.uuid(),
       goal_id: z.uuid(),
       amount_minor: minor,
-      charged_minor: minor,
+      moved_minor: minor,
       currency,
       occurred_on: z.iso.date(),
     }),
@@ -61,10 +61,10 @@ export interface SafeToSpendSchedule {
     readonly amountMinor: number;
   }[];
   /**
-   * Contributions dated after today, by goal. One partly carried by an
-   * outgoing item of `scheduled` is two entries: the charged part and the rest.
+   * Contributions dated this month or later, by goal. One whose transaction
+   * moved only part of it is two entries: the part that moved and the rest.
    */
-  readonly laterContributions: ReadonlyMap<
+  readonly contributions: ReadonlyMap<
     string,
     readonly PlannedSavingsContribution[]
   >;
@@ -81,15 +81,18 @@ function labelOf(row: ScheduledRow): string {
   );
 }
 
-export function toSafeToSpendSchedule(json: Json): SafeToSpendSchedule {
+export function toSafeToSpendSchedule(
+  json: Json,
+  today: string,
+): SafeToSpendSchedule {
   const parsed = scheduleSchema.parse(json);
 
-  const laterContributions = new Map<string, PlannedSavingsContribution[]>();
-  for (const row of parsed.later_contributions) {
-    const list = laterContributions.get(row.goal_id) ?? [];
-    for (const [amountMinor, chargedAsScheduled] of [
-      [row.charged_minor, true],
-      [row.amount_minor - row.charged_minor, false],
+  const contributions = new Map<string, PlannedSavingsContribution[]>();
+  for (const row of parsed.contributions) {
+    const list = contributions.get(row.goal_id) ?? [];
+    for (const [amountMinor, moved] of [
+      [row.moved_minor, true],
+      [row.amount_minor - row.moved_minor, false],
     ] as const) {
       if (amountMinor === 0) continue;
       list.push({
@@ -97,10 +100,11 @@ export function toSafeToSpendSchedule(json: Json): SafeToSpendSchedule {
         amountMinor,
         currency: row.currency,
         occurredOn: row.occurred_on,
-        chargedAsScheduled,
+        chargedAsScheduled: moved && row.occurred_on > today,
+        movedNoMoney: !moved,
       });
     }
-    laterContributions.set(row.goal_id, list);
+    contributions.set(row.goal_id, list);
   }
 
   return {
@@ -118,6 +122,6 @@ export function toSafeToSpendSchedule(json: Json): SafeToSpendSchedule {
       currency: row.currency,
       amountMinor: row.amount_minor,
     })),
-    laterContributions,
+    contributions,
   };
 }

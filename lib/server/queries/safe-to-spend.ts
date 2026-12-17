@@ -74,8 +74,10 @@ export async function getSafeToSpendInput(): Promise<SafeToSpendInputView | null
       `safe to spend schedule read failed: ${schedule.error.code}`,
     );
   }
-  const { scheduled, receivedIncome, laterContributions } =
-    toSafeToSpendSchedule(schedule.data);
+  const { scheduled, receivedIncome, contributions } = toSafeToSpendSchedule(
+    schedule.data,
+    today,
+  );
 
   // Each goal is reserved in its own currency, then the line is converted.
   // Lines of zero go: an inactive goal must not cost a rate lookup.
@@ -85,10 +87,9 @@ export async function getSafeToSpendInput(): Promise<SafeToSpendInputView | null
       currency: goal.currency,
       goals: [goal],
       contributionsByGoalId: {
-        [goal.id]: [
-          ...(goalReads?.contributionsByGoal.get(goal.id) ?? []),
-          ...(laterContributions.get(goal.id) ?? []),
-        ],
+        // This month's from here, not from readGoals: only these know
+        // whether money left the spendable accounts.
+        [goal.id]: contributions.get(goal.id),
       },
     })
       .perGoal.filter((line) => line.plannedMinor > 0)

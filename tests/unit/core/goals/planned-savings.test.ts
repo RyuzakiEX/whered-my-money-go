@@ -440,6 +440,69 @@ describe('a contribution already charged as a scheduled outflow', () => {
   });
 });
 
+/**
+ * "No, just log it": the goal's saved amount rises, but the money is still in
+ * an account Safe to Spend counts, so it must stay reserved. The result has to
+ * equal what it was before logging. ₱10,000 due this month.
+ */
+describe('a contribution this month that moved no spendable money', () => {
+  const due = { targetAmountMinor: 1_000_000, targetDate: '2026-09-30' };
+  const logged = (amount: number, on = '2026-09-09') => ({
+    ...contribution(on, amount),
+    movedNoMoney: true,
+  });
+  const line = (
+    g: Parameters<typeof goal>[0],
+    contributions: PlannedSavingsInput['contributionsByGoalId'][string],
+  ) =>
+    computePlannedSavings(
+      input({
+        goals: [goal({ id: 'g', ...g })],
+        contributionsByGoalId: { g: contributions },
+      }),
+    ).perGoal[0];
+
+  it('stays reserved, for a dated goal and for a commitment', () => {
+    const saved = { currentAmountMinor: 400_000 };
+    const undated = { targetDate: null, monthlyTargetMinor: 300_000 };
+    expect(line({ ...due, ...saved }, [logged(400_000)])).toMatchObject({
+      contributedThisPeriodMinor: 0,
+      plannedMinor: 1_000_000,
+    });
+    expect(
+      line({ ...due, ...undated, ...saved }, [logged(400_000)]),
+    ).toMatchObject({ plannedMinor: 300_000 });
+  });
+
+  it('does not settle the goal it completes', () => {
+    const g = { ...due, currentAmountMinor: 1_000_000 };
+    expect(
+      line({ ...g, status: 'achieved' }, [logged(1_000_000)])?.plannedMinor,
+    ).toBe(1_000_000);
+  });
+
+  it('leaves the part that did move counted', () => {
+    const g = { ...due, currentAmountMinor: 700_000 };
+    expect(
+      line(g, [contribution('2026-09-05', 300_000), logged(400_000)]),
+    ).toMatchObject({
+      contributedThisPeriodMinor: 300_000,
+      plannedMinor: 700_000,
+    });
+  });
+
+  // The reserve is this month's. Last month's log is simply savings.
+  it('counts as saved from the next month on', () => {
+    const g = { ...due, currentAmountMinor: 400_000 };
+    expect(line(g, [logged(400_000, '2026-08-31')])?.plannedMinor).toBe(
+      600_000,
+    );
+    expect(line(g, [logged(400_000, '2026-09-01')])?.plannedMinor).toBe(
+      1_000_000,
+    );
+  });
+});
+
 describe('invariants', () => {
   const goals = [
     goal({ id: 'a', targetAmountMinor: 3_000_000, targetDate: '2026-12-31' }),

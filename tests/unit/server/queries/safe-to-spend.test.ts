@@ -32,7 +32,7 @@ const RATES: ExchangeRates = {
   rateDate: '2026-09-08',
   perEur: { PHP: '60', USD: '1.2', JPY: '160' },
 };
-const EMPTY = { scheduled: [], received_income: [], later_contributions: [] };
+const EMPTY = { scheduled: [], received_income: [], contributions: [] };
 
 const account = (over: Record<string, unknown>) => ({
   id: 'a',

@@ -283,7 +283,8 @@ Two details that are easy to get wrong:
 - **Remaining, not the full target.** If the goal needs ₱10,000/month and the
   user has already contributed ₱10,000, the remaining requirement is ₱0 — that
   money has already left `CurrentBalance` as a contribution, and charging it
-  again would double-count.
+  again would double-count. A contribution that was only logged has not left,
+  and stays reserved.
 
 `effectiveMonthlyTargetMinor` is the user's explicit monthly commitment when
 they set one, otherwise the requirement derived from the target date, measured
@@ -533,10 +534,18 @@ It settles what this document left open:
   (`chargedAsScheduled`), or the same ₱10,000 would leave under both
   `UpcomingExpenses` and `PlannedSavings`. It is credited with no more than the
   transaction moves.
-- **A contribution dated ahead with no such transfer changes nothing yet.** The
-  goal's saved amount and `achieved` status count it whatever its date, so
-  `computePlannedSavings` takes it back out: logging next week's contribution
-  must not raise today's figure.
+- **A contribution dated this month counts only for the money that left** *(decided
+  2026-12-18)*: what its linked expense or transfer took out of the spendable
+  accounts. "No, just log it", a move between two spendable accounts, and a
+  payment from an excluded account all leave `CurrentBalance` as it was, so the
+  money stays reserved and the figure does not move. The same holds for one
+  dated ahead with no transfer. The goal's saved amount and `achieved` status
+  count all of them, so `computePlannedSavings` takes them back out.
+- **The cost of that rule:** a user who records a transfer on its own and then
+  logs the contribution separately has the money counted as gone *and* still
+  reserved until the month ends, because nothing links the two. The figure is
+  too low, never too high. Choosing the account in the contribution sheet
+  records both together and avoids it.
 - **`receivedIncomeThisPeriodMinor`** is the income in spendable accounts from
   the 1st to today.
 - **Other currencies are converted** at the latest ECB rate before
