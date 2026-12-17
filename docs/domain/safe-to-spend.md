@@ -508,6 +508,43 @@ differences (types in `lib/core/safe-to-spend/types.ts`):
 - Dated contributions are ordered by date, ties in input order; accounts and
   goals keep input order.
 
+### As built (M7-B04): what the query hands over
+
+`lib/server/queries/safe-to-spend.ts` assembles the input from the user's
+accounts, their goals, and one SQL function,
+[`safe_to_spend_schedule`](../architecture/data-model.md#safe_to_spend_schedule--what-is-already-committed).
+It settles what this document left open:
+
+- **Only movements of spendable accounts are scheduled items.** A bill or an
+  income on an excluded or archived account moves nothing `CurrentBalance`
+  counts, so it is not listed. Every item therefore leaves the total unchanged
+  on the day it happens: it moves from its term into the balance.
+- **A scheduled transfer counts only as money leaving**: out of a spendable
+  account into one that is not, an ordinary upcoming expense, or a debt
+  payment when the destination is a credit card the user left out. Between two
+  spendable accounts it nets to zero. One coming *back* from an excluded
+  account is **not** counted until it happens: set-aside money is not safe to
+  spend while it is still set aside.
+- **An expense on a credit card is a debt payment**, per
+  [DebtPayments](#debtpayments).
+- **A transfer scheduled for a goal is charged once.** A contribution may be
+  dated ahead and linked to its transfer (M6-F03). If that transfer is an
+  upcoming expense, the contribution counts as already contributed
+  (`chargedAsScheduled`), or the same ₱10,000 would leave under both
+  `UpcomingExpenses` and `PlannedSavings`. It is credited with no more than the
+  transaction moves.
+- **A contribution dated ahead with no such transfer changes nothing yet.** The
+  goal's saved amount and `achieved` status count it whatever its date, so
+  `computePlannedSavings` takes it back out: logging next week's contribution
+  must not raise today's figure.
+- **`receivedIncomeThisPeriodMinor`** is the income in spendable accounts from
+  the 1st to today.
+- **Other currencies are converted** at the latest ECB rate before
+  `computeSafeToSpend` sees them
+  ([ADR-0008](../adr/0008-convert-totals-at-display-with-ecb-rates.md)), and
+  the view says so (`convertedAt`). Without a stored rate it throws
+  `MixedCurrencyError`.
+
 ### Why the result is a breakdown, not a number
 
 Spec §9's whole premise is that a bare balance is unhelpful. Replacing it with a
@@ -547,7 +584,10 @@ forbids for exactly this reason.
 | Recurring occurrence already paid | Dropped by dedupe | The rent-paid-early bug |
 | Two actuals in one period for one rule | One occurrence dropped, both actuals stand in the balance | The second payment is real money that really left |
 | `credit_card` with a positive balance | Enters as positive (the user overpaid) | Arithmetically consistent; rare but valid |
-| Transfer between own accounts | **Excluded entirely** | Moving money is not spending it; both legs net to zero |
+| Transfer between two spendable accounts | **Excluded entirely** | Moving money is not spending it; both legs net to zero |
+| Scheduled transfer into an excluded account | Counted as leaving | It ends in an account the headline does not count |
+| Scheduled transfer out of an excluded account | Ignored until it happens | Set-aside money is not safe to spend while it is still set aside |
+| Transfer scheduled for a goal | Counted once, as leaving | Reserving it as planned savings too would charge it twice |
 | Mixed currencies across accounts | **Throws** `MixedCurrencyError` | Silently adding ₱ to $ is the worst possible outcome. MVP is single-currency; see [money-and-rounding.md](money-and-rounding.md) |
 | `horizon.to` before `horizon.from` | **Throws** `InvalidHorizonError` | A caller bug; fail loudly |
 | Scheduled item outside `H` | Ignored | That is what the horizon is for |

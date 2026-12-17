@@ -22,7 +22,7 @@ import {
   type ProjectionContribution,
 } from '@/lib/core/goals';
 import type { SupportedCurrency } from '@/lib/core/money/currency';
-import type { GoalListItem } from '@/lib/core/types';
+import type { Goal, GoalListItem } from '@/lib/core/types';
 
 export type { GoalListItem };
 import {
@@ -32,6 +32,7 @@ import {
   toGoal,
   toGoalProgressRows,
   toProjectionContribution,
+  type GoalProgressRow,
 } from '@/lib/server/mappers/goals';
 import { getProfile } from '@/lib/server/queries/profile';
 import { createServerSupabaseClient } from '@/lib/server/supabase/server';
@@ -41,7 +42,7 @@ import { todayIn } from '@/lib/utils/today';
  * PostgREST returns at most this many rows (supabase/config.toml max_rows)
  * and truncates silently past it. Reaching it on any read would show part
  * of the truth — a goal with nothing saved, or a projection from part of the
- * evidence — so listGoals throws instead.
+ * evidence — so readGoals throws instead.
  */
 export const READ_LIMIT = 1000;
 
@@ -56,12 +57,30 @@ export interface GoalsView {
 
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
+/** The goals as read, before lib/core judges them. */
+export interface GoalReads {
+  readonly today: string;
+  readonly currency: SupportedCurrency;
+  /** Each with its saved amount, in display order. */
+  readonly goals: readonly Goal[];
+  readonly progressByGoal: ReadonlyMap<string, GoalProgressRow>;
+  /**
+   * From the start of the trailing window to today, so this month's are all
+   * here.
+   */
+  readonly contributionsByGoal: ReadonlyMap<
+    string,
+    readonly ProjectionContribution[]
+  >;
+}
+
 /**
- * The signed-in user's goals with their saved amounts and projections, or
- * null without a session or profile. Throws on an infrastructure failure.
+ * The three reads the goals page and Safe to Spend (M7-B04) share; cache()
+ * makes them one set per request. Null without a session or profile. Throws
+ * on an infrastructure failure.
  */
-export const listGoals = cache(
-  async function listGoals(): Promise<GoalsView | null> {
+export const readGoals = cache(
+  async function readGoals(): Promise<GoalReads | null> {
     const profile = await getProfile();
     if (!profile) return null;
 
@@ -116,28 +135,47 @@ export const listGoals = cache(
       windowByGoal.set(goalId, list);
     }
 
-    const items = goals.data
-      .map((row): GoalListItem => {
-        const saved = progressByGoal.get(row.id);
-        const goal = toGoal(row, saved?.savedMinor ?? 0);
-        return {
-          goal,
-          projection: projectGoal({
-            today,
-            goal,
-            contributions: windowByGoal.get(goal.id) ?? [],
-            firstContributionOn: saved?.firstContributionOn ?? null,
-          }),
-          contributionCount: saved?.contributionCount ?? 0,
-        };
-      })
-      .sort(
-        (a, b) =>
-          a.goal.displayOrder - b.goal.displayOrder ||
-          compare(a.goal.createdAt, b.goal.createdAt) ||
-          compare(a.goal.id, b.goal.id),
-      );
+    return {
+      today,
+      currency: profile.currency,
+      goals: goals.data
+        .map((row) => toGoal(row, progressByGoal.get(row.id)?.savedMinor ?? 0))
+        .sort(
+          (a, b) =>
+            a.displayOrder - b.displayOrder ||
+            compare(a.createdAt, b.createdAt) ||
+            compare(a.id, b.id),
+        ),
+      progressByGoal,
+      contributionsByGoal: windowByGoal,
+    };
+  },
+);
 
-    return { today, currency: profile.currency, items };
+/**
+ * The signed-in user's goals with their saved amounts and projections, or
+ * null without a session or profile. Throws on an infrastructure failure.
+ */
+export const listGoals = cache(
+  async function listGoals(): Promise<GoalsView | null> {
+    const reads = await readGoals();
+    if (!reads) return null;
+    const { today, currency, goals, progressByGoal, contributionsByGoal } =
+      reads;
+
+    const items = goals.map((goal): GoalListItem => {
+      const saved = progressByGoal.get(goal.id);
+      return {
+        goal,
+        projection: projectGoal({
+          today,
+          goal,
+          contributions: contributionsByGoal.get(goal.id) ?? [],
+          firstContributionOn: saved?.firstContributionOn ?? null,
+        }),
+        contributionCount: saved?.contributionCount ?? 0,
+      };
+    });
+    return { today, currency, items };
   },
 );

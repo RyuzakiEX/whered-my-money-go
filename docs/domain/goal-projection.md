@@ -510,7 +510,12 @@ PlannedSavingsMinor = sum over ACTIVE goals g of
   currency-checked, so a paused goal left in an old currency cannot break Safe
   to Spend. An *active* goal, or its contribution, in another currency throws
   `MixedCurrencyError`.
-- Contributions after `today` do not count toward `contributedThisPeriod`.
+- Contributions after `today` do not count toward `contributedThisPeriod`,
+  with one exception *(M7-B04)*: one marked `chargedAsScheduled`, dated this
+  month, whose money already leaves Safe to Spend as a scheduled transfer
+  ([safe-to-spend.md](safe-to-spend.md#as-built-m7-b04-what-the-query-hands-over)).
+  The others are also taken back out of `currentAmountMinor`, which sums every
+  contribution, and a goal `achieved` only by them still reserves its month.
 
 ### Why the floor is per goal, not on the sum
 

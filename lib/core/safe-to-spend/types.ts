@@ -86,6 +86,12 @@ export interface SafeToSpendHorizon {
   readonly to: string;
 }
 
+/** The part of a planned-savings line Safe to Spend reads. */
+export type PlannedGoal = Pick<
+  PlannedSavingsEntry,
+  'goalId' | 'goalName' | 'plannedMinor'
+>;
+
 export interface SafeToSpendInput {
   /** The user's local today, `YYYY-MM-DD`. Injected; lib/core reads no clock. */
   readonly today: string;
@@ -94,8 +100,8 @@ export interface SafeToSpendInput {
   readonly currency: SupportedCurrency;
   readonly accounts: readonly SafeToSpendAccount[];
   readonly scheduled: readonly ScheduledItem[];
-  /** `computePlannedSavings(...).perGoal` (M6-B05), passed through unchanged. */
-  readonly plannedSavings: readonly PlannedSavingsEntry[];
+  /** `computePlannedSavings(...).perGoal` (M6-B05), in `currency`. */
+  readonly plannedSavings: readonly PlannedGoal[];
   /**
    * Income that already arrived this period, for the status band only: it is
    * in the balances, so it never enters the total.

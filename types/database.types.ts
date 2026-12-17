@@ -267,6 +267,9 @@ isOneToOne: false
 "refresh_exchange_rates":
 { Args: Record<PropertyKey, never>; Returns: undefined
                            },
+"safe_to_spend_schedule":
+{ Args: { "p_period_end": string,"p_period_start": string,"p_today": string }; Returns: Json
+                           },
 "seed_default_categories":
 { Args: { "p_user_id": string }; Returns: undefined
                            }

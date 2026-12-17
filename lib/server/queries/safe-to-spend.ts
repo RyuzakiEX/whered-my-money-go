@@ -1,0 +1,149 @@
+// The Safe to Spend input (M7-B04).
+//
+// MAY BE IMPORTED BY: app/ Server Components.
+//
+// Everything computeSafeToSpend needs, from a fixed set of round trips that
+// runs in parallel once today is known: the profile, the accounts with their
+// balances, the goals (readGoals' three), and one safe_to_spend_schedule call.
+// The count does not grow with accounts, goals or transactions, and the
+// profile and the goals are shared with the rest of the page through React's
+// cache(). RLS scopes every read to the session's user.
+//
+// SQL selects; lib/core judges (ADR-0003). Amounts in a currency other than
+// the profile's are converted at the latest ECB rate before lib/core sees
+// them (ADR-0008); `convertedAt` says so.
+
+import { presetRange } from '@/lib/core/dates/date-range';
+import { computePlannedSavings } from '@/lib/core/goals';
+import { sumMinor } from '@/lib/core/money/arithmetic';
+import { convertItems } from '@/lib/core/money/convert';
+import type { SafeToSpendInput } from '@/lib/core/safe-to-spend';
+import { toSafeToSpendSchedule } from '@/lib/server/mappers/safe-to-spend';
+import { listAccounts } from '@/lib/server/queries/accounts';
+import { ratesFor } from '@/lib/server/queries/exchange-rates';
+import { readGoals } from '@/lib/server/queries/goals';
+import { getProfile } from '@/lib/server/queries/profile';
+import { createServerSupabaseClient } from '@/lib/server/supabase/server';
+import { todayIn } from '@/lib/utils/today';
+
+export interface SafeToSpendInputView {
+  readonly input: SafeToSpendInput;
+  /**
+   * The ECB rate date when any amount was converted from another currency
+   * (ADR-0008); null when every amount was already in the profile's.
+   */
+  readonly convertedAt: string | null;
+}
+
+/**
+ * The signed-in user's input, or null without a session or profile. Throws on
+ * an infrastructure failure, and MixedCurrencyError when an amount needs a
+ * rate and none is stored: a wrong figure must not render as a right one.
+ */
+export async function getSafeToSpendInput(): Promise<SafeToSpendInputView | null> {
+  const profile = await getProfile();
+  if (!profile) return null;
+  const { currency } = profile;
+
+  // The user's calendar, not UTC's: both ends of the horizon come from it.
+  const today = todayIn(profile.timezone);
+  const period = presetRange('this-month', today);
+
+  const supabase = await createServerSupabaseClient();
+  const [accounts, goalReads, schedule] = await Promise.all([
+    listAccounts(),
+    readGoals(),
+    supabase.rpc('safe_to_spend_schedule', {
+      p_today: today,
+      p_period_start: period.from,
+      p_period_end: period.to,
+    }),
+  ]);
+  if (schedule.error) {
+    throw new Error(
+      `safe to spend schedule read failed: ${schedule.error.code}`,
+    );
+  }
+  const { scheduled, receivedIncome, laterContributions } =
+    toSafeToSpendSchedule(schedule.data);
+
+  // Each goal is reserved in its own currency, then the line is converted.
+  // Lines of zero go: an inactive goal must not cost a rate lookup.
+  const planned = (goalReads?.goals ?? []).flatMap((goal) =>
+    computePlannedSavings({
+      today,
+      currency: goal.currency,
+      goals: [goal],
+      contributionsByGoalId: {
+        [goal.id]: [
+          ...(goalReads?.contributionsByGoal.get(goal.id) ?? []),
+          ...(laterContributions.get(goal.id) ?? []),
+        ],
+      },
+    })
+      .perGoal.filter((line) => line.plannedMinor > 0)
+      .map(({ goalId, goalName, plannedMinor }) => ({
+        goalId,
+        goalName,
+        plannedMinor,
+        currency: goal.currency,
+      })),
+  );
+
+  // Only counted accounts are converted: an excluded one in another currency
+  // must not trigger a conversion, or its failure.
+  const counted = accounts.filter(
+    (a) => a.archivedAt === null && !a.excludeFromSafeToSpend,
+  );
+  const rates = await ratesFor(
+    currency,
+    counted,
+    scheduled,
+    planned,
+    receivedIncome,
+  );
+  const context = 'safe to spend';
+
+  return {
+    input: {
+      today,
+      horizon: { from: today, to: period.to },
+      currency,
+      // Converted one by one, as the Accounts page and the dashboard do, so
+      // CurrentBalance is their total to the centavo.
+      accounts: convertItems(counted, 'balanceMinor', currency, rates, context),
+      // Lines of one term convert as one, so they add up to the term.
+      scheduled: convertItems(
+        scheduled,
+        'amountMinor',
+        currency,
+        rates,
+        context,
+        { groupBy: (s) => (s.isDebtPayment ? 'debt' : s.direction) },
+        // Under half a centavo in the profile currency: no line, not an error.
+      ).filter((s) => s.amountMinor > 0),
+      plannedSavings: convertItems(
+        planned,
+        'plannedMinor',
+        currency,
+        rates,
+        context,
+        { groupBy: () => 'planned' },
+      ).map(({ goalId, goalName, plannedMinor }) => ({
+        goalId,
+        goalName,
+        plannedMinor,
+      })),
+      receivedIncomeThisPeriodMinor: sumMinor(
+        convertItems(
+          receivedIncome,
+          'amountMinor',
+          currency,
+          rates,
+          context,
+        ).map((r) => r.amountMinor),
+      ),
+    },
+    convertedAt: rates?.rateDate ?? null,
+  };
+}

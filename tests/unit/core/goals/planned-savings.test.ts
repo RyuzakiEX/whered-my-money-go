@@ -336,6 +336,110 @@ describe('computePlannedSavings', () => {
   });
 });
 
+/**
+ * M7-B04. A contribution scheduled for later this month whose transfer leaves
+ * the spendable accounts is already an upcoming expense in Safe to Spend.
+ * Reserving it here as well would charge the same money twice.
+ */
+describe('a contribution already charged as a scheduled outflow', () => {
+  const later = (amount: number, occurredOn = '2026-09-25') => ({
+    ...contribution(occurredOn, amount),
+    chargedAsScheduled: true,
+  });
+  const planned = (
+    g: Parameters<typeof goal>[0],
+    contributions: readonly ProjectionContribution[],
+    today = '2026-09-09',
+  ) =>
+    computePlannedSavings(
+      input({
+        today,
+        goals: [goal({ id: 'g', ...g })],
+        contributionsByGoalId: { g: contributions },
+      }),
+    ).totalMinor;
+
+  it('is not reserved again', () => {
+    const g = { monthlyTargetMinor: 1_000_000, currentAmountMinor: 1_000_000 };
+    expect(planned(g, [later(1_000_000)])).toBe(0);
+  });
+
+  it('leaves the rest of the commitment reserved', () => {
+    const g = { monthlyTargetMinor: 1_000_000, currentAmountMinor: 400_000 };
+    expect(planned(g, [later(400_000)])).toBe(600_000);
+  });
+
+  // ₱20,000 over September and October: ₱10,000 a month, ₱5,000 scheduled.
+  it('reserves the same on the day it is scheduled and the day it happens', () => {
+    const g = {
+      targetAmountMinor: 2_000_000,
+      currentAmountMinor: 500_000,
+      targetDate: '2026-10-31',
+    };
+    expect(planned(g, [later(500_000)])).toBe(500_000);
+    expect(
+      planned(g, [contribution('2026-09-25', 500_000)], '2026-09-25'),
+    ).toBe(500_000);
+  });
+
+  it('still reserves a future contribution that no transfer charges', () => {
+    const g = { monthlyTargetMinor: 1_000_000, currentAmountMinor: 1_000_000 };
+    expect(planned(g, [contribution('2026-09-25', 1_000_000)])).toBe(1_000_000);
+  });
+
+  /**
+   * A goal's saved amount is the sum of ALL its contributions, later ones
+   * included, and reaching the target marks it achieved. Neither may release
+   * money today for something that has not happened. ₱10,000 due this month.
+   */
+  describe('a later contribution that no transfer charges', () => {
+    const due = { targetAmountMinor: 1_000_000, targetDate: '2026-09-30' };
+
+    it('does not shrink a dated goal’s requirement', () => {
+      expect(
+        planned({ ...due, currentAmountMinor: 400_000 }, [
+          contribution('2026-09-25', 400_000),
+        ]),
+      ).toBe(1_000_000);
+    });
+
+    it.each(['2026-09-25', '2026-10-05'])(
+      'does not settle a goal it would complete (%s)',
+      (on) => {
+        expect(
+          planned(
+            { ...due, currentAmountMinor: 1_000_000, status: 'achieved' },
+            [contribution(on, 1_000_000)],
+          ),
+        ).toBe(1_000_000);
+      },
+    );
+
+    it('leaves a goal already met without it at 0', () => {
+      expect(
+        planned({ ...due, currentAmountMinor: 1_200_000, status: 'achieved' }, [
+          contribution('2026-08-01', 1_000_000),
+          contribution('2026-09-25', 200_000),
+        ]),
+      ).toBe(0);
+    });
+
+    it('never wakes a paused goal', () => {
+      expect(
+        planned({ ...due, currentAmountMinor: 400_000, status: 'paused' }, [
+          contribution('2026-09-25', 400_000),
+        ]),
+      ).toBe(0);
+    });
+  });
+
+  it('counts the last day of the month, and nothing after it', () => {
+    const g = { monthlyTargetMinor: 1_000_000, currentAmountMinor: 1_000_000 };
+    expect(planned(g, [later(1_000_000, '2026-09-30')])).toBe(0);
+    expect(planned(g, [later(1_000_000, '2026-10-01')])).toBe(1_000_000);
+  });
+});
+
 describe('invariants', () => {
   const goals = [
     goal({ id: 'a', targetAmountMinor: 3_000_000, targetDate: '2026-12-31' }),

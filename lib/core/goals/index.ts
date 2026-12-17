@@ -13,5 +13,6 @@ export {
 export {
   computePlannedSavings,
   type PlannedSavings,
+  type PlannedSavingsContribution,
   type PlannedSavingsInput,
 } from './planned-savings';

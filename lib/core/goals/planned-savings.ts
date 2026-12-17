@@ -10,7 +10,7 @@
  * money earmarked for another. Pure; `today` injected.
  */
 
-import { assertCalendarDate } from '../dates/calendar-date';
+import { assertCalendarDate, endOfMonth } from '../dates/calendar-date';
 import {
   assertSameCurrency,
   divideRoundUp,
@@ -27,13 +27,26 @@ import {
   type ProjectionGoal,
 } from './projection';
 
+export interface PlannedSavingsContribution extends ProjectionContribution {
+  /**
+   * Set when the contribution is dated after today and its money is already
+   * charged elsewhere, as a scheduled transfer out of the spendable accounts
+   * this month (M7-B04). It then counts as contributed, or Safe to Spend
+   * would subtract the same money twice.
+   */
+  readonly chargedAsScheduled?: boolean;
+}
+
 export interface PlannedSavingsInput {
   /** The user's local today, `YYYY-MM-DD`. */
   readonly today: string;
   readonly goals: readonly ProjectionGoal[];
-  /** Each goal's contributions; at least this month's. Others are ignored. */
+  /**
+   * Each goal's contributions: at least this month's, and every one dated
+   * after today, because `currentAmountMinor` includes those.
+   */
   readonly contributionsByGoalId: Readonly<
-    Record<string, readonly ProjectionContribution[] | undefined>
+    Record<string, readonly PlannedSavingsContribution[] | undefined>
   >;
   /** The profile currency Safe to Spend is computed in. */
   readonly currency: SupportedCurrency;
@@ -93,6 +106,7 @@ export function computePlannedSavings(
   const { today, currency } = input;
   assertCalendarDate(today, 'today');
   const periodStart = `${today.slice(0, 7)}-01`;
+  const periodEnd = endOfMonth(today);
 
   const perGoal = input.goals.map((goal): PlannedSavingsEntry => {
     const inert = {
@@ -102,26 +116,46 @@ export function computePlannedSavings(
       contributedThisPeriodMinor: 0,
       plannedMinor: 0,
     };
-    // Inactive goals are inert (G11): nothing about them is read, so a paused
-    // goal left in an old currency cannot break Safe to Spend.
-    if (goal.status !== 'active') return inert;
+    const contributions = input.contributionsByGoalId[goal.id] ?? [];
+    const charged = (c: PlannedSavingsContribution) =>
+      c.chargedAsScheduled === true && c.occurredOn <= periodEnd;
+    // Saved "later" is not saved yet. The goal's saved amount counts every
+    // contribution whatever its date, so money that has neither moved nor
+    // been charged comes back out, or logging next week's contribution would
+    // raise Safe to Spend today.
+    const later = contributions.filter(
+      (c) => c.occurredOn > today && !charged(c),
+    );
+    const savedMinor = Math.max(
+      0,
+      goal.currentAmountMinor - sumContributions(later),
+    );
+    // Achieved only by what has not happened is still active.
+    const achievedEarly =
+      goal.status === 'achieved' &&
+      later.length > 0 &&
+      savedMinor < goal.targetAmountMinor;
+    // Inactive goals are inert (G11): they are not currency-checked, so a
+    // paused goal left in an old currency cannot break Safe to Spend.
+    if (goal.status !== 'active' && !achievedEarly) return inert;
     if (goal.currency !== currency) {
       throw new MixedCurrencyError(currency, goal.currency, `goal ${goal.id}`);
     }
-    const contributions = input.contributionsByGoalId[goal.id] ?? [];
     assertSameCurrency(currency, contributions, `goal ${goal.id}`);
     const contributedThisPeriodMinor = sumContributions(
       contributions.filter((c) => {
         assertCalendarDate(c.occurredOn, 'occurredOn');
-        return c.occurredOn >= periodStart && c.occurredOn <= today;
+        return (
+          c.occurredOn >= periodStart && (c.occurredOn <= today || charged(c))
+        );
       }),
     );
     // A met goal stops reserving money, commitment or not.
-    if (goal.currentAmountMinor >= goal.targetAmountMinor) {
+    if (savedMinor >= goal.targetAmountMinor) {
       return { ...inert, contributedThisPeriodMinor };
     }
     const effectiveMonthlyTargetMinor = effectiveMonthlyTarget(
-      goal,
+      { ...goal, currentAmountMinor: savedMinor },
       today,
       contributedThisPeriodMinor,
     );
