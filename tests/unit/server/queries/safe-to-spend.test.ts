@@ -70,6 +70,18 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+describe('which accounts there are', () => {
+  it.each([
+    ['none', []],
+    ['none', [account({ archivedAt: '2026-09-01T00:00:00Z' })]],
+    ['all_excluded', [account({ excludeFromSafeToSpend: true })]],
+    ['counted', [account({}), account({ excludeFromSafeToSpend: true })]],
+  ])('reports %s', async (expected, accounts) => {
+    listAccounts.mockResolvedValue(accounts);
+    expect((await getSafeToSpendInput())?.accounts).toBe(expected);
+  });
+});
+
 describe('the horizon follows the user’s calendar, not UTC’s', () => {
   // 17:00 UTC on September 30 is already October 1 in Manila.
   it.each([

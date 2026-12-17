@@ -369,7 +369,12 @@ feature. Charts also carry `role="img"` with a summarising `aria-label`
 The hero card (`M7-F01`) shows a status via 🟢/🟡/🔴. That must not be the only
 signal:
 
-- The **band is stated in text**, not just coloured.
+- The **band is stated in text**, not just coloured. As built
+  (`components/dashboard/safe-to-spend-card.tsx`): "Comfortable", "Go steady",
+  "Nothing to spare". The figure itself is never coloured, so a negative one is
+  stated without alarm.
+- The card **shows no figure when there is none**: no accounts, only
+  excluded accounts, a missing exchange rate and a failed read each explain themselves instead.
 - The **breakdown drawer** (`M7-F02`) is a real `<table>` with headers — it
   reproduces spec §9's arithmetic, and arithmetic read aloud needs structure.
 - Every breakdown line links to its source record, keyboard-reachable.

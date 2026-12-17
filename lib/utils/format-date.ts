@@ -139,6 +139,18 @@ export function formatMonthLabel(date: string, locale = 'en-PH'): string {
   ).format(utcDate(date));
 }
 
+/**
+ * A date's month and day, `September 30`, for copy where the year is obvious:
+ * the end of the current month (Safe to Spend's horizon, M7-F01).
+ */
+export function formatMonthDay(date: string, locale = 'en-PH'): string {
+  return utcFormatter(
+    'month-day',
+    { month: 'long', day: 'numeric' },
+    locale,
+  ).format(utcDate(date));
+}
+
 /** Just the month's name, `November`, for copy such as "Copied from November". */
 export function formatMonthName(date: string, locale = 'en-PH'): string {
   return utcFormatter('month-name', { month: 'long' }, locale).format(

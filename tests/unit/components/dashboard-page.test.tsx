@@ -13,6 +13,7 @@ import type { DashboardGoals, Goal, GoalListItem } from '@/lib/core/types';
 
 import DashboardPage from '@/app/(app)/dashboard/page';
 import { MixedCurrencyError } from '@/lib/core/money/arithmetic';
+import type { DashboardSafeToSpend } from '@/lib/core/safe-to-spend';
 import type { Account } from '@/lib/core/types';
 import type { DashboardSummary } from '@/lib/server/queries/dashboard';
 
@@ -63,6 +64,14 @@ const goals = vi.fn(() =>
 );
 vi.mock('@/lib/server/queries/goals-overview', () => ({
   getDashboardGoals: () => goals(),
+}));
+
+// M7-F01: the Safe to Spend card.
+const safeToSpend = vi.fn(() =>
+  Promise.resolve<DashboardSafeToSpend>({ kind: 'no_accounts' }),
+);
+vi.mock('@/lib/server/queries/safe-to-spend-overview', () => ({
+  getDashboardSafeToSpend: () => safeToSpend(),
 }));
 
 // Recharts' ResponsiveContainer measures its parent; jsdom has no layout
@@ -376,6 +385,7 @@ describe('dashboard layout and first run', () => {
       .map((h) => h.textContent)
       .filter((t) => !t.startsWith('Monthly') && t !== 'Current balance');
     expect(sections).toEqual([
+      'Safe to Spend',
       'Budget health',
       'Where did my money go?',
       'Cash flow',
@@ -423,6 +433,40 @@ describe('dashboard layout and first run', () => {
     expect(
       screen.queryByRole('region', { name: 'Let’s get you set up' }),
     ).toBeNull();
+  });
+});
+
+describe('Safe to Spend on the dashboard (M7-F01)', () => {
+  const ready = {
+    kind: 'ready',
+    convertedAt: '2026-12-11',
+    result: {
+      totalMinor: 2_350_000,
+      status: 'green',
+      terms: [],
+      currency: 'PHP',
+      horizon: { from: '2026-12-08', to: '2026-12-31' },
+    },
+  } as const;
+
+  it('keeps its figure when the month’s other figures cannot be shown', async () => {
+    summary.mockRejectedValue(new MixedCurrencyError('PHP', 'USD', 'x'));
+    safeToSpend.mockResolvedValueOnce(ready);
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    expect(
+      plain(
+        within(tile('Safe to Spend')).getByTestId('safe-to-spend-figure')
+          .textContent,
+      ),
+    ).toBe('₱23,500.00');
+  });
+
+  it('keeps the rest of the page when it did not load', async () => {
+    summary.mockResolvedValue(base());
+    safeToSpend.mockResolvedValueOnce({ kind: 'error' });
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    expect(tile('Safe to Spend').textContent).toMatch(/didn’t load/);
+    expect(tile('Monthly income')).toBeTruthy();
   });
 });
 
