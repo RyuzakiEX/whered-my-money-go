@@ -471,6 +471,78 @@ describe('getSafeToSpendInput', () => {
       expect(result.totalMinor).toBe(4_000_000);
     });
 
+    // "No, just log it", on a goal as the app makes one. TODAY, not later.
+    it.each([400_000, 1_000_000])(
+      'a contribution of %i logged today that moves no money changes nothing',
+      async (amount) => {
+        const { user } = await accounts();
+        const goal = await user.goal('Trip', 1_000_000, {
+          target_date: PERIOD_END,
+        });
+        await user.contribution(goal, amount, TODAY);
+        expect((await read()).result.totalMinor).toBe(4_000_000);
+      },
+    );
+
+    it('does not credit money an earlier month’s contribution used', async () => {
+      const { user, bank, fund } = await accounts();
+      const first = await user.goal('First', 5_000_000);
+      const trip = await user.goal('Trip', 1_000_000, {
+        target_date: PERIOD_END,
+      });
+      const lastMonth = addDays(day(1), -1);
+      const legs = await user.transfer(bank, fund, 300_000, lastMonth);
+      await user.contribution(first, 300_000, lastMonth, legs.out);
+      await user.contribution(trip, 300_000, day(1), legs.in);
+      expect((await read()).term('plannedSavings')).toBe(1_000_000);
+    });
+
+    it('ignores a transaction that leaves after the month ends', async () => {
+      const { user, bank } = await accounts();
+      const goal = await user.goal('Trip', 1_000_000, {
+        target_date: PERIOD_END,
+      });
+      const next = addDays(PERIOD_END, 1);
+      const later = await user.transaction(bank, 'expense', 300_000, next);
+      await user.contribution(goal, 300_000, TODAY, later);
+      expect((await read()).result.totalMinor).toBe(4_000_000);
+    });
+
+    it('counts only money that left the spendable accounts', async () => {
+      const { user, bank, wallet, fund } = await accounts();
+      const goal = await user.goal('Trip', 1_000_000, {
+        target_date: PERIOD_END,
+      });
+      const planned = async () => (await read()).term('plannedSavings');
+
+      // Between two accounts the headline counts, and out of one it does not.
+      const inside = await user.transfer(bank, wallet, 100_000, TODAY);
+      await user.contribution(goal, 100_000, TODAY, inside.out);
+      const aside = await user.transaction(fund, 'expense', 100_000, TODAY);
+      await user.contribution(goal, 100_000, TODAY, aside);
+      const paidIn = await user.transaction(bank, 'income', 100_000, TODAY);
+      await user.contribution(goal, 100_000, TODAY, paidIn);
+      expect(await planned()).toBe(1_000_000);
+
+      // Set aside, then spent: both left.
+      const saved = await user.transfer(bank, fund, 200_000, TODAY);
+      await user.contribution(goal, 200_000, TODAY, saved.in);
+      expect(await planned()).toBe(800_000);
+      const spent = await user.transaction(bank, 'expense', 100_000, TODAY);
+      await user.contribution(goal, 300_000, TODAY, spent);
+      expect(await planned()).toBe(700_000);
+
+      // Archiving the account it came from does not undo it.
+      await must(
+        admin
+          .from('accounts')
+          .update({ archived_at: new Date().toISOString() })
+          .eq('id', bank)
+          .select('id'),
+      );
+      expect(await planned()).toBe(700_000);
+    });
+
     it('a scheduled contribution with no money movement stays reserved', async () => {
       const { user } = await accounts();
       const goal = await user.goal('Emergency Fund', 10_000_000, {

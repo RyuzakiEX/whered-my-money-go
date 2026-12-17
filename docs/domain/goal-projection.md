@@ -469,7 +469,7 @@ PlannedSavingsMinor = sum over ACTIVE goals g of
 |---|---|
 | ACTIVE goals | `status === 'active'` only. `paused`, `achieved`, `archived` contribute `0` |
 | `effectiveMonthlyTarget(g)` | `g.monthlyTargetMinor ?? requiredMonthlyContribution(g, periodStart)`, and `0` when the goal has neither an explicit target nor a target date, when it is past due without an explicit target, or when it is met — see *As built* below |
-| `contributedThisPeriod(g)` | Sum of `g`'s contributions dated within `[periodStart, today]`, where `periodStart` is the first day of `today`'s calendar month — the same period Safe to Spend's horizon `H` closes |
+| `contributedThisPeriod(g)` | Sum of `g`'s contributions dated within `[periodStart, today]`, and charged ones up to the month's end, **whose money left the spendable accounts** (see *As built* below), where `periodStart` is the first day of `today`'s calendar month — the same period Safe to Spend's horizon `H` closes |
 | `max(0, …)` | Floored per goal, **before** summing |
 
 *As built (M6-B05):* `lib/core/goals/planned-savings.ts` exports
@@ -514,8 +514,16 @@ PlannedSavingsMinor = sum over ACTIVE goals g of
   with one exception *(M7-B04)*: one marked `chargedAsScheduled`, dated this
   month, whose money already leaves Safe to Spend as a scheduled transfer
   ([safe-to-spend.md](safe-to-spend.md#as-built-m7-b04-what-the-query-hands-over)).
-  The others are also taken back out of `currentAmountMinor`, which sums every
-  contribution, and a goal `achieved` only by them still reserves its month.
+- **A contribution that moved no money releases none** *(decided 2026-12-18)*.
+  One dated this month and marked `movedNoMoney` ("No, just log it", or a move
+  between two spendable accounts) is still in `CurrentBalance`, so it stays
+  reserved. It and a later contribution that nothing charges are also taken
+  back out of `currentAmountMinor`, which sums every contribution, and a goal
+  `achieved` only by them still reserves its month. The goal card shows them as
+  saved straight away; only this term waits. From the next month on they count
+  as saved here too: the reserve is always the current month's. So one
+  **backdated** to an earlier month does release this month's money, the same as
+  if it had been logged then.
 
 ### Why the floor is per goal, not on the sum
 

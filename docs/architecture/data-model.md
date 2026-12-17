@@ -794,9 +794,11 @@ M7-B04. The same shape of function again, for Safe to Spend: it takes
   expenses, and transfers out into an account that is not spendable.
 - `received_income`: income already in spendable accounts this period, per
   currency, for the status band.
-- `later_contributions`: every goal contribution dated after `p_today`, with
-  `charged_minor`, how much of it one of the outgoing items already carries. The
-  caller does not reserve that part again, and does not count the rest as saved.
+- `contributions`: every goal contribution dated from `p_period_start` on, with
+  `moved_minor`, how much of it its linked transaction takes out of the
+  spendable accounts by `p_period_end`. The caller does not reserve that part
+  again, and does not count the rest as saved
+  (`20261218090000_count_only_moved_contributions.sql`).
 
 **Future-dated transactions stand in for the V2 recurrence engine.**
 `account_balances` counts `occurred_on <= today` and this counts

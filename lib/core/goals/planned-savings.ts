@@ -35,6 +35,13 @@ export interface PlannedSavingsContribution extends ProjectionContribution {
    * would subtract the same money twice.
    */
   readonly chargedAsScheduled?: boolean;
+  /**
+   * Set when the contribution is dated this month and no money left the
+   * spendable accounts for it: "No, just log it", or a move between two
+   * accounts Safe to Spend counts. The money is still in the balance, so it
+   * stays reserved, or logging it would raise Safe to Spend.
+   */
+  readonly movedNoMoney?: boolean;
 }
 
 export interface PlannedSavingsInput {
@@ -119,21 +126,23 @@ export function computePlannedSavings(
     const contributions = input.contributionsByGoalId[goal.id] ?? [];
     const charged = (c: PlannedSavingsContribution) =>
       c.chargedAsScheduled === true && c.occurredOn <= periodEnd;
-    // Saved "later" is not saved yet. The goal's saved amount counts every
-    // contribution whatever its date, so money that has neither moved nor
-    // been charged comes back out, or logging next week's contribution would
-    // raise Safe to Spend today.
-    const later = contributions.filter(
-      (c) => c.occurredOn > today && !charged(c),
-    );
+    // The goal's saved amount counts every contribution, but one whose money
+    // has not left the spendable accounts releases nothing: it comes back out,
+    // or logging it would raise Safe to Spend. Dated after today and not
+    // charged, or dated this month and moving no money.
+    const stillHere = (c: PlannedSavingsContribution) =>
+      c.occurredOn > today
+        ? !charged(c)
+        : c.movedNoMoney === true && c.occurredOn >= periodStart;
+    const unmoved = contributions.filter(stillHere);
     const savedMinor = Math.max(
       0,
-      goal.currentAmountMinor - sumContributions(later),
+      goal.currentAmountMinor - sumContributions(unmoved),
     );
-    // Achieved only by what has not happened is still active.
+    // Achieved only by money that has not moved is still active.
     const achievedEarly =
       goal.status === 'achieved' &&
-      later.length > 0 &&
+      unmoved.length > 0 &&
       savedMinor < goal.targetAmountMinor;
     // Inactive goals are inert (G11): they are not currency-checked, so a
     // paused goal left in an old currency cannot break Safe to Spend.
@@ -145,9 +154,7 @@ export function computePlannedSavings(
     const contributedThisPeriodMinor = sumContributions(
       contributions.filter((c) => {
         assertCalendarDate(c.occurredOn, 'occurredOn');
-        return (
-          c.occurredOn >= periodStart && (c.occurredOn <= today || charged(c))
-        );
+        return c.occurredOn >= periodStart && !stillHere(c);
       }),
     );
     // A met goal stops reserving money, commitment or not.
