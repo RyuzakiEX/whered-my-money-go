@@ -269,6 +269,9 @@ isOneToOne: false
 "dashboard_totals":
 { Args: { "p_period_end": string,"p_period_start": string,"p_prior_end": string,"p_prior_start": string,"p_range_from": string,"p_range_to": string,"p_today": string }; Returns: Json
                            },
+"delete_expired_demo_users":
+{ Args: Record<PropertyKey, never>; Returns: number
+                           },
 "goal_status_for_saved":
 { Args: { "p_saved": number,"p_status": Database["public"]['Enums']["goal_status"],"p_target": number }; Returns: Database["public"]['Enums']["goal_status"]
                            },
@@ -286,6 +289,9 @@ isOneToOne: false
                            },
 "seed_default_categories":
 { Args: { "p_user_id": string }; Returns: undefined
+                           },
+"seed_demo_data":
+{ Args: { "p_today": string }; Returns: undefined
                            }
           }
           Enums: {

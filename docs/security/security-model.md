@@ -223,6 +223,30 @@ and [../architecture/state-and-caching.md](../architecture/state-and-caching.md)
 | `lib/core` is pure — no clock, no env, no I/O — so tests are deterministic |
 | PR template requires a fixture test for any money-math change |
 
+### T11 — Abuse of demo accounts
+
+*"Try the demo" (M9-B13) signs a visitor in as a Supabase **anonymous user**:
+anyone can create database users and rows without giving an email.*
+
+| Mitigation |
+|---|
+| An anonymous user has the `authenticated` role and their own `auth.uid()`, so **every RLS policy applies unchanged**; a pgTAP test proves the isolation both ways |
+| At most **300** exist at once: `limit_demo_users`, a trigger on `auth.users`, refuses the next one. Being in the database, it also holds for someone calling Auth directly with the public anon key |
+| Deleted after 24 hours with everything they own, audit entries included (`delete_expired_demo_users`, hourly at `:47`). It never deletes a user who has an email |
+| Auth's anonymous sign-in limit: 30 an hour per IP, set in `config.toml` and on each hosted project |
+| `seed_demo_data` is `security invoker`, refuses a caller who is not anonymous or who already has an account, and fills a demo completely or not at all. No service-role key is involved |
+| The app's password change accepts only a recovery session, so it refuses a demo user |
+
+**No CAPTCHA, deliberately.** A check on our button guards only our button: the
+anon key is public, so a script calls Auth directly. Supabase's own CAPTCHA
+setting covers that, but applies to log-in, sign-up and password reset too.
+
+**Residual risk.** Someone can fill the 300 and keep the demo unavailable until
+the cleanup runs; real sign-ups are unaffected. The button signs in from our
+server, so Auth may count its visitors under the server's address and they
+share the 30 an hour. A visitor over either limit sees a message, not an error
+page. If that happens in practice, raise the limit or turn on the CAPTCHA.
+
 ## Public vs secret environment variables
 
 The `NEXT_PUBLIC_` prefix is a publication decision, not a naming convention.

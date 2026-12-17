@@ -7,14 +7,14 @@
 [![docs](https://github.com/jorge/whered-my-money-go/actions/workflows/docs.yml/badge.svg)](https://github.com/jorge/whered-my-money-go/actions/workflows/docs.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> [!IMPORTANT]
-> **Status: documentation and CI scaffold. No application code yet.**
->
-> The architecture, development process, and full MVP backlog are written; the
-> app is not. Every CI job exists and skips gracefully until the code it checks
-> lands. See [ADR-0006](docs/adr/0006-docs-ci-first-scaffold.md) for why it was
-> built in that order, and [M0](tasks/backlog/m0-foundation.md) for what comes
-> next.
+**[Try the demo](https://whered-my-money-go.vercel.app/login)**: press "Try the
+demo" for a private copy filled with sample data. No sign-up; it is deleted
+after 24 hours.
+
+> [!NOTE]
+> **Status: in development.** Accounts, transactions, budgets, goals and Safe to
+> Spend work today; the timeline and reports come next. Progress is in
+> [tasks/milestones.md](tasks/milestones.md).
 
 ## The idea
 

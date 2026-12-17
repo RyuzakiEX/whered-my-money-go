@@ -142,7 +142,7 @@ npx conventional-changelog -p conventionalcommits -i CHANGELOG.md -s
 2.  supabase link --project-ref <production-ref>
 3.  supabase db push --linked
 4.  VERIFY RLS on every table. Manual. Non-negotiable.
-5.  Seed reference data only. NO demo data.
+5.  Seed reference data only. NO demo data in a real user's account.
 6.  Configure Auth: site URL, redirect allowlist, email templates.
 7.  Set Vercel production env vars.
 8.  Custom domain; confirm HTTPS.
