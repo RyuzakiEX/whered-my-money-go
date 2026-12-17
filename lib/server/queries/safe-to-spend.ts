@@ -1,4 +1,4 @@
-// The Safe to Spend input (M7-B04).
+// Safe to Spend: its input (M7-B04) and the figure (M7-B05).
 //
 // MAY BE IMPORTED BY: app/ Server Components.
 //
@@ -12,12 +12,22 @@
 // SQL selects; lib/core judges (ADR-0003). Amounts in a currency other than
 // the profile's are converted at the latest ECB rate before lib/core sees
 // them (ADR-0008); `convertedAt` says so.
+//
+// Cached per request only (cache()). Every mutation that can move the figure
+// already invalidates the `sts` tag (lib/server/cache/revalidate.ts); caching
+// across requests under it is M9-B08's, as for the dashboard.
+
+import { cache } from 'react';
 
 import { presetRange } from '@/lib/core/dates/date-range';
 import { computePlannedSavings } from '@/lib/core/goals';
 import { sumMinor } from '@/lib/core/money/arithmetic';
 import { convertItems } from '@/lib/core/money/convert';
-import type { SafeToSpendInput } from '@/lib/core/safe-to-spend';
+import {
+  computeSafeToSpend,
+  type SafeToSpendInput,
+  type SafeToSpendResult,
+} from '@/lib/core/safe-to-spend';
 import { toSafeToSpendSchedule } from '@/lib/server/mappers/safe-to-spend';
 import { listAccounts } from '@/lib/server/queries/accounts';
 import { ratesFor } from '@/lib/server/queries/exchange-rates';
@@ -147,3 +157,27 @@ export async function getSafeToSpendInput(): Promise<SafeToSpendInputView | null
     convertedAt: rates?.rateDate ?? null,
   };
 }
+
+export interface SafeToSpendView {
+  /** The figure, its band, and the breakdown that explains it. */
+  readonly result: SafeToSpendResult;
+  /** The ECB rate date when any amount was converted; else null (ADR-0008). */
+  readonly convertedAt: string | null;
+}
+
+/**
+ * The signed-in user's Safe to Spend, or null without a session or profile.
+ * Throws as getSafeToSpendInput does. One computation per request, so every
+ * component that shows it shows the same figure.
+ */
+export const getSafeToSpend = cache(
+  async function getSafeToSpend(): Promise<SafeToSpendView | null> {
+    const view = await getSafeToSpendInput();
+    return (
+      view && {
+        result: computeSafeToSpend(view.input),
+        convertedAt: view.convertedAt,
+      }
+    );
+  },
+);

@@ -73,8 +73,8 @@ Three rules, each with a reason:
    function name is a compile error. That asymmetry is the whole argument.
 
 > [!NOTE]
-> **As of M4 (2026-12-07), reads are cached per request only** (React
-> `cache()`), and every action already invalidates its tags as the matrix
+> **As of M4 (2026-12-07), and still with M7's Safe to Spend, reads are cached
+> per request only** (React `cache()`), and every action already invalidates its tags as the matrix
 > below says. Caching *across* requests under these tags, the first time
 > money would be cached server-side, is
 > [M9-B08](../../tasks/backlog/m9-mvp-hardening-and-launch.md#tasks). Until
