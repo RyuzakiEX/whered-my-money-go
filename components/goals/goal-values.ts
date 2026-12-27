@@ -55,6 +55,13 @@ export type ContributionSaveResult =
     }
   | { ok: false; fields?: Record<string, string[]>; message?: string };
 
+/**
+ * The money may have been recorded before the answer was lost: check the goal
+ * before adding it again, or it counts twice.
+ */
+export const CONTRIBUTION_UNCONFIRMED =
+  "We couldn't confirm that it saved. Check the goal before adding it again, so it isn't counted twice.";
+
 /** The values as addContribution's schema takes them. Blank ids are none. */
 export function contributionPayload(
   goalId: string,
@@ -67,6 +74,9 @@ export function contributionPayload(
     occurredOn: values.occurredOn,
     note: values.note,
     accountId: id(values.fromAccountId),
-    toAccountId: id(values.toAccountId),
+    // Prefilled with the goal's own account, but the field shows only once a
+    // source is picked: logging only sends no destination.
+    toAccountId:
+      values.fromAccountId.trim() === '' ? null : id(values.toAccountId),
   };
 }

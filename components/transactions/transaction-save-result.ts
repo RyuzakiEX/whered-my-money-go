@@ -13,9 +13,20 @@ export type TransactionRemoveResult =
   | { ok: true; undo?: TransactionRecreate }
   | { ok: false; fields?: Record<string, string[]>; message?: string };
 
+/** An undo's answer: `goalLinked` false when only the row came back. */
+export type TransactionRestoreResult =
+  | { ok: true; goalLinked: boolean }
+  | { ok: false; fields?: Record<string, string[]>; message?: string };
+
 /**
  * A thrown request is not a refusal: the server may have saved the row
  * before the response was lost. Say so, rather than claim nothing changed.
  */
 export const SAVE_UNCONFIRMED =
   "We couldn't confirm that saved. Your details are still here; check your transactions before adding it again.";
+
+export const DELETE_UNCONFIRMED =
+  "We couldn't confirm the delete. Check your transactions before trying again.";
+
+export const RESTORE_UNCONFIRMED =
+  "We couldn't confirm that it's back. Check your transactions before adding it again.";

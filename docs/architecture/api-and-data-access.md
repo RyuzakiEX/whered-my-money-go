@@ -394,6 +394,12 @@ either account that is missing or another user's, and `account_archived` for an
 archived one on either side. A destination in a different currency from the
 source is a `validation` error on `toAccountId`, because the MVP has no exchange
 rate. It returns `{ transferGroupId, outId, inId }`.
+**Audit fixes (2026-12-27)** added `{ kind: 'unconfirmed' }`: the write was sent
+but its answer was lost, so the row may or may not be saved. `outcomeUnknown`
+decides it: no HTTP answer, or an error code that is neither a SQLSTATE nor a
+PostgREST code. The money writes (transactions, transfers, goal contributions)
+return it instead of claiming nothing was saved, and the form asks the user to
+check before retrying.
 **M3-B03** added `{ kind: 'blocked'; reason: 'account_has_transactions';
 transactionCount; suggestion: 'archive' }`. `deleteAccount` returns it when the
 `on delete restrict` foreign key refuses the delete (`23503`). The refusal wrote

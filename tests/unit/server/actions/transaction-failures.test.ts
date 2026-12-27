@@ -18,7 +18,7 @@ import {
 
 const getClaims = vi.fn();
 /** Each query's result, in the order the action runs them. */
-let results: { data: unknown; error: unknown }[] = [];
+let results: { data: unknown; error: unknown; status?: number }[] = [];
 /** Every write method the action called, in order. */
 let writes: string[] = [];
 
@@ -311,6 +311,89 @@ describe('createTransfer (M3-B09)', () => {
     expect(logged()).toContain('57014');
     expect(logged()).not.toContain('25050');
     expect(updateTag).not.toHaveBeenCalled();
+  });
+});
+
+describe('a write whose answer was lost', () => {
+  const UNCONFIRMED = { ok: false, error: { kind: 'unconfirmed' } };
+  // What supabase-js reports for a dropped connection, and for a gateway's
+  // own error page: the row may be saved either way.
+  const lost = {
+    dropped: { data: null, status: 0, error: { code: '', message: 'fetch' } },
+    reset: { data: null, status: 0, error: { code: 'EPIPE', message: '' } },
+    gateway: { data: null, status: 504, error: { message: '<html>' } },
+  };
+
+  it.each(Object.entries(lost))(
+    'createTransaction never claims nothing was saved: %s',
+    async (_, answer) => {
+      results = [activeAccount, expenseCategory, answer];
+      expect(await actions.createTransaction(input)).toEqual(UNCONFIRMED);
+      // It may be saved, so what depends on it is stale.
+      expect(updateTag).toHaveBeenCalled();
+    },
+  );
+
+  it('nor do a transfer, an edit, or a delete', async () => {
+    const row = {
+      data: {
+        account_id: ACCOUNT,
+        category_id: CATEGORY,
+        transfer_group_id: null,
+      },
+      error: null,
+    };
+    results = [activeAccount, activeAccount, lost.dropped];
+    expect(
+      await actions.createTransfer({
+        fromAccountId: ACCOUNT,
+        toAccountId: '3e9c6d7b-1c4f-4f5d-8a6b-8d0e1f2a3b4c',
+        amount: '1',
+        currency: 'PHP',
+        occurredOn: '2026-11-20',
+        description: null,
+      }),
+    ).toEqual(UNCONFIRMED);
+    results = [
+      row,
+      activeAccount,
+      activeAccount,
+      expenseCategory,
+      lost.dropped,
+    ];
+    expect(await actions.updateTransaction({ ...input, id: ID })).toEqual(
+      UNCONFIRMED,
+    );
+    results = [row, activeAccount, lost.dropped];
+    expect(await actions.deleteTransaction({ id: ID })).toEqual(UNCONFIRMED);
+  });
+});
+
+describe('restoreTransaction', () => {
+  const goalLinks = [{ contributionId: ID, leg: 'out' }];
+
+  it('reports a goal link that could not be put back', async () => {
+    results = [
+      activeAccount,
+      expenseCategory,
+      { data: { id: ID }, error: null },
+      { data: null, error: { code: '57014', message: 'timeout' } },
+    ];
+    expect(
+      await actions.restoreTransaction({ kind: 'single', input, goalLinks }),
+    ).toEqual({ ok: true, data: { goalLinked: false } });
+    expect(writes).toEqual(['insert', 'update']);
+  });
+
+  it('refuses unknown keys and more links than a transfer has legs', async () => {
+    for (const bad of [
+      { kind: 'single', input, goalLinks, user_id: 'x' },
+      { kind: 'single', input, goalLinks: Array(3).fill(goalLinks[0]) },
+    ]) {
+      const result = await actions.restoreTransaction(bad);
+      expect(result).toMatchObject({ error: { kind: 'validation' } });
+    }
+    expect(writes).toEqual([]);
   });
 });
 

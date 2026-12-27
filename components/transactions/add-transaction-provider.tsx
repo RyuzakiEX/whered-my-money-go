@@ -79,8 +79,11 @@ import {
 import { fieldId, TransactionForm } from './transaction-form';
 import { titleOf } from './transaction-row';
 import {
+  DELETE_UNCONFIRMED,
+  RESTORE_UNCONFIRMED,
   SAVE_UNCONFIRMED,
   type TransactionRemoveResult,
+  type TransactionRestoreResult,
   type TransactionSaveResult,
 } from './transaction-save-result';
 
@@ -88,9 +91,9 @@ type SaveAction = (
   input: Record<string, unknown>,
 ) => Promise<TransactionSaveResult>;
 type RemoveAction = (id: string) => Promise<TransactionRemoveResult>;
-
-const DELETE_UNCONFIRMED =
-  "We couldn't confirm the delete. Check your transactions before trying again.";
+type RestoreAction = (
+  snapshot: TransactionRecreate,
+) => Promise<TransactionRestoreResult>;
 
 interface AddTransactionContext {
   /** Opens the sheet, remembering what opened it for focus to return to. */
@@ -126,6 +129,7 @@ export function AddTransactionProvider({
   addTransfer,
   editTransaction,
   removeTransaction,
+  restoreTransaction,
 }: {
   children: ReactNode;
   accounts: readonly FormAccount[];
@@ -138,6 +142,7 @@ export function AddTransactionProvider({
   addTransfer: SaveAction;
   editTransaction: SaveAction;
   removeTransaction: RemoveAction;
+  restoreTransaction: RestoreAction;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState<TransactionDraft | null>(null);
@@ -284,20 +289,28 @@ export function AddTransactionProvider({
 
   function undo(recreate: TransactionRecreate) {
     void (async () => {
-      let result: TransactionSaveResult;
+      let result: TransactionRestoreResult;
       try {
-        result = await (recreate.kind === 'transfer'
-          ? addTransfer(recreate.input)
-          : addTransaction(recreate.input));
+        result = await restoreTransaction(recreate);
       } catch {
-        result = { ok: false, message: SAVE_UNCONFIRMED };
+        result = { ok: false, message: RESTORE_UNCONFIRMED };
       }
-      if (result.ok) {
-        router.refresh();
-        toast.success('Restored.');
-      } else {
+      if (!result.ok) {
         toast.error(
-          `We couldn't put it back. ${result.message ?? 'Add it again from Add Transaction.'}`,
+          result.message === RESTORE_UNCONFIRMED
+            ? // The relink is a second write, which never ran.
+              recreate.goalLinks?.length
+              ? `${result.message} If it is back, it's no longer tied to its goal, so Safe to Spend may be too low this month.`
+              : result.message
+            : `We couldn't put it back. ${result.message ?? 'Add it again from Add Transaction.'}`,
+        );
+        return;
+      }
+      router.refresh();
+      if (result.goalLinked) toast.success('Restored.');
+      else {
+        toast.error(
+          "Restored, but it's no longer tied to its goal, so Safe to Spend may be too low this month.",
         );
       }
     })();
@@ -395,7 +408,9 @@ export function AddTransactionProvider({
       if (openRef.current) {
         // A newer draft is open: never overwrite what the user is typing.
         toast.error(
-          `Your earlier ${saving.kind} didn't save. ${why ?? 'Check it and add it again.'}`,
+          why === SAVE_UNCONFIRMED
+            ? `We couldn't confirm that your earlier ${saving.kind} saved. Check your transactions before adding it again.`
+            : `Your earlier ${saving.kind} didn't save. ${why ?? 'Check it and add it again.'}`,
         );
         return;
       }

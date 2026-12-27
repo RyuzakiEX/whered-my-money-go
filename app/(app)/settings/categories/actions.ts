@@ -86,6 +86,7 @@ function toCategoryResult(result: ActionResult<unknown>): CategoryResult {
     case 'blocked':
     case 'auth_failed':
     case 'rate_limited':
+    case 'unconfirmed':
       return { ok: false, message: "That didn't save. Try again." };
   }
 }

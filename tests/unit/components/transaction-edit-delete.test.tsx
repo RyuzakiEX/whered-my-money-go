@@ -9,9 +9,11 @@ import type {
   FormCategory,
 } from '@/components/transactions/transaction-draft';
 import { TransactionFeed } from '@/components/transactions/transaction-feed';
-import type {
-  TransactionRemoveResult,
-  TransactionSaveResult,
+import {
+  RESTORE_UNCONFIRMED,
+  type TransactionRemoveResult,
+  type TransactionRestoreResult,
+  type TransactionSaveResult,
 } from '@/components/transactions/transaction-save-result';
 import type {
   TransactionListItem,
@@ -93,16 +95,21 @@ const transferOut = {
 
 type Save = (input: Record<string, unknown>) => Promise<TransactionSaveResult>;
 type Remove = (id: string) => Promise<TransactionRemoveResult>;
+type Restore = (
+  snapshot: TransactionRecreate,
+) => Promise<TransactionRestoreResult>;
 
 function setup({
   editTransaction = vi.fn<Save>(() => Promise.resolve({ ok: true })),
   removeTransaction = vi.fn<Remove>(() => Promise.resolve({ ok: true })),
-  addTransaction = vi.fn<Save>(() => Promise.resolve({ ok: true })),
+  restoreTransaction = vi.fn<Restore>(() =>
+    Promise.resolve({ ok: true, goalLinked: true }),
+  ),
   accounts = ACCOUNTS,
 }: {
   editTransaction?: Save;
   removeTransaction?: Remove;
-  addTransaction?: Save;
+  restoreTransaction?: Restore;
   accounts?: FormAccount[];
 } = {}) {
   render(
@@ -111,10 +118,11 @@ function setup({
       categories={CATEGORIES}
       defaultAccountId={null}
       timeZone="Asia/Manila"
-      addTransaction={addTransaction}
+      addTransaction={vi.fn<Save>(() => Promise.resolve({ ok: true }))}
       addTransfer={vi.fn<Save>(() => Promise.resolve({ ok: true }))}
       editTransaction={editTransaction}
       removeTransaction={removeTransaction}
+      restoreTransaction={restoreTransaction}
     >
       <main>
         <h1 tabIndex={-1}>Transactions</h1>
@@ -131,7 +139,7 @@ function setup({
     user: userEvent.setup(),
     editTransaction,
     removeTransaction,
-    addTransaction,
+    restoreTransaction,
   };
 }
 
@@ -221,6 +229,7 @@ describe('edit', () => {
 describe('delete', () => {
   it('confirms by name and amount, deletes, and offers an undo that recreates it', async () => {
     const recreate: TransactionRecreate = {
+      goalLinks: [{ contributionId: FOOD, leg: 'out' }],
       kind: 'single',
       input: {
         accountId: WALLET,
@@ -235,7 +244,7 @@ describe('delete', () => {
     const removeTransaction = vi.fn<Remove>(() =>
       Promise.resolve({ ok: true, undo: recreate }),
     );
-    const { user, addTransaction } = setup({ removeTransaction });
+    const { user, restoreTransaction } = setup({ removeTransaction });
     await choose(user, 'Lunch', 'Delete');
     expect(
       screen.getByRole('alertdialog', { name: 'Delete “Lunch”, ₱250.50?' }),
@@ -251,10 +260,53 @@ describe('delete', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
 
     options?.action?.onClick();
-    expect(addTransaction).toHaveBeenCalledWith(recreate.input);
+    expect(restoreTransaction).toHaveBeenCalledWith(recreate);
     await waitFor(() => {
       expect(toast.success).toHaveBeenLastCalledWith('Restored.');
     });
+  });
+
+  it.each([
+    ['the relink failed', { ok: true, goalLinked: false } as const],
+    [
+      'the undo was unconfirmed',
+      { ok: false, message: RESTORE_UNCONFIRMED } as const,
+    ],
+  ])('an undo says the goal link is lost when %s', async (_, answer) => {
+    const { user } = setup({
+      removeTransaction: vi.fn<Remove>(() =>
+        Promise.resolve({
+          ok: true,
+          undo: {
+            kind: 'transfer',
+            input: {
+              fromAccountId: BANK,
+              toAccountId: WALLET,
+              amount: '500.00',
+              currency: 'PHP',
+              occurredOn: '2026-11-20',
+              description: null,
+            },
+            goalLinks: [{ contributionId: BANK, leg: 'out' }],
+          },
+        }),
+      ),
+      restoreTransaction: vi.fn<Restore>(() => Promise.resolve(answer)),
+    });
+    await choose(user, 'Transfer out', 'Delete transfer');
+    await user.click(
+      screen.getByRole('button', { name: 'Delete both entries' }),
+    );
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalled();
+    });
+    toast.success.mock.calls[0]?.[1]?.action?.onClick();
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining('Safe to Spend may be too low'),
+      );
+    });
+    expect(toast.success).not.toHaveBeenCalledWith('Restored.');
   });
 
   it('warns that both entries of a transfer go', async () => {

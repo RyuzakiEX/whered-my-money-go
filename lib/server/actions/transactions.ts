@@ -25,6 +25,7 @@ import { randomUUID } from 'node:crypto';
 
 import { SessionError, sessionUserId } from '@/lib/server/auth/session';
 import {
+  revalidateForGoalContribution,
   revalidateForTransactionChange,
   revalidateForTransferCreation,
 } from '@/lib/server/cache/revalidate';
@@ -32,6 +33,7 @@ import { logger, newRequestId } from '@/lib/server/logger';
 import {
   fail,
   ok,
+  outcomeUnknown,
   validationError,
   type ActionResult,
 } from '@/lib/server/result';
@@ -40,6 +42,7 @@ import {
   TRANSACTION_MESSAGES,
   createTransactionSchema,
   createTransferSchema,
+  restoreTransactionSchema,
   transactionIdSchema,
   updateTransactionSchema,
 } from '@/lib/validation/transactions';
@@ -49,7 +52,8 @@ type TransactionAction =
   | 'createTransaction'
   | 'updateTransaction'
   | 'deleteTransaction'
-  | 'createTransfer';
+  | 'createTransfer'
+  | 'restoreTransaction';
 
 /** What every transaction action returns: the transaction it acted on. */
 export interface TransactionRef {
@@ -104,6 +108,22 @@ function unexpected(
     errorCode,
   });
   return fail({ kind: 'unexpected', correlationId: ctx.requestId });
+}
+
+/**
+ * A write whose answer was lost, or could not be read. It may well have
+ * happened: the caller must hear that, not "nothing was saved".
+ */
+function unconfirmed(ctx: Context, errorCode: string): ActionResult<never> {
+  revalidateForTransactionChange(ctx.userId);
+  logger.error('transaction.write_unconfirmed', {
+    requestId: ctx.requestId,
+    userId: ctx.userId,
+    action: ctx.action,
+    outcome: 'failure',
+    errorCode,
+  });
+  return fail({ kind: 'unconfirmed' });
 }
 
 /** Step 1: the session's user. */
@@ -231,9 +251,11 @@ async function checkPlacement(
 async function writeFailure(
   ctx: Context,
   error: { code: string; message: string },
+  status: number,
   next: Placement,
   keptCategoryId: string | null = null,
 ): Promise<ActionResult<never>> {
+  if (outcomeUnknown(error, status)) return unconfirmed(ctx, error.code);
   if (error.code === '42501' || error.code === '23503') {
     const explained = await checkPlacement(ctx, next, keptCategoryId);
     if (explained) return explained;
@@ -275,7 +297,7 @@ export async function createTransaction(
   const refused = await checkPlacement(ctx, t);
   if (refused) return refused;
 
-  const { data, error } = await ctx.supabase
+  const { data, error, status } = await ctx.supabase
     .from('transactions')
     .insert({
       user_id: ctx.userId,
@@ -289,7 +311,7 @@ export async function createTransaction(
     })
     .select('id')
     .single();
-  if (error) return writeFailure(ctx, error, t);
+  if (error) return writeFailure(ctx, error, status, t);
   return succeeded(ctx, 'transaction.created', data.id);
 }
 
@@ -359,7 +381,7 @@ export async function updateTransaction(
   const refused = await checkPlacement(ctx, t, current.value.category_id);
   if (refused) return refused;
 
-  const { data, error } = await ctx.supabase
+  const { data, error, status } = await ctx.supabase
     .from('transactions')
     .update({
       account_id: t.accountId,
@@ -376,7 +398,7 @@ export async function updateTransaction(
     .is('transfer_group_id', null)
     .select('id');
   if (error) {
-    return writeFailure(ctx, error, t, current.value.category_id);
+    return writeFailure(ctx, error, status, t, current.value.category_id);
   }
   if (data.length === 0) return TRANSACTION_NOT_FOUND;
   return succeeded(ctx, 'transaction.updated', t.id);
@@ -423,12 +445,16 @@ export async function deleteTransaction(
   }
 
   const target = ctx.supabase.from('transactions').delete();
-  const { data, error } = await (
+  const { data, error, status } = await (
     group === null ? target.eq('id', id) : target.eq('transfer_group_id', group)
   )
     .eq('user_id', ctx.userId)
     .select('id');
-  if (error) return unexpected(ctx, 'transaction.delete_failed', error.code);
+  if (error) {
+    return outcomeUnknown(error, status)
+      ? unconfirmed(ctx, error.code)
+      : unexpected(ctx, 'transaction.delete_failed', error.code);
+  }
   if (data.length === 0) return TRANSACTION_NOT_FOUND;
   return succeeded(ctx, 'transaction.deleted', id);
 }
@@ -513,7 +539,7 @@ export async function createTransfer(
     description: t.description,
     transfer_group_id: transferGroupId,
   };
-  const { data, error } = await ctx.supabase
+  const { data, error, status } = await ctx.supabase
     .from('transactions')
     .insert([
       { ...leg, account_id: t.fromAccountId, transfer_direction: 'out' },
@@ -521,6 +547,7 @@ export async function createTransfer(
     ])
     .select('id, transfer_direction');
   if (error) {
+    if (outcomeUnknown(error, status)) return unconfirmed(ctx, error.code);
     // An account vanished or was archived between the re-checks and here:
     // the cross-table policy refuses with 42501, which cannot say which, so
     // the re-checks run again and name it.
@@ -537,7 +564,7 @@ export async function createTransfer(
   if (data.length !== 2 || outId === undefined || inId === undefined) {
     // Unreachable while the insert returns what it wrote. If it did not, the
     // pair's ids are unknown, and the caller must not be told it succeeded.
-    return unexpected(ctx, 'transaction.write_unconfirmed', 'legs');
+    return unconfirmed(ctx, 'legs');
   }
   logger.info('transfer.created', {
     requestId: ctx.requestId,
@@ -546,4 +573,54 @@ export async function createTransfer(
     outcome: 'success',
   });
   return ok({ transferGroupId, outId, inId });
+}
+
+/**
+ * Puts a deleted transaction back from its recreateInput snapshot (M3-F04's
+ * undo), and links it to the goal contribution it carried. Deleting the row
+ * cleared that link, and a contribution without one counts as money that
+ * never moved: Safe to Spend would set the month's savings aside again.
+ *
+ * The row is created by the same action, with the same checks, as any new
+ * one. The link is a second write, so `goalLinked` says when it failed and
+ * the user can be told, rather than left with a figure that is too low.
+ */
+export async function restoreTransaction(
+  input: unknown,
+): Promise<ActionResult<{ goalLinked: boolean }>> {
+  const parsed = restoreTransactionSchema.safeParse(input);
+  if (!parsed.success) return validationError(parsed.error);
+  const { kind, goalLinks } = parsed.data;
+
+  let ids: Record<'out' | 'in', string>;
+  if (kind === 'transfer') {
+    const created = await createTransfer(parsed.data.input);
+    if (!created.ok) return created;
+    ids = { out: created.data.outId, in: created.data.inId };
+  } else {
+    const created = await createTransaction(parsed.data.input);
+    if (!created.ok) return created;
+    ids = { out: created.data.id, in: created.data.id };
+  }
+  if (goalLinks.length === 0) return ok({ goalLinked: true });
+
+  const started = await start('restoreTransaction');
+  if ('failure' in started) return ok({ goalLinked: false });
+  const ctx = started.value;
+  let goalLinked = true;
+  for (const { contributionId, leg } of goalLinks) {
+    // No row matching is fine: the contribution or its goal is gone since.
+    const { error } = await ctx.supabase
+      .from('goal_contributions')
+      .update({ transaction_id: ids[leg] })
+      .eq('id', contributionId)
+      .eq('user_id', ctx.userId)
+      .is('transaction_id', null);
+    if (error) {
+      goalLinked = false;
+      unexpected(ctx, 'transaction.goal_relink_failed', error.code);
+    }
+  }
+  revalidateForGoalContribution(ctx.userId);
+  return ok({ goalLinked });
 }

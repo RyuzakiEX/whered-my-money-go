@@ -32,6 +32,7 @@ import { logger, newRequestId } from '@/lib/server/logger';
 import {
   fail,
   ok,
+  outcomeUnknown,
   validationError,
   type ActionResult,
 } from '@/lib/server/result';
@@ -100,6 +101,22 @@ function unexpected(
     errorCode,
   });
   return fail({ kind: 'unexpected', correlationId: ctx.requestId });
+}
+
+/**
+ * A contribution whose answer was lost, or could not be read. It may well be
+ * saved, so the caller must hear that and not "try again".
+ */
+function unconfirmed(ctx: Context, errorCode: string): ActionResult<never> {
+  revalidateForGoalContribution(ctx.userId);
+  logger.error('goal.contribution_write_unconfirmed', {
+    requestId: ctx.requestId,
+    userId: ctx.userId,
+    action: ctx.action,
+    outcome: 'failure',
+    errorCode,
+  });
+  return fail({ kind: 'unconfirmed' });
 }
 
 async function start(action: GoalAction): Promise<Step<Context>> {
@@ -375,7 +392,7 @@ export async function addContribution(
     }
   }
 
-  const { data, error } = await ctx.supabase
+  const { data, error, status } = await ctx.supabase
     .from('goal_contributions')
     .insert({
       user_id: ctx.userId,
@@ -398,6 +415,7 @@ export async function addContribution(
       if ('failure' in still) return still.failure;
       if (transactionId !== null) return TRANSACTION_NOT_FOUND;
     }
+    if (outcomeUnknown(error, status)) return unconfirmed(ctx, error.code);
     return unexpected(ctx, 'goal.contribution_write_failed', error.code);
   }
   return contributed(ctx, data.id, goalId);
@@ -492,7 +510,7 @@ async function contributeWithTransfer(
   const refused = await checkTransferAccounts(ctx, t);
   if (refused) return refused;
 
-  const { data, error } = await ctx.supabase.rpc(
+  const { data, error, status } = await ctx.supabase.rpc(
     'add_goal_contribution_with_transfer',
     {
       p_goal_id: t.goalId,
@@ -512,6 +530,7 @@ async function contributeWithTransfer(
       const explained = await checkTransferAccounts(ctx, t);
       if (explained) return explained;
     }
+    if (outcomeUnknown(error, status)) return unconfirmed(ctx, error.code);
     return unexpected(ctx, 'goal.contribution_write_failed', error.code);
   }
   const written = transferContributionSchema.safeParse(data);
@@ -519,7 +538,7 @@ async function contributeWithTransfer(
     // Unreachable while the function returns what it wrote. If it did not,
     // the ids are unknown, and the caller must not be told it succeeded
     // (createTransfer's rule). It is logged, so the row can be found.
-    return unexpected(ctx, 'goal.contribution_write_unconfirmed', 'shape');
+    return unconfirmed(ctx, 'shape');
   }
   return contributed(ctx, written.data.contribution_id, t.goalId);
 }

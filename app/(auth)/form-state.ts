@@ -26,6 +26,7 @@ export function toFormState(result: ActionResult<unknown>): FormState {
     case 'conflict':
       return { message: error.message };
     case 'blocked':
+    case 'unconfirmed':
       return {
         message: "That can't be done right now. Refresh and try again.",
       };

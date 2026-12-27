@@ -160,7 +160,14 @@ export type Transaction = IncomeOrExpense | TransferLeg;
  * own input, so the recreated row passes every check a new one would. A
  * transfer is recreated whole, from → to, whichever leg was deleted.
  */
-export type TransactionRecreate =
+export type TransactionRecreate = {
+  /** The goal contributions the transaction carried, by leg; a row that is
+   * not a transfer is all `out`. Absent when there were none. */
+  readonly goalLinks?: readonly {
+    readonly contributionId: string;
+    readonly leg: 'out' | 'in';
+  }[];
+} & (
   | {
       readonly kind: 'single';
       readonly input: {
@@ -183,7 +190,8 @@ export type TransactionRecreate =
         readonly occurredOn: string;
         readonly description: string | null;
       };
-    };
+    }
+);
 
 /**
  * How long a budget runs. The MVP has calendar months only; the period is a

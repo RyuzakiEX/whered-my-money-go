@@ -19,6 +19,48 @@ async function expectNoAxeViolations(page: Page) {
 }
 
 test.describe('contribution sheet (M6-F03)', () => {
+  test('logs money on a goal linked to an account without moving any', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const { client, userId } = await signInWithClient(
+      context,
+      baseURL ?? 'http://localhost:3000',
+    );
+    const savings = await client
+      .from('accounts')
+      .insert({
+        user_id: userId,
+        name: 'Savings',
+        type: 'savings',
+        currency: 'PHP',
+      })
+      .select('id')
+      .single<{ id: string }>();
+    if (savings.error) throw new Error(savings.error.message);
+    const goal = await client.from('goals').insert({
+      user_id: userId,
+      name: 'Laptop',
+      target_amount_minor: 7_000_000,
+      currency: 'PHP',
+      account_id: savings.data.id,
+    });
+    if (goal.error) throw new Error(goal.error.message);
+    await page.goto('/goals');
+    await page.getByRole('button', { name: 'Add money to Laptop' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Add to Laptop' });
+    await sheet.getByLabel('Amount').fill('500');
+    await sheet.getByRole('button', { name: /^Add/ }).click();
+    await expect(sheet).toBeHidden();
+    const saved = await client
+      .from('goal_contributions')
+      .select('amount_minor, transaction_id');
+    expect(saved.data).toEqual([
+      { amount_minor: 50_000, transaction_id: null },
+    ]);
+  });
+
   test('moves money from one account into another, and counts it toward the goal', async ({
     page,
     context,

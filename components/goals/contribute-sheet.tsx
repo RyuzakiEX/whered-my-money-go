@@ -44,6 +44,7 @@ import {
 
 import { useContributionScope } from './contribution-scope';
 import {
+  CONTRIBUTION_UNCONFIRMED,
   contributionPayload,
   type ContributionFormValues,
   type ContributionSaveResult,
@@ -72,11 +73,6 @@ const INPUT_ID: Record<FieldName, string> = {
 
 const FORM_PROBLEM =
   "Something in this form isn't right. Check it and try again.";
-// The money may have been recorded before the response was lost: check the
-// goal before adding it again, or it counts twice.
-const SAVE_UNCONFIRMED =
-  "We couldn't confirm that it saved. Check the goal before adding it again, so it isn't counted twice.";
-
 export interface ContributionAccount {
   readonly id: string;
   readonly name: string;
@@ -126,6 +122,14 @@ export function ContributeSheet({
   const router = useRouter();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const moving = values.fromAccountId !== '';
+  // Whether a newer contribution is being typed, read after an await: state
+  // in the closure would be the value from when the save began.
+  const openRef = useRef(false);
+
+  function show(next: boolean) {
+    setOpen(next);
+    openRef.current = next;
+  }
 
   function validate(next: ContributionFormValues) {
     const found: Partial<Record<ErrorKey, string>> = {};
@@ -173,7 +177,12 @@ export function ContributeSheet({
       contributionPayload(goalId, values),
     );
     const saving = values;
-    setOpen(false);
+    // The input leaves the sheet with the save: opening it again while this
+    // is in flight starts a new contribution, not a second copy of this one.
+    show(false);
+    setValues(fresh());
+    setErrors({});
+    setMessage(undefined);
     track(
       { key: crypto.randomUUID(), amountMinor: parsed.amountMinor },
       async () => {
@@ -181,11 +190,9 @@ export function ContributeSheet({
         try {
           result = await contributeAction(saving);
         } catch {
-          result = { ok: false, message: SAVE_UNCONFIRMED };
+          result = { ok: false, message: CONTRIBUTION_UNCONFIRMED };
         }
         if (result.ok) {
-          setValues(fresh());
-          setErrors({});
           // Inside the transition: the pending line stays until the refreshed
           // card carries the real figures.
           router.refresh();
@@ -199,14 +206,23 @@ export function ContributeSheet({
           const first = result.fields?.[key]?.[0];
           if (first) serverErrors[key] = first;
         }
-        const onAField = FIELD_ORDER.some((key) => serverErrors[key]);
+        const first = FIELD_ORDER.find((key) => serverErrors[key]);
+        const why =
+          result.message ??
+          (first ? undefined : "We couldn't save that. Try again.");
+        if (openRef.current) {
+          // A newer contribution is open: never overwrite what is typed.
+          toast.error(
+            why === CONTRIBUTION_UNCONFIRMED
+              ? `We couldn't confirm that your earlier contribution to ${goalName} saved. Check the goal before adding it again, so it isn't counted twice.`
+              : `Your earlier contribution to ${goalName} didn't go through. ${why ?? (first && serverErrors[first]) ?? ''}`.trim(),
+          );
+          return;
+        }
         setValues(saving);
         setErrors(serverErrors);
-        setMessage(
-          result.message ??
-            (onAField ? undefined : "We couldn't save that. Try again."),
-        );
-        setOpen(true);
+        setMessage(why);
+        show(true);
         requestAnimationFrame(() => {
           focusFirst(serverErrors);
         });
@@ -222,7 +238,7 @@ export function ContributeSheet({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        setOpen(next);
+        show(next);
         if (!next) {
           setErrors({});
           setMessage(undefined);

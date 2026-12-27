@@ -186,12 +186,37 @@ export async function lastUsedAccountId(): Promise<string | null> {
   return data?.account_id ?? null;
 }
 
+/** The user's goal contributions linked to these rows, by the row's leg. */
+async function goalLinksOf(
+  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
+  userId: string,
+  rows: readonly { id: string; leg: 'out' | 'in' }[],
+): Promise<Pick<TransactionRecreate, 'goalLinks'>> {
+  const { data, error } = await supabase
+    .from('goal_contributions')
+    .select('id, transaction_id')
+    .in(
+      'transaction_id',
+      rows.map((row) => row.id),
+    )
+    .eq('user_id', userId);
+  if (error) throw new Error(`goal links read failed: ${error.code}`);
+  if (data.length === 0) return {};
+  return {
+    goalLinks: data.map((link) => ({
+      contributionId: link.id,
+      leg: rows.find((row) => row.id === link.transaction_id)?.leg ?? 'out',
+    })),
+  };
+}
+
 /**
  * The input that recreates a transaction, read just before it is deleted so
  * the undo toast can put it back (M3-F04): both legs' accounts for a
  * transfer, since a filtered list may show only one. Null for an id that is
  * malformed, missing, or another user's. The amount is written out from
- * the integer, never through a float.
+ * the integer, never through a float. Goal contributions linked to the row
+ * come too, since the delete clears their link.
  */
 export async function recreateInput(
   id: string,
@@ -216,6 +241,7 @@ export async function recreateInput(
   if (row.type !== 'transfer' || row.transfer_group_id === null) {
     if (row.type === 'transfer') return null;
     return {
+      ...(await goalLinksOf(supabase, userId, [{ id, leg: 'out' }])),
       kind: 'single',
       input: {
         accountId: row.account_id,
@@ -230,7 +256,7 @@ export async function recreateInput(
   }
   const { data: legs, error: legsError } = await supabase
     .from('transactions')
-    .select('account_id, transfer_direction')
+    .select('id, account_id, transfer_direction')
     .eq('transfer_group_id', row.transfer_group_id)
     .eq('user_id', userId);
   if (legsError) throw new Error(`transactions read failed: ${legsError.code}`);
@@ -238,6 +264,10 @@ export async function recreateInput(
   const into = legs.find((leg) => leg.transfer_direction === 'in');
   if (!out || !into) return null;
   return {
+    ...(await goalLinksOf(supabase, userId, [
+      { id: out.id, leg: 'out' },
+      { id: into.id, leg: 'in' },
+    ])),
     kind: 'transfer',
     input: {
       fromAccountId: out.account_id,

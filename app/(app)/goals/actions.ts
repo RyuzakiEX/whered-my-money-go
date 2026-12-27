@@ -7,6 +7,7 @@
 
 import type { DeleteGoalResult } from '@/components/goals/delete-goal-button';
 import {
+  CONTRIBUTION_UNCONFIRMED,
   contributionPayload,
   goalPayload,
   type ContributionFormValues,
@@ -118,6 +119,8 @@ function messageOf(result: ActionResult<unknown> & { ok: false }): string {
       return 'Your session ended. Log in and try again.';
     case 'unexpected':
       return `Something went wrong on our side. Try again, and if it keeps happening, mention code ${error.correlationId}.`;
+    case 'unconfirmed':
+      return CONTRIBUTION_UNCONFIRMED;
     case 'blocked':
     case 'auth_failed':
     case 'rate_limited':
