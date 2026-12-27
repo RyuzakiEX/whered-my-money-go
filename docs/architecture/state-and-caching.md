@@ -105,7 +105,8 @@ their Safe to Spend figure not move, which reads as a broken product.
 | Create / update / delete budget | | | | ● | | | ● | | |
 | Create / update / delete goal | | | | | ● | | ● | ● | |
 | Add goal contribution | ● | ● | | | ● | | ● | ● | ● |
-| Create / update / pause recurring | | | | | | ● | ● | ● | ● |
+| Create / update / pause / delete recurring | | | | | | ● | ● | ● | ● |
+| Record a payment against a rule | ● | ● | | ● | | ● | ● | ● | ● |
 | Update profile (currency, timezone) | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 
 Five entries in that table are non-obvious enough to justify:

@@ -61,7 +61,7 @@ for the formula that drives several of the choices below.
 │  id PK        │  │  id PK        │  │  id PK    │  │ transactions     │
 │  type         │  │  type         │  │  target   │  │  id PK           │
 │  opening_     │  │  (income|     │  │  status   │  │  frequency       │
-│  balance_minor│  │   expense)    │  │           │  │  next_date       │
+│  balance_minor│  │   expense)    │  │           │  │  next_on         │
 └───┬───────────┘  └───┬───────┬───┘  └─────┬─────┘  └──┬────────────┬──┘
     │                  │       │            │           │            │
     │ N:1              │ N:1   │ 1:N        │ 1:N       │ N:1        │ N:1
@@ -534,6 +534,7 @@ Spec §6. The core table; every index and constraint here earns its place.
 | `transfer_group_id` | `uuid` | yes | `null` | Pairs the two legs of a transfer. See [decision 3](#3-transfer_group_id-uuid-pairs-the-two-legs-of-a-transfer). **Additive infrastructure, not a product change** |
 | `transfer_direction` | `transfer_direction` | yes | `null` | `out` on the source leg, `in` on the destination. Two legs are otherwise identical by type and amount, so `account_balances` signs a leg by this column. `transactions_transfer_direction_shape`: set exactly when `type = 'transfer'`. **Additive infrastructure, not a product change** |
 | `recurring_transaction_id` | `uuid` | yes | `null` | FK → `recurring_transactions(id) on delete set null`. Provenance of a materialised occurrence, so the timeline can dedupe a projected occurrence against the real transaction that fulfilled it. **Additive infrastructure, not a product change** — required by [../domain/recurrence.md](../domain/recurrence.md). **Not yet created: it arrives with `recurring_transactions` in [M8-B04](../../tasks/backlog/m8-money-timeline.md)** (decided 2026-11-16, M3-B03). Adding a nullable column with no default is a metadata-only change in Postgres, so adding it later rewrites nothing, and a column with no target and no writer until M8 would only invite guesses about what it means |
+| `recurring_occurrence_on` | `date` | yes | `null` | The date of the occurrence this transaction settles, which is not always the day it was paid: rent due 1 October and paid 30 September names 1 October. The dedupe matches on it. Check: set whenever `recurring_transaction_id` is, but not the reverse, because deleting the rule nulls only the reference. **Not yet created: arrives in M8-B04** |
 | `created_at` | `timestamptz` | no | `now()` | Distinct from `occurred_on` |
 | `updated_at` | `timestamptz` | no | `now()` | Trigger |
 
@@ -605,6 +606,11 @@ plan shipped both with `transactions` in M2 to avoid altering a populated table.
 M3-B03 deferred them (2026-11-16), because a nullable column with no default
 is added without rewriting the table.
 
+Two columns planned here earlier were dropped on 2026-12-27: `interval_count`,
+because the frequencies are a closed list
+([recurrence.md](../domain/recurrence.md#frequencies)), and `day_of_month`,
+because `start_on` already holds the anchor day.
+
 | Column | Type | Null | Default | Notes |
 |---|---|---|---|---|
 | `id` | `uuid` | no | `gen_random_uuid()` | PK |
@@ -616,12 +622,10 @@ is added without rewriting the table.
 | `type` | `transaction_type` | no | — | Check `type <> 'transfer'` — a recurring transfer is a V3 concern and half-supporting it is worse than not |
 | `description` | `text` | yes | `null` | Spec §15 |
 | `frequency` | `recurrence_frequency` | no | — | Spec §15 |
-| `interval_count` | `smallint` | no | `1` | **Additive infrastructure, not a product change.** "Every 2 months" without adding enum values. Check `between 1 and 52` |
-| `start_on` | `date` | no | — | Spec §15 `start_date`, renamed per the `_on` convention |
+| `start_on` | `date` | no | — | Spec §15 `start_date`, renamed per the `_on` convention. **The anchor**: its day of the month is the intended day, so "rent on the 31st" clamps to Feb 28 and returns to Mar 31 without a second column that could disagree with it |
 | `next_on` | `date` | yes | `null` | Spec §15 `next_date`. Nullable: `null` means the rule has ended. Indexed — this is the column the timeline and the future cron job scan |
 | `end_on` | `date` | yes | `null` | **Additive infrastructure, not a product change.** A 12-month loan is a real recurring expense with a real end; without this it projects forever and corrupts the timeline |
-| `day_of_month` | `smallint` | yes | `null` | **Additive infrastructure, not a product change.** Check `between 1 and 31`. "Rent on the 30th" must land on Feb 28 — the clamping rule lives in [../domain/recurrence.md](../domain/recurrence.md), and the intended day has to be stored to clamp correctly rather than drift |
-| `is_paused` | `boolean` | no | `false` | **Additive infrastructure, not a product change.** Pausing a subscription is spec §18's "what if I stop a subscription" made real without deleting the rule |
+| `is_active` | `boolean` | no | `true` | **Additive infrastructure, not a product change.** Pausing a subscription is spec §18's "what if I stop a subscription" made real without deleting the rule. A paused rule projects nothing |
 | `created_at` | `timestamptz` | no | `now()` | |
 | `updated_at` | `timestamptz` | no | `now()` | Trigger |
 
@@ -975,7 +979,7 @@ exist "just in case" cost write throughput and buy nothing.
 | `transactions_transfer_group_idx` | `(transfer_group_id) where transfer_group_id is not null` | Fetching the sibling leg on edit or delete. Partial — most rows are not transfers, so a full index is mostly dead weight |
 | `budgets_user_period_idx` | `(user_id, period_start)` | "This month's budgets" — every dashboard budget-health render (spec §8) |
 | `budgets_category_idx` | `(category_id)` | The category delete cascade and the category type lock look budgets up by category; `budgets_unique_period` leads with `user_id`, so it cannot serve them (M5-B01) |
-| `recurring_next_on_idx` | `(user_id, next_on) where next_on is not null and not is_paused` | Money Timeline (spec §10) and the future materialisation job. Partial index: ended and paused rules are never scanned, so excluding them keeps it small |
+| `recurring_next_on_idx` | `(user_id, next_on) where next_on is not null and is_active` | Money Timeline (spec §10) and the future materialisation job. Partial index: ended and paused rules are never scanned, so excluding them keeps it small |
 | `goal_contributions_goal_occurred_idx` | `(goal_id, occurred_on)` | `goal_progress`, and the contribution-rate calculation behind spec §13's projected completion date |
 | `goal_contributions_user_occurred_idx` | `(user_id, occurred_on)` | "Contributed this month" across a user's goals, for `PlannedSavings` (M6-B01) |
 | `goal_contributions_transaction_unique` | `unique (transaction_id) where transaction_id is not null` | One transaction backs at most one contribution, and the transaction's `set null` cascade. Partial: most contributions carry no transaction. *M6-F03: replaced the plain `goal_contributions_transaction_idx`* |
@@ -1066,7 +1070,7 @@ lands, so a backend task is unambiguous about which file it creates. Protocol:
 | `0007_seed_default_categories.sql` | M3 | Extends the sign-up function to seed spec §7's defaults. A separate migration because it *changes* 0004's function, and that change must be reviewable on its own | 0004, 0006 |
 | `0008_transactions.sql` | M3 | `transactions` with `transfer_group_id` and `transfer_direction`, all checks, all indexes. RLS with [cross-table ownership](rls-policies.md#cross-table-ownership) is in its own migration in the same PR. `recurring_transaction_id` is deferred to M8-B04 | 0005, 0006 |
 | `0009_transactions_category_type_guard.sql` | M3 | The category-type trigger. Separate so the trigger is a reviewable unit and can be dropped independently if it proves too strict | 0008 |
-| `0010_recurring_transactions.sql` | [M8](../../tasks/backlog/m8-money-timeline.md) (M8-B04) | `recurring_transactions`, RLS, its `next_date` index, **and `transactions.recurring_transaction_id` with its FK** | 0008 |
+| `0010_recurring_transactions.sql` | [M8](../../tasks/backlog/m8-money-timeline.md) (M8-B04) | `recurring_transactions`, RLS, its `next_on` index, its row limit and currency triggers, **and `transactions.recurring_transaction_id` with its FK, and `recurring_occurrence_on`** | 0008 |
 | `0011_account_balances_view.sql` | [M3](../../tasks/backlog/m3-transactions-and-categories.md) (M2-B02, moved 2026-11-01) | `account_balances` view with `security_invoker = true`, counting actual transactions only, and the `account_balance(accounts)` computed relationship the account reads embed it through | 0008 |
 | `0011b_dashboard_totals.sql` | [M4](../../tasks/backlog/m4-dashboard-core.md) (M4-B03) | `dashboard_totals(...)`: the dashboard's sums as one jsonb value, security invoker | 0011 |
 | `0012_budgets.sql` | [M5](../../tasks/backlog/m5-budgets.md) | `budgets`, `budgets_unique_period`, `budgets_period_start_is_month_start`, RLS, `budgets_user_period_idx` | 0006 |

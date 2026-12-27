@@ -1,18 +1,17 @@
 # Recurrence
 
 **One sentence:** `expandOccurrences` turns a recurring rule into the list of
-**calendar dates** it fires on inside a half-open window, using the rule's
+**calendar dates** it fires on inside a window, inclusive at both ends, using the rule's
 original anchor day for every step so a month-end rule clamps without drifting,
 and `dedupeMaterialized` removes the occurrences a user has already recorded as
 real transactions so no bill is ever counted twice.
 
-Recurring transactions are spec §15 (a V2 feature), but this module is spec'd
-now and built early because [safe-to-spend.md](safe-to-spend.md) and
+Recurring transactions are spec §15 (listed there as V2), but the engine, the
+table and the management screen are built in M8, because [safe-to-spend.md](safe-to-spend.md) and
 [money-timeline.md](money-timeline.md) — both **MVP** differentiators — need
-the dedupe contract and the calendar-date discipline the moment they handle a
-future-dated transaction. The recurrence *engine* can ship in V2; the *rules on
-this page* cannot wait, because getting them wrong later means rewriting both
-MVP features.
+the dedupe contract and the calendar-date discipline. What stays in V2 is the
+product around them: reminders, skipping one occurrence, and retroactive rule
+edits ([V2-M10](../../tasks/backlog/v2-outline.md)).
 
 Related: [money-timeline.md](money-timeline.md),
 [safe-to-spend.md](safe-to-spend.md),
@@ -85,8 +84,8 @@ are in the same timezone.
 - The **conversion happens exactly once**, at the server edge: `lib/server`
   resolves "now" into the user's calendar date using `profiles.timezone`
   (spec §4.1, §22 — seeded `Asia/Manila`) and passes that in as `today`.
-- Postgres stores `date` for `transactions.date`, `start_date`, `end_date`, and
-  `next_date` — **not** `timestamptz`. A `date` column has no zone to get
+- Postgres stores `date` for `transactions.occurred_on`, `start_on`, `end_on`, and
+  `next_on` — **not** `timestamptz`. A `date` column has no zone to get
   wrong. `created_at` / `updated_at` stay `timestamptz`, because those *are*
   instants and nobody does arithmetic on them.
 - **DST is therefore irrelevant to this module**, which is the point. Calendar
@@ -103,28 +102,17 @@ calls `addMonths(new Date(...), 1)` and reintroduces the whole class.
 ### `CalendarDate`
 
 ```typescript
-/** A calendar date. No time, no timezone. `month` is 1-12. */
-export interface CalendarDate {
-  readonly year: number;
-  readonly month: number; // 1-12
-  readonly day: number;   // 1-31, must be valid for (year, month)
-}
-
-export type IsoDate = string; // 'YYYY-MM-DD'
-
-export function toIso(d: CalendarDate): IsoDate;
-export function fromIso(s: IsoDate): CalendarDate;      // throws on invalid
-export function compareDates(a: CalendarDate, b: CalendarDate): -1 | 0 | 1;
-export function addDays(d: CalendarDate, n: number): CalendarDate;
-export function daysBetween(a: CalendarDate, b: CalendarDate): number; // b - a
-export function daysInMonth(year: number, month: number): number;
-export function isLeapYear(year: number): boolean;
-export function endOfMonth(d: CalendarDate): CalendarDate;
+/** A calendar date, 'YYYY-MM-DD'. Branded, so a timestamp cannot be passed. */
+export type CalendarDate = string & { readonly __brand: 'CalendarDate' };
 ```
 
-`compareDates` on the ISO string form is lexicographically identical to
-chronological order, which is why `YYYY-MM-DD` is the wire format and why
-sorting in [money-timeline.md](money-timeline.md) is cheap and exact.
+A string, not an object: it is what Postgres returns for a `date`, what the
+shipped `lib/core/dates/calendar-date.ts` already takes, and `YYYY-MM-DD` sorts
+chronologically, which makes the ordering in
+[money-timeline.md](money-timeline.md) cheap and exact. Day arithmetic reuses
+that module's `addDays`, `toDayNumber`, `daysInclusive` and `endOfMonth`; the
+recurrence module adds only the month stepping. A branded string is still a
+string, so the existing functions accept one unchanged.
 
 ## Frequencies
 
@@ -134,20 +122,20 @@ matrix stays exhaustible.
 
 | `frequency` | Step | Anchor | Notes |
 |---|---|---|---|
-| `weekly` | +7 days | `start_date` | Same weekday forever; no clamping possible |
-| `biweekly` | +14 days | `start_date` | **Anchored on `start_date`**, see below |
-| `monthly` | +1 month | `start_date`'s day-of-month | Clamps at month end |
-| `quarterly` | +3 months | `start_date`'s day-of-month | Clamps at month end |
-| `yearly` | +1 year | `start_date`'s month + day | Clamps only for Feb 29 |
+| `weekly` | +7 days | `start_on` | Same weekday forever; no clamping possible |
+| `biweekly` | +14 days | `start_on` | **Anchored on `start_on`**, see below |
+| `monthly` | +1 month | `start_on`'s day-of-month | Clamps at month end |
+| `quarterly` | +3 months | `start_on`'s day-of-month | Clamps at month end |
+| `yearly` | +1 year | `start_on`'s month + day | Clamps only for Feb 29 |
 
 ### Biweekly is anchored, not "every other calendar week"
 
-`biweekly` means **`start_date + 14k` days** for integer `k ≥ 0`. It does *not*
+`biweekly` means **`start_on + 14k` days** for integer `k ≥ 0`. It does *not*
 mean "the same weekday in even-numbered ISO weeks", and the difference is
 visible about once a year.
 
 ```text
-start_date = 2026-01-02 (Friday)
+start_on = 2026-01-02 (Friday)
 
 Anchored (correct):     Jan 2, Jan 16, Jan 30, Feb 13, Feb 27, Mar 13, ...
                         strictly every 14 days, forever
@@ -158,7 +146,7 @@ Anchored (correct):     Jan 2, Jan 16, Jan 30, Feb 13, Feb 27, Mar 13, ...
 ```
 
 Anchoring also makes the function trivially testable and closed-form:
-`occurrence(k) = addDays(start_date, 14 * k)`, so the first occurrence at or
+`occurrence(k) = addDays(start_on, 14 * k)`, so the first occurrence at or
 after `from` is computable directly rather than by iteration — see
 [Algorithm](#algorithm).
 
@@ -194,7 +182,7 @@ RIGHT — compute from the anchor day (31) every time:
   Jan 31 -> Feb 28 -> Mar 31 -> Apr 30 -> May 31 -> Jun 30 -> Jul 31 ...
 ```
 
-Formally, for `monthly` with anchor day `A` from `start_date`:
+Formally, for `monthly` with anchor day `A` from `start_on`:
 
 ```text
 occurrence(k):
@@ -229,7 +217,7 @@ covers `quarterly` (`advanceMonths(..., 3k)`) and `yearly`
 
 Note rows 2, 4, 6 — the anchor comes back every time. And note that the
 sequence is **not** monotone in day-of-month, which is the property that breaks
-any implementation storing `next_date` as the sole source of truth.
+any implementation storing `next_on` as the sole source of truth.
 
 ### Anchor day 29, monthly, across a leap boundary
 
@@ -256,17 +244,18 @@ Four consecutive clamps and then the anchor returns. An implementation that
 mutated the anchor would have permanently moved an annual insurance premium to
 the 28th after one non-leap year.
 
-### The `next_date` field is a cache, not the truth
+### The `next_on` field is a cache, not the truth
 
-Spec §22 gives `recurring_transactions` a `next_date` column. Treat it as a
+Spec §22 gives `recurring_transactions` a `next_date` column, named `next_on`
+here ([data-model.md](../architecture/data-model.md#recurring_transactions)). Treat it as a
 **denormalized cache for cheap querying** ("which rules fire in the next 7
 days?"), never as the sequence state:
 
-- The truth is `(start_date, frequency)`. Occurrence `k` is a pure function of
+- The truth is `(start_on, frequency)`. Occurrence `k` is a pure function of
   those two plus `k`.
-- `next_date` is recomputed as `firstOccurrenceOnOrAfter(rule, today)` whenever
+- `next_on` is recomputed as `firstOccurrenceOnOrAfter(rule, today)` whenever
   it is read for scheduling, and may be stale without causing wrong output.
-- **Never advance `next_date` by mutating it.** That is the anchor-loss bug in
+- **Never advance `next_on` by mutating it.** That is the anchor-loss bug in
   database form, and it is worse there because it is *persisted* — the anchor
   is gone and cannot be recovered.
 
@@ -296,8 +285,8 @@ The consequences are documented rather than hidden:
 | Occurrence exactly on `to` | **Included** |
 | `from > to` | Returns `[]`. Not an error — an empty horizon is a legal query |
 | `from === to` | Single-day window; returns the occurrence on that day if any |
-| Occurrence before `start_date` | Never generated, even if inside the window |
-| Occurrence after `end_date` | Never generated. `end_date` is **inclusive** |
+| Occurrence before `start_on` | Never generated, even if inside the window |
+| Occurrence after `end_on` | Never generated. `end_on` is **inclusive** |
 | `is_active === false` | Returns `[]` regardless of window |
 
 Adjacent windows therefore **overlap on their shared endpoint**. Any caller
@@ -314,8 +303,8 @@ expandOccurrences(rule, from, to) -> CalendarDate[]
     If from > to                 -> []
 
  1. Effective window:
-      lo = max(from, rule.startDate)
-      hi = min(to,   rule.endDate ?? +infinity)
+      lo = max(from, rule.startOn)
+      hi = min(to,   rule.endOn ?? +infinity)
     If lo > hi                   -> []
 
  2. Find the first index k0 such that occurrence(k0) >= lo, in CLOSED FORM
@@ -353,7 +342,7 @@ export const MAX_OCCURRENCES_PER_RULE = 400;
 ```
 
 Why a cap at all: `expandOccurrences` is reachable from a user-controlled
-horizon, and a rule with a far-future `end_date` expanded over a
+horizon, and a rule with a far-future `end_on` expanded over a
 mis-parameterized window is an unbounded allocation in a serverless function.
 400 comfortably exceeds any legitimate use (weekly over a 90-day horizon is 13;
 weekly over a year is 53) while making the pathological case a bounded,
@@ -370,9 +359,9 @@ export interface RecurrenceRule {
   readonly id: string;
   readonly frequency: Frequency;
   /** Anchor. Its day-of-month (or month+day) is preserved for all steps. */
-  readonly startDate: CalendarDate;
+  readonly startOn: CalendarDate;
   /** Inclusive last date the rule may fire. `null` = open-ended. */
-  readonly endDate: CalendarDate | null;
+  readonly endOn: CalendarDate | null;
   readonly isActive: boolean;
 }
 
@@ -400,10 +389,10 @@ export function expandOccurrencesDetailed(
   to: CalendarDate,
 ): ExpansionResult;
 
-/** The k-th occurrence (k >= 0), ignoring endDate and isActive. */
+/** The k-th occurrence (k >= 0), ignoring endOn and isActive. */
 export function occurrenceAt(rule: RecurrenceRule, k: number): CalendarDate;
 
-/** First occurrence on or after `date`, or null if endDate precedes it. */
+/** First occurrence on or after `date`, or null if endOn precedes it. */
 export function firstOccurrenceOnOrAfter(
   rule: RecurrenceRule,
   date: CalendarDate,
@@ -443,25 +432,40 @@ reaction is not "interesting rounding issue"; it is "this app is broken".
 
 ### The rule
 
-**Match on `recurring_transaction_id` + period key.** One materialized actual
-for a `(rule, period)` pair suppresses the projected occurrence for that same
-pair — regardless of the actual's date, amount, or account.
+**A payment names the occurrence it pays.** A transaction recorded against a
+rule stores two things: the rule (`recurring_transaction_id`) and the date of
+the occurrence it settles (`recurring_occurrence_on`). It suppresses the
+projected occurrence in that occurrence's period, whatever the payment's own
+date, amount, or account.
 
 ```text
 For each projected occurrence o of rule R:
-  key = (R.id, periodKeyFor(R, o))
   if any actual A exists with A.recurringTransactionId === R.id
-     and periodKeyFor(R, A.date) === periodKeyFor(R, o)
+     and periodKeyFor(R, A.occurrenceOn) === periodKeyFor(R, o)
   then DROP o
   else KEEP o
 ```
+
+> [!IMPORTANT]
+> **The key uses the occurrence's date, never the payment's.** An earlier
+> version keyed on the payment's date, which fails exactly when paying early
+> matters: rent due 1 October and paid 30 September keyed to `2026-09`, so
+> October's rent was still projected and the user was charged for it twice. A
+> weekly bill paid a day early landed in the previous week for the same reason.
+> Settled 2026-12-27, before any code was written against it.
+
+The payment gets its occurrence from the row the user recorded it from
+([M8-B09](../../tasks/backlog/m8-money-timeline.md#tasks)), so nothing is
+guessed. An ordinary transaction names no rule and suppresses nothing, even if
+it looks like the bill.
 
 Date-proximity matching (`|actual.date − occurrence| <= 3 days`) was considered
 and rejected: it fails for a bill paid a week early, double-fires when two
 occurrences fall inside the tolerance, and its threshold is unjustifiable. The
 explicit foreign key is unambiguous, and it is the reason
-`transactions.recurring_transaction_id` is a required data-model addition
-(nullable, `references recurring_transactions(id) on delete set null`).
+`transactions.recurring_transaction_id` (nullable,
+`references recurring_transactions(id) on delete set null`) and
+`transactions.recurring_occurrence_on` are required data-model additions.
 
 Amount is deliberately **not** matched. A ₱15,200 rent payment against a
 ₱15,000 rule is the same rent — the landlord raised it. Requiring an exact
@@ -475,17 +479,19 @@ the rule's frequency so that exactly one occurrence maps to each key.
 | Frequency | Period key | Example | Rationale |
 |---|---|---|---|
 | `monthly` | `YYYY-MM` | `2026-09` | One occurrence per calendar month, always |
-| `quarterly` | `YYYY-Qn` from the **anchor** month | `2026-Q3` | Quarters offset from `start_date`, not calendar Q1 |
+| `quarterly` | `YYYY-Qn` from the **anchor** month | `2026-Q3` | Quarters offset from `start_on`, not calendar Q1 |
 | `yearly` | `YYYY` from the **anchor** month | `2026` | Anniversary year, so a Nov anchor's year runs Nov→Oct |
 | `weekly` | `occurrenceIndex` (`k`) | `k=118` | Weeks have no natural calendar key; ISO weeks disagree with a Sunday anchor |
 | `biweekly` | `occurrenceIndex` (`k`) | `k=59` | Same, and 14-day periods never align to a month |
 
-For `weekly` and `biweekly` the key is the **occurrence index derived from the
-actual's date**: `k = floor(daysBetween(startDate, actual.date) / step)`. So an
-actual recorded up to 6 (or 13) days after the occurrence still maps to that
-occurrence's period, and one recorded before it maps to the previous period —
-which is the correct answer for "paid early", since the projection for the
-*next* period should survive.
+Matching on the period of the occurrence date, rather than on the bare date,
+keeps a payment attached when the rule is edited: move rent from the 12th to
+the 15th after paying September, and the payment that names 12 September still
+settles September. For `weekly` and `biweekly` the index is
+`k = floor(daysBetween(startOn, occurrenceOn) / step)`. Changing the start date
+of such a rule can shift the index, so an edit that moves `start_on` applies to
+future occurrences only through a new rule
+([M8-B07](../../tasks/backlog/m8-money-timeline.md#tasks)).
 
 ```typescript
 export type PeriodKey = string; // '2026-09' | '2026-Q3' | '2026' | 'k=118'
@@ -493,6 +499,9 @@ export type PeriodKey = string; // '2026-09' | '2026-Q3' | '2026' | 'k=118'
 export interface MaterializedActual {
   readonly id: string;
   readonly recurringTransactionId: string | null;
+  /** The occurrence this settles. Set whenever the rule is. */
+  readonly occurrenceOn: CalendarDate | null;
+  /** When the money moved: reported to the user, never matched on. */
   readonly date: CalendarDate;
   readonly amountMinor: number;
 }
@@ -532,7 +541,7 @@ already paid it on the 9th" — see
 number is a stated UX requirement (spec §9).
 
 `rules` is passed in because `periodKeyFor` needs each rule's frequency and
-anchor to key an actual's date. Callers already have the rules loaded.
+anchor to key an actual's occurrence. Callers already have the rules loaded.
 
 ### Multiple actuals for one period
 
@@ -543,6 +552,15 @@ and the *first actual by `(date, id)`* is reported as the suppressor.
 is a data-quality concern for V2's duplicate detection, and silently hiding one
 of the user's own transactions would be worse than showing both.
 
+### Overdue occurrences
+
+Both callers expand from `today`, so an occurrence whose date has passed with
+nothing recorded against it is **not projected**: the app cannot tell a bill
+that was paid but not recorded from one that was missed. Neither figure
+subtracts it, so until it is recorded the balance reads high by that amount.
+[M8-F06](../../tasks/backlog/m8-money-timeline.md#tasks) lists such occurrences
+as not recorded yet, without moving any balance.
+
 ## Edge cases
 
 | Case | Behaviour | Why |
@@ -550,12 +568,12 @@ of the user's own transactions would be worse than showing both.
 | `isActive === false` | `[]` | Paused rules project nothing; the row is kept for history |
 | `from > to` | `[]` | Empty horizon is a legal query, not an error |
 | `from === to`, occurrence that day | `[that date]` | Both ends inclusive |
-| `startDate` after `to` | `[]` | Rule has not begun inside the window |
-| `endDate` before `from` | `[]` | Rule already finished |
-| `endDate` exactly on an occurrence | **Included** | `end_date` is inclusive |
-| `endDate` one day before an occurrence | Excluded | — |
-| `startDate` inside the window | First occurrence is `startDate` itself | `k = 0` |
-| `startDate` before the window | Closed-form `k0`, no iteration from `k=0` | Performance; see [Algorithm](#algorithm) |
+| `startOn` after `to` | `[]` | Rule has not begun inside the window |
+| `endOn` before `from` | `[]` | Rule already finished |
+| `endOn` exactly on an occurrence | **Included** | `end_on` is inclusive |
+| `endOn` one day before an occurrence | Excluded | — |
+| `startOn` inside the window | First occurrence is `startOn` itself | `k = 0` |
+| `startOn` before the window | Closed-form `k0`, no iteration from `k=0` | Performance; see [Algorithm](#algorithm) |
 | Monthly, anchor 31, February | 28 (or 29 in a leap year) | Clamp, never roll into March |
 | Monthly, anchor 31, month after February | **31**, not 28 | Anchor preservation |
 | Monthly, anchor 30, February | 28 / 29 | Same clamp |
@@ -568,10 +586,12 @@ of the user's own transactions would be worse than showing both.
 | Weekly across a year boundary | +7 days, ignores ISO week numbering | Anchored, not week-numbered |
 | Biweekly in a 53-ISO-week year | Still exactly +14 days | Anchored, not week-numbered |
 | Horizon spanning >400 occurrences | Truncated at `MAX_OCCURRENCES_PER_RULE`, `truncated: true` | Bounded allocation |
-| `startDate` day 29/30/31 with `frequency: 'weekly'` | Day-of-month is irrelevant; +7 days | Only month-stepping frequencies clamp |
+| `startOn` day 29/30/31 with `frequency: 'weekly'` | Day-of-month is irrelevant; +7 days | Only month-stepping frequencies clamp |
 | Actual with `recurringTransactionId === null` | Never suppresses anything | Only an explicit link dedupes |
 | Actual linked to a rule not in `rules` | Ignored, no throw | A deleted rule's orphaned actual must not crash a dashboard |
-| Actual dated outside the window | **Still suppresses** if its period key matches | A bill paid on the 9th suppresses the 12th's occurrence even when the window starts on the 10th |
+| Actual dated outside the window | **Still suppresses** the occurrence it names | A bill paid on the 9th suppresses the 12th's occurrence even when the window starts on the 10th, so callers load actuals by `occurrenceOn`, not by their own date |
+| Rent due 1 October, paid 30 September | October's occurrence suppressed | The payment names 1 October; its own month is irrelevant |
+| Occurrence before `today` with nothing recorded | Not projected | See [Overdue occurrences](#overdue-occurrences) |
 | Two actuals, same period | Occurrence suppressed once; first by `(date, id)` reported | Deterministic; no silent repair |
 | Actual for period `k`, occurrence for `k+1` | `k+1` **survives** | Paying this fortnight does not pay the next one |
 | Occurrence list empty | `{ remaining: [], suppressed: [] }` | Identity |
@@ -588,7 +608,7 @@ Over generated rules (all five frequencies, anchors 1–31, start dates spanning
 | **R1** | Ascending | `expandOccurrences` output is strictly increasing by `compareDates` |
 | **R2** | No duplicates | consecutive outputs are never equal |
 | **R3** | In window | every output `d` satisfies `from ≤ d ≤ to` |
-| **R4** | In rule bounds | every output satisfies `startDate ≤ d` and (`endDate === null ∨ d ≤ endDate`) |
+| **R4** | In rule bounds | every output satisfies `startOn ≤ d` and (`endOn === null ∨ d ≤ endOn`) |
 | **R5** | Window monotonicity | widening the window never removes an occurrence: `[f2,t2] ⊇ [f1,t1] ⇒ expand(f1,t1) ⊆ expand(f2,t2)` |
 | **R6** | Window additivity | `expand(a,b) ∪ expand(addDays(b,1),c) === expand(a,c)`, disjointly |
 | **R7** | Closed form agrees with iteration | `expandOccurrences` equals a naive `k = 0, 1, 2, …` filter, for windows small enough to brute-force |
@@ -633,12 +653,12 @@ user-visible wrong bill date.
   rule: {
     id: 'rule-rent',
     frequency: 'monthly',
-    startDate: { year: 2026, month: 1, day: 31 },
-    endDate: null,
+    startOn: '2026-01-31',
+    endOn: null,
     isActive: true,
   },
-  from: { year: 2026, month: 1, day: 1 },
-  to:   { year: 2027, month: 2, day: 28 },
+  from: '2026-01-01',
+  to: '2027-02-28',
   expectedIso: [
     '2026-01-31', '2026-02-28', '2026-03-31', '2026-04-30',
     '2026-05-31', '2026-06-30', '2026-07-31', '2026-08-31',
@@ -693,14 +713,14 @@ window's inclusive end — two boundary conditions in one fixture.
 
 ### `RECURRENCE_FIXTURE_END_DATE_INCLUSIVE`
 
-`monthly`, anchor `2026-01-15`, `endDate: 2026-03-15`, window
+`monthly`, anchor `2026-01-15`, `endOn: 2026-03-15`, window
 `2026-01-01 … 2026-12-31`:
 
 ```typescript
-expectedIso: ['2026-01-15', '2026-02-15', '2026-03-15']  // endDate included
+expectedIso: ['2026-01-15', '2026-02-15', '2026-03-15']  // endOn included
 ```
 
-And the mirror case with `endDate: 2026-03-14`, which must yield only January
+And the mirror case with `endOn: 2026-03-14`, which must yield only January
 and February.
 
 ### `RECURRENCE_FIXTURE_INACTIVE`
@@ -715,25 +735,26 @@ The canonical dedupe case, shared verbatim with
 
 ```typescript
 {
-  today: { year: 2026, month: 9, day: 10 },
+  today: '2026-09-10',
   rule: {
     id: 'rule-rent',
     frequency: 'monthly',
-    startDate: { year: 2025, month: 1, day: 12 },
-    endDate: null,
+    startOn: '2025-01-12',
+    endOn: null,
     isActive: true,
   },
-  occurrences: [{ ruleId: 'rule-rent', date: { year: 2026, month: 9, day: 12 } }],
+  occurrences: [{ ruleId: 'rule-rent', date: '2026-09-12' }],
   actuals: [{
     id: 'txn-early-rent',
     recurringTransactionId: 'rule-rent',
-    date: { year: 2026, month: 9, day: 9 },   // paid 3 days early
+    occurrenceOn: '2026-09-12',
+    date: '2026-09-09',   // paid 3 days early
     amountMinor: 1_500_000,
   }],
   expected: {
     remaining: [],
     suppressed: [{
-      occurrence: { ruleId: 'rule-rent', date: { year: 2026, month: 9, day: 12 } },
+      occurrence: { ruleId: 'rule-rent', date: '2026-09-12' },
       byActualId: 'txn-early-rent',
       periodKey: '2026-09',
     }],
@@ -741,16 +762,18 @@ The canonical dedupe case, shared verbatim with
 }
 ```
 
-Plus three variants that must **not** suppress:
+Plus these variants:
 
 | Variant | Expectation |
 |---|---|
-| Actual dated `2026-08-09` (previous period) | September's occurrence **survives** |
+| Actual naming `2026-08-12` (previous period) | September's occurrence **survives** |
 | Actual with `recurringTransactionId: null` | Occurrence **survives** |
+| Rule due the 1st, `today` 2026-09-30, actual dated `2026-09-30` naming `2026-10-01` | October's occurrence **suppressed**: the month boundary |
+| Weekly rule, actual dated the day before the occurrence it names | That occurrence **suppressed**, the next one **survives** |
 | Actual amount `1_520_000` (landlord raised rent), same period | Occurrence **suppressed** — amount is not matched |
 
 ### `RECURRENCE_FIXTURE_TRUNCATION`
 
-`weekly`, anchor `2020-01-01`, `endDate: null`, window
+`weekly`, anchor `2020-01-01`, `endOn: null`, window
 `2020-01-01 … 2035-01-01` (≈783 occurrences). Expect exactly
 `MAX_OCCURRENCES_PER_RULE` entries and `truncated: true`.
