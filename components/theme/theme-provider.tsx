@@ -10,13 +10,21 @@
 import { ThemeProvider as NextThemesProvider } from 'next-themes';
 import type { ReactNode } from 'react';
 
-export function ThemeProvider({ children }: { children: ReactNode }) {
+export function ThemeProvider({
+  children,
+  nonce,
+}: {
+  children: ReactNode;
+  /** Lets the inline script run under the Content-Security-Policy. */
+  nonce?: string | undefined;
+}) {
   return (
     <NextThemesProvider
       attribute="class"
       defaultTheme="system"
       enableSystem
       disableTransitionOnChange
+      {...(nonce === undefined ? {} : { nonce })}
     >
       {children}
     </NextThemesProvider>

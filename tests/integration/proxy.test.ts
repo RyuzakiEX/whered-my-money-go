@@ -100,6 +100,26 @@ describe('signed out', () => {
     expect(passedThrough(await proxy(request(path, signedOut)))).toBe(true);
   });
 
+  it('lets a Server Action through, so Log out works with no readable session', async () => {
+    const post = new NextRequest(new URL('/dashboard', ORIGIN), {
+      method: 'POST',
+    });
+    expect(passedThrough(await proxy(post))).toBe(true);
+  });
+
+  it('sets the policy on pages and redirects alike, never the visitor’s nonce', async () => {
+    for (const path of ['/login', '/dashboard']) {
+      const req = request(path, signedOut);
+      req.headers.set('x-nonce', 'chosen');
+      req.headers.set('content-security-policy', "script-src 'nonce-chosen'");
+      const res = await proxy(req);
+      const policy = res.headers.get('content-security-policy');
+      expect(policy).toMatch(/script-src 'self' 'nonce-[\w=]+'/);
+      expect(policy).not.toContain('chosen');
+      expect(req.headers.get('x-nonce')).not.toBe('chosen');
+    }
+  });
+
   it('treats a tampered session cookie as signed out', async () => {
     // Corrupt the signature and the refresh token inside the decoded session.
     // (Appending a character to the base64 cookie is NOT tampering: when the
