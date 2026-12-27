@@ -29,6 +29,7 @@ import {
   addTransfer,
   editTransaction,
   removeTransaction,
+  restoreTransaction,
 } from './transaction-actions';
 
 /** Form action for the menu's Log out. signOut redirects to /login. */
@@ -83,6 +84,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       addTransfer={addTransfer}
       editTransaction={editTransaction}
       removeTransaction={removeTransaction}
+      restoreTransaction={restoreTransaction}
     >
       <div className="flex min-h-dvh">
         {/* Desktop: persistent sidebar from 768px up. */}

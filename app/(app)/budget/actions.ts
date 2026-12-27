@@ -81,6 +81,7 @@ function messageOf(result: ActionResult<unknown> & { ok: false }): string {
     case 'blocked':
     case 'auth_failed':
     case 'rate_limited':
+    case 'unconfirmed':
       return "That didn't work. Refresh and try again.";
   }
 }

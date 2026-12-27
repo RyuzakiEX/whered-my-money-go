@@ -8,9 +8,10 @@ import {
   ContributionScope,
   PendingProgress,
 } from '@/components/goals/contribution-scope';
-import type {
-  ContributionFormValues,
-  ContributionSaveResult,
+import {
+  CONTRIBUTION_UNCONFIRMED,
+  type ContributionFormValues,
+  type ContributionSaveResult,
 } from '@/components/goals/goal-values';
 import { GOAL_MESSAGES } from '@/lib/validation/goals';
 
@@ -216,6 +217,61 @@ describe('the contribution sheet', () => {
       await screen.findByText(/Check the goal before adding it again/),
     ).toBeTruthy();
     expect(field('Amount').value).toBe('5,000');
+  });
+
+  it('logs only, by default, to a goal that has its own account', async () => {
+    const user = userEvent.setup();
+    const { action } = renderSheet(undefined, SAVINGS);
+    await open(user);
+    await user.type(field('Amount'), '77');
+    await user.click(screen.getByRole('button', { name: 'Add money' }));
+    expect(screen.queryByText(GOAL_MESSAGES.fromAccountRequired)).toBeNull();
+    expect(action).toHaveBeenCalledOnce();
+  });
+
+  it('starts blank when opened again mid-save, so nothing is sent twice', async () => {
+    const user = userEvent.setup();
+    const { action } = renderSheet(() => new Promise(() => undefined));
+    await open(user);
+    await user.type(field('Amount'), '5,000');
+    await user.click(screen.getByRole('button', { name: 'Add money' }));
+    await open(user);
+    expect(field('Amount').value).toBe('');
+    await user.click(screen.getByRole('button', { name: 'Add money' }));
+    expect(action).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [
+      'Your session ended.',
+      "Your earlier contribution to Japan Trip didn't go through. Your session ended.",
+    ],
+    [
+      CONTRIBUTION_UNCONFIRMED,
+      "We couldn't confirm that your earlier contribution to Japan Trip saved. Check the goal before adding it again, so it isn't counted twice.",
+    ],
+  ])('keeps a newer contribution being typed: %s', async (message, said) => {
+    const user = userEvent.setup();
+    let settle: (r: ContributionSaveResult) => void = () => undefined;
+    renderSheet(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    );
+    await open(user);
+    await user.type(field('Amount'), '5,000');
+    await user.click(screen.getByRole('button', { name: 'Add money' }));
+    await open(user);
+    await user.type(field('Amount'), '42');
+    await act(async () => {
+      settle({ ok: false, message });
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(said);
+    });
+    expect(field('Amount').value).toBe('42');
   });
 
   it('checks the amount with the action’s schema', async () => {

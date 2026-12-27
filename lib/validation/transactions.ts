@@ -266,6 +266,21 @@ export const createTransferSchema = withAmountMinor(
     ),
 );
 
+/**
+ * An undo's snapshot. `input` is unknown here because the create action it
+ * goes to parses it with its own strict schema.
+ */
+export const restoreTransactionSchema = z.strictObject({
+  kind: z.enum(['single', 'transfer']),
+  input: z.unknown(),
+  goalLinks: z
+    .array(
+      z.strictObject({ contributionId: z.uuid(), leg: z.enum(['out', 'in']) }),
+    )
+    .max(2)
+    .default([]),
+});
+
 export type CreateTransactionInput = z.input<typeof createTransactionSchema>;
 export type CreateTransaction = z.output<typeof createTransactionSchema>;
 export type UpdateTransactionInput = z.input<typeof updateTransactionSchema>;

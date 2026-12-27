@@ -177,3 +177,125 @@ describe('recreateInput', () => {
     expect(await recreateInput('nope')).toBeNull();
   });
 });
+
+describe('restoreTransaction', () => {
+  const day = new Date().toLocaleDateString('en-CA', {
+    timeZone: 'Asia/Manila',
+  });
+
+  /** A ₱10,000/month goal funded today by a transfer to set-aside savings. */
+  async function fundedGoal(user: { id: string; email: string }) {
+    await signInAs(user.email);
+    const from = await account(user.id, `Pay ${randomUUID().slice(0, 8)}`);
+    const { data: savings } = await admin
+      .from('accounts')
+      .insert({
+        user_id: user.id,
+        name: `Set aside ${randomUUID().slice(0, 8)}`,
+        type: 'savings',
+        currency: 'PHP',
+        exclude_from_safe_to_spend: true,
+      })
+      .select('id')
+      .single()
+      .throwOnError();
+    const { data: goal } = await admin
+      .from('goals')
+      .insert({
+        user_id: user.id,
+        name: `Goal ${randomUUID().slice(0, 8)}`,
+        target_amount_minor: 5_000_000,
+        monthly_target_minor: 1_000_000,
+        currency: 'PHP',
+      })
+      .select('id')
+      .single()
+      .throwOnError();
+    const client = await createServerSupabaseClient();
+    const { data } = await client
+      .rpc('add_goal_contribution_with_transfer', {
+        p_goal_id: goal.id,
+        p_from_account_id: from,
+        p_to_account_id: savings.id,
+        p_amount_minor: 1_000_000,
+        p_occurred_on: day,
+      })
+      .throwOnError();
+    return data as { contribution_id: string; out_id: string; in_id: string };
+  }
+
+  const movedNow = async (contributionId: string) => {
+    const client = await createServerSupabaseClient();
+    const { data } = await client
+      .rpc('safe_to_spend_schedule', {
+        p_today: day,
+        p_period_start: `${day.slice(0, 8)}01`,
+        p_period_end: day,
+      })
+      .throwOnError();
+    const { contributions } = data as {
+      contributions: { id: string; moved_minor: number }[];
+    };
+    return contributions.find((c) => c.id === contributionId)?.moved_minor;
+  };
+
+  it.each(['out_id', 'in_id'] as const)(
+    'undoing the delete of a goal’s transfer (from its %s) keeps Safe to Spend right',
+    async (leg) => {
+      const written = await fundedGoal(owner);
+      expect(await movedNow(written.contribution_id)).toBe(1_000_000);
+
+      const snapshot = await recreateInput(written[leg]);
+      expect(snapshot?.goalLinks).toEqual([
+        { contributionId: written.contribution_id, leg: 'out' },
+      ]);
+      expect((await actions.deleteTransaction({ id: written[leg] })).ok).toBe(
+        true,
+      );
+      expect(await movedNow(written.contribution_id)).toBe(0);
+
+      expect(await actions.restoreTransaction(snapshot)).toEqual({
+        ok: true,
+        data: { goalLinked: true },
+      });
+      expect(await movedNow(written.contribution_id)).toBe(1_000_000);
+    },
+  );
+
+  it('cannot touch another user’s contribution, nor one linked elsewhere', async () => {
+    const theirs = await fundedGoal(other);
+    await admin
+      .from('goal_contributions')
+      .update({ transaction_id: null })
+      .eq('id', theirs.contribution_id)
+      .throwOnError();
+    const mine = await fundedGoal(owner);
+    const result = await actions.restoreTransaction({
+      kind: 'transfer',
+      input: {
+        fromAccountId: bank,
+        toAccountId: wallet,
+        amount: '1',
+        currency: 'PHP',
+        occurredOn: day,
+        description: null,
+      },
+      goalLinks: [
+        { contributionId: theirs.contribution_id, leg: 'out' },
+        { contributionId: mine.contribution_id, leg: 'in' },
+      ],
+    });
+    expect(result.ok).toBe(true);
+    const { data } = await admin
+      .from('goal_contributions')
+      .select('id, transaction_id')
+      .in('id', [theirs.contribution_id, mine.contribution_id])
+      .throwOnError();
+    expect(
+      Object.fromEntries(data.map((r) => [r.id, r.transaction_id])),
+    ).toEqual({
+      [theirs.contribution_id]: null,
+      [mine.contribution_id]: mine.out_id,
+    });
+  });
+});

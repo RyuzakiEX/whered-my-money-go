@@ -43,6 +43,7 @@ export function toAccountActionResult(
     case 'validation':
     case 'auth_failed':
     case 'rate_limited':
+    case 'unconfirmed':
       return { ok: false, message: "That didn't work. Refresh and try again." };
   }
 }

@@ -10,7 +10,10 @@ import type {
   FormCategory,
 } from '@/components/transactions/transaction-draft';
 import { TransactionFeed } from '@/components/transactions/transaction-feed';
-import type { TransactionSaveResult } from '@/components/transactions/transaction-save-result';
+import {
+  SAVE_UNCONFIRMED,
+  type TransactionSaveResult,
+} from '@/components/transactions/transaction-save-result';
 
 /** M3-F01: the Add Transaction sheet, from any page, saved optimistically. */
 
@@ -64,6 +67,7 @@ function setup({
       addTransfer={addTransfer}
       editTransaction={() => Promise.resolve({ ok: true })}
       removeTransaction={() => Promise.resolve({ ok: true })}
+      restoreTransaction={() => Promise.resolve({ ok: true, goalLinked: true })}
     >
       <AddTransactionButton />
       <TransactionFeed
@@ -166,29 +170,41 @@ describe('Add Transaction sheet', () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it('opening again mid-save starts a new draft that a failure never overwrites', async () => {
-    let resolve: (r: TransactionSaveResult) => void = () => undefined;
-    const addTransaction = vi.fn<Save>(() => new Promise((r) => (resolve = r)));
-    const { user } = setup({ addTransaction });
-    await openSheet(user);
-    await user.type(screen.getByLabelText('Amount'), '50');
-    await user.click(screen.getByRole('button', { name: 'Add transaction' }));
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog')).toBeNull();
-    });
-
-    await openSheet(user);
-    expect(screen.getByLabelText<HTMLInputElement>('Amount').value).toBe('');
-    await user.type(screen.getByLabelText('Amount'), '9');
-
-    resolve({ ok: false, message: 'That account is archived.' });
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith(
-        "Your earlier expense didn't save. That account is archived.",
+  it.each([
+    [
+      'That account is archived.',
+      "Your earlier expense didn't save. That account is archived.",
+    ],
+    [
+      SAVE_UNCONFIRMED,
+      "We couldn't confirm that your earlier expense saved. Check your transactions before adding it again.",
+    ],
+  ])(
+    'opening again mid-save keeps the new draft: %s',
+    async (message, said) => {
+      let resolve: (r: TransactionSaveResult) => void = () => undefined;
+      const addTransaction = vi.fn<Save>(
+        () => new Promise((r) => (resolve = r)),
       );
-    });
-    expect(screen.getByLabelText<HTMLInputElement>('Amount').value).toBe('9');
-  });
+      const { user } = setup({ addTransaction });
+      await openSheet(user);
+      await user.type(screen.getByLabelText('Amount'), '50');
+      await user.click(screen.getByRole('button', { name: 'Add transaction' }));
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).toBeNull();
+      });
+
+      await openSheet(user);
+      expect(screen.getByLabelText<HTMLInputElement>('Amount').value).toBe('');
+      await user.type(screen.getByLabelText('Amount'), '9');
+
+      resolve({ ok: false, message });
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(said);
+      });
+      expect(screen.getByLabelText<HTMLInputElement>('Amount').value).toBe('9');
+    },
+  );
 
   it('records a transfer through its own action', async () => {
     const { user, addTransfer, addTransaction } = setup();

@@ -9,12 +9,19 @@
 // input's fields are named one by one; the action's strict schema then
 // checks each value.
 
-import type { TransactionSaveResult } from '@/components/transactions/transaction-save-result';
-import type { TransactionRemoveResult } from '@/components/transactions/transaction-save-result';
+import {
+  DELETE_UNCONFIRMED,
+  RESTORE_UNCONFIRMED,
+  SAVE_UNCONFIRMED,
+  type TransactionRemoveResult,
+  type TransactionRestoreResult,
+  type TransactionSaveResult,
+} from '@/components/transactions/transaction-save-result';
 import {
   createTransaction,
   createTransfer,
   deleteTransaction,
+  restoreTransaction as restore,
   updateTransaction,
 } from '@/lib/server/actions/transactions';
 import { recreateInput } from '@/lib/server/queries/transactions';
@@ -76,13 +83,34 @@ export async function removeTransaction(
   if (typeof id !== 'string') return toSaveResult(await deleteTransaction({}));
   const undo = await recreateInput(id);
   const result = await deleteTransaction({ id });
-  if (!result.ok) return toSaveResult(result);
+  if (!result.ok) return toSaveResult(result, DELETE_UNCONFIRMED);
   return undo ? { ok: true, undo } : { ok: true };
 }
 
+/** The undo toast: the snapshot removeTransaction returned, sent back. */
+export async function restoreTransaction(
+  snapshot: Input,
+): Promise<TransactionRestoreResult> {
+  const result = await restore({
+    kind: snapshot?.['kind'],
+    input: snapshot?.['input'],
+    goalLinks: snapshot?.['goalLinks'],
+  });
+  if (!result.ok) return toSaveResult(result, RESTORE_UNCONFIRMED);
+  return { ok: true, goalLinked: result.data.goalLinked };
+}
+
+type Refused = Extract<TransactionSaveResult, { ok: false }>;
+
+function toSaveResult(
+  result: ActionResult<unknown> & { ok: false },
+  unconfirmed?: string,
+): Refused;
+function toSaveResult(result: ActionResult<unknown>): Refused | { ok: true };
 function toSaveResult(
   result: ActionResult<unknown>,
-): Extract<TransactionSaveResult, { ok: false }> | { ok: true } {
+  unconfirmed: string = SAVE_UNCONFIRMED,
+): Refused | { ok: true } {
   if (result.ok) return { ok: true };
   const { error } = result;
   switch (error.kind) {
@@ -105,6 +133,8 @@ function toSaveResult(
         ok: false,
         message: 'Your session ended. Log in and try again.',
       };
+    case 'unconfirmed':
+      return { ok: false, message: unconfirmed };
     case 'unexpected':
       return {
         ok: false,

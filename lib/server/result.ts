@@ -34,6 +34,10 @@ export type ActionError =
   // response never reveals whether an account exists (M1-B05).
   | { kind: 'auth_failed'; message: string }
   | { kind: 'rate_limited'; retryAfterSeconds: number }
+  // The write was sent but its answer never came back, so it may have
+  // happened. Never tell the user that nothing was saved: a retry would
+  // count the money twice.
+  | { kind: 'unconfirmed' }
   | { kind: 'unexpected'; correlationId: string };
 
 /** What a `not_found` was looking for. Grows with each aggregate's actions. */
@@ -47,6 +51,26 @@ export type ConflictReason =
   | 'default_category'
   | 'category_in_use'
   | 'period_closed';
+
+const CONNECTION_LOST = /^(08[0-9A-Z]{3}|40003|57P0[1-3]|PGRST00\d)$/;
+const REFUSED = /^([0-9A-Z]{5}|PGRST\d+)$/;
+
+/**
+ * Whether a failed write may have happened anyway. A refusal carries the
+ * database's code (five characters) or PostgREST's; a lost connection (status
+ * 0) or a gateway's own error page carries neither. A few codes report a
+ * connection that broke mid-request, possibly after the commit was sent, so
+ * they settle nothing: PostgREST's PGRST00x group, SQLSTATE class 08, 40003
+ * and the server-shutdown codes.
+ */
+export function outcomeUnknown(
+  error: { readonly code?: string | null },
+  status: number,
+): boolean {
+  if (status === 0) return true;
+  const code = error.code ?? '';
+  return CONNECTION_LOST.test(code) || !REFUSED.test(code);
+}
 
 export function ok<T>(data: T): ActionResult<T> {
   return { ok: true, data };
