@@ -12,6 +12,7 @@ import {
 } from '@/components/goals/contribute-sheet';
 import { DeleteGoalButton } from '@/components/goals/delete-goal-button';
 import { GoalCard } from '@/components/goals/goal-card';
+import { RevealLinkedGoal } from '@/components/goals/reveal-linked-goal';
 import { GoalDialog } from '@/components/goals/goal-dialog';
 import type { SupportedCurrency } from '@/lib/core/money/currency';
 import type { Account, GoalListItem } from '@/lib/core/types';
@@ -80,6 +81,7 @@ export default async function GoalsPage() {
           context={context}
         />
       ) : null}
+      <RevealLinkedGoal />
       {archived.length > 0 ? (
         <FoldedGoals
           title="Archived"

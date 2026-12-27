@@ -11,15 +11,20 @@
 
 import Link from 'next/link';
 
+import { SafeToSpendBreakdown } from '@/components/dashboard/safe-to-spend-breakdown';
 import { ConvertedNote } from '@/components/money/converted-note';
+import { SafeToSpendExplainer } from '@/components/dashboard/safe-to-spend-explainer';
 import { cn } from '@/components/ui/cn';
 import { Skeleton } from '@/components/ui/skeleton';
+import { addDays } from '@/lib/core/dates/calendar-date';
 import type {
   DashboardSafeToSpend,
+  SafeToSpendResult,
   SafeToSpendStatus,
 } from '@/lib/core/safe-to-spend';
 import { formatMonthDay } from '@/lib/utils/format-date';
 import { formatMoney } from '@/lib/utils/format-money';
+import { filtersToSearch } from '@/lib/validation/transaction-filters';
 
 const SECTION =
   'flex min-h-64 flex-col gap-2 rounded-xl bg-card p-6 ring-1 ring-foreground/10 sm:min-h-48';
@@ -52,13 +57,28 @@ const BAND: Readonly<
   },
 };
 
-export function SafeToSpendCard({ state }: { state: DashboardSafeToSpend }) {
+export function SafeToSpendCard({
+  state,
+  onDismissExplainer,
+}: {
+  state: DashboardSafeToSpend;
+  /** Shows the first-run note until dismissed (M7-F03); none once it was. */
+  onDismissExplainer?: (() => Promise<void>) | undefined;
+}) {
   return (
     <section aria-labelledby="safe-to-spend-title" className={SECTION}>
-      <h2 id="safe-to-spend-title" className="text-lg font-semibold">
+      <h2
+        id="safe-to-spend-title"
+        tabIndex={-1}
+        className="text-lg font-semibold outline-none"
+      >
         Safe to Spend
       </h2>
       <Body state={state} />
+      {/* Only beside a figure: the other states explain themselves. */}
+      {onDismissExplainer && state.kind === 'ready' ? (
+        <SafeToSpendExplainer onDismiss={onDismissExplainer} />
+      ) : null}
     </section>
   );
 }
@@ -130,10 +150,52 @@ function Body({ state }: { state: DashboardSafeToSpend }) {
           {convertedAt ? (
             <ConvertedNote rateDate={convertedAt} currency={result.currency} />
           ) : null}
+          {result.status === 'red' ? <NextStep result={result} /> : null}
+          <SafeToSpendBreakdown result={result} convertedAt={convertedAt} />
         </>
       );
     }
   }
+}
+
+/**
+ * Bad news always comes with something to do about it, said once and without
+ * alarm. The link opens the scheduled rows themselves when there are some, or
+ * the goals when savings are what is set aside; it moves to the timeline when M8-F01 builds that page.
+ */
+function NextStep({ result }: { result: SafeToSpendResult }) {
+  const { from, to } = result.horizon;
+  const hasUpcoming = result.terms.some(
+    (term) =>
+      (term.key === 'upcomingExpenses' || term.key === 'debtPayments') &&
+      term.contributions.length > 0,
+  );
+  const savesForGoals = result.terms.some(
+    (term) => term.key === 'plannedSavings' && term.contributions.length > 0,
+  );
+  return (
+    <div className="flex flex-col">
+      <p>
+        {hasUpcoming
+          ? 'Take a look at what’s scheduled, in case something can wait.'
+          : savesForGoals
+            ? 'Part of this is set aside for your goals. A goal’s amount or date can change.'
+            : 'Open the breakdown to see what’s counted.'}
+      </p>
+      {hasUpcoming ? (
+        <Link
+          href={`/transactions${filtersToSearch({ range: 'custom', from: addDays(from, 1), to })}`}
+          className={LINK}
+        >
+          See what’s coming up
+        </Link>
+      ) : savesForGoals ? (
+        <Link href="/goals" className={LINK}>
+          Review your goals
+        </Link>
+      ) : null}
+    </div>
+  );
 }
 
 /** The card's loading state: the same box, at the height the card has. */
@@ -144,6 +206,7 @@ export function SafeToSpendCardSkeleton() {
       <Skeleton className="h-10 w-56 max-w-full sm:h-12" />
       <Skeleton className="h-5 w-72 max-w-full" />
       <Skeleton className="h-6 w-64 max-w-full" />
+      <Skeleton className="h-11 w-48 max-w-full" />
     </div>
   );
 }

@@ -23,6 +23,11 @@ import type { DashboardSummary } from '@/lib/server/queries/dashboard';
  * one the summary computed; the page only formats it.
  */
 
+const cookieNames = new Set<string>();
+vi.mock('next/headers', () => ({
+  cookies: () =>
+    Promise.resolve({ has: (name: string) => cookieNames.has(name) }),
+}));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
   redirect: (to: string) => {
@@ -459,6 +464,21 @@ describe('Safe to Spend on the dashboard (M7-F01)', () => {
           .textContent,
       ),
     ).toBe('₱23,500.00');
+  });
+
+  it('explains the figure until the browser says it was explained', async () => {
+    for (const [seen, notes] of [
+      [false, 1],
+      [true, 0],
+    ] as const) {
+      if (seen) cookieNames.add('sts-explained');
+      summary.mockResolvedValue(base());
+      safeToSpend.mockResolvedValueOnce(ready);
+      render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+      expect(screen.queryAllByRole('note')).toHaveLength(notes);
+      cleanup();
+    }
+    cookieNames.clear();
   });
 
   it('keeps the rest of the page when it did not load', async () => {
