@@ -1,5 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -237,6 +244,101 @@ describe('TransactionFeed load more', () => {
     );
     expect(screen.getByText('Kept')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Load more' })).toBeTruthy();
+  });
+
+  it('reads the later pages again after a refresh: no stale, lost or deleted row', async () => {
+    const [a, b, c, d] = [item(), item(), item(), item()];
+    const added = item({ occurredOn: '2026-11-25' });
+    const page = (items: TransactionListItem[], nextCursor: string | null) => ({
+      items,
+      nextCursor,
+    });
+    const loadMore = vi
+      .fn<(cursor: string) => Promise<ReturnType<typeof page>>>()
+      .mockResolvedValueOnce(page([c, d], null))
+      // After the refresh: `b` was pushed off page one, and `d` deleted.
+      .mockResolvedValueOnce(page([b, c], null));
+    const feed = (initial: ReturnType<typeof page>) => (
+      <TransactionFeed
+        initial={initial}
+        today="2026-11-25"
+        loadMore={loadMore}
+        empty={null}
+      />
+    );
+    const { rerender } = render(feed(page([a, b], 'after-b')));
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText(d.description ?? '');
+
+    rerender(feed(page([added, a], 'after-a')));
+    await waitFor(() => {
+      expect(screen.queryByText(d.description ?? '')).toBeNull();
+    });
+    expect(loadMore).toHaveBeenLastCalledWith('after-a');
+    for (const row of [added, a, b, c]) {
+      expect(screen.getByText(row.description ?? '')).toBeTruthy();
+    }
+  });
+
+  it('stops an old re-read as soon as a newer refresh replaces it', async () => {
+    const [a, b, c] = [item(), item(), item()];
+    let answerOld: (p: unknown) => void = () => undefined;
+    const loadMore = vi
+      .fn()
+      .mockResolvedValueOnce({ items: [b], nextCursor: 'p2' })
+      .mockResolvedValueOnce({ items: [c], nextCursor: null })
+      .mockImplementationOnce(() => new Promise((r) => (answerOld = r)))
+      .mockResolvedValue({ items: [c], nextCursor: null });
+    const feed = (cursor: string) => (
+      <TransactionFeed
+        initial={{ items: [a], nextCursor: cursor }}
+        today="2026-11-25"
+        loadMore={loadMore}
+        empty={null}
+      />
+    );
+    const { rerender } = render(feed('one'));
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText(b.description ?? '');
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText(c.description ?? '');
+    rerender(feed('old'));
+    rerender(feed('new'));
+    await waitFor(() => {
+      expect(loadMore).toHaveBeenCalledWith('new');
+    });
+    await act(async () => {
+      answerOld({ items: [b], nextCursor: 'old-2' });
+      await Promise.resolve();
+    });
+    expect(loadMore).not.toHaveBeenCalledWith('old-2');
+  });
+
+  it('falls back to the first page when the later pages cannot be read again', async () => {
+    const [a, b] = [item(), item()];
+    const loadMore = vi
+      .fn()
+      .mockResolvedValueOnce({ items: [b], nextCursor: null })
+      .mockRejectedValueOnce(new Error('offline'));
+    const feed = (cursor: string) => (
+      <TransactionFeed
+        initial={{ items: [a], nextCursor: cursor }}
+        today="2026-11-25"
+        loadMore={loadMore}
+        empty={null}
+      />
+    );
+    const { rerender } = render(feed('one'));
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText(b.description ?? '');
+    rerender(feed('two'));
+    await waitFor(() => {
+      expect(screen.queryByText(b.description ?? '')).toBeNull();
+    });
+    // The row goes a render before the button stops saying it is loading.
+    expect(
+      await screen.findByRole('button', { name: 'Load more' }),
+    ).toBeTruthy();
   });
 
   it('never shows a row twice when the same page arrives again', async () => {

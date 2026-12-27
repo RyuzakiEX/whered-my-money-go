@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // Static, so a cold import cannot outlast the first test; vi.mock is hoisted.
 import AccountPage, { generateMetadata } from '@/app/(app)/accounts/[id]/page';
 import { AccountDetailActions } from '@/components/accounts/account-detail-actions';
-import type { Account } from '@/lib/core/types';
+import type { Account, TransactionListItem } from '@/lib/core/types';
 
 /** M2-F04: an account's own page. */
 
@@ -43,6 +43,16 @@ vi.mock('@/lib/server/queries/accounts', () => ({
   getAccount: (id: string) => getAccount(id),
 }));
 vi.mock('@/lib/server/actions/accounts', () => ({}));
+const listTransactions =
+  vi.fn<
+    (options: {
+      accountId: string;
+    }) => Promise<{ items: TransactionListItem[]; nextCursor: string | null }>
+  >();
+vi.mock('@/lib/server/queries/transactions', () => ({
+  listTransactions: (options: { accountId: string }) =>
+    listTransactions(options),
+}));
 
 const ID = '00000000-0000-4000-8000-000000000001';
 
@@ -65,6 +75,7 @@ afterEach(() => {
 });
 beforeEach(() => {
   getAccount.mockResolvedValue(gcash);
+  listTransactions.mockResolvedValue({ items: [], nextCursor: null });
 });
 
 const plain = (text: string | null) => (text ?? '').replace(/[  ]/g, ' ');
@@ -121,6 +132,35 @@ describe('account page (M2-F04)', () => {
     expect(
       within(region).getByRole('button', { name: 'Add Transaction' }),
     ).toBeTruthy();
+  });
+
+  it('lists the account’s own transactions, not the empty state', async () => {
+    listTransactions.mockResolvedValue({
+      items: [
+        {
+          id: '00000000-0000-4000-8000-000000000009',
+          accountId: ID,
+          amountMinor: 25_050,
+          currency: 'PHP',
+          occurredOn: '2026-11-20',
+          description: 'Lunch',
+          createdAt: '2026-11-20T00:00:00Z',
+          updatedAt: '2026-11-20T00:00:00Z',
+          type: 'expense',
+          categoryId: null,
+          transferGroupId: null,
+          transferDirection: null,
+          account: { id: ID, name: 'GCash' },
+          category: null,
+        },
+      ],
+      nextCursor: 'next',
+    });
+    await renderPage();
+    expect(listTransactions).toHaveBeenCalledWith({ accountId: ID });
+    expect(screen.getByText('Lunch')).toBeTruthy();
+    expect(screen.queryByText('No transactions yet.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeTruthy();
   });
 
   it('offers Edit and the actions menu on an active account', async () => {

@@ -74,6 +74,20 @@ function fail(reason: ParseMoneyError): ParseMoneyResult {
 }
 
 /**
+ * Whether digit groups, split on one separator, are thousands grouping: a
+ * first group of 1..3 digits that does not start with zero (nobody writes
+ * five hundred as "0,500"), then groups of exactly 3.
+ */
+function isGrouped(groups: readonly string[]): boolean {
+  const [first = '', ...rest] = groups;
+  return (
+    rest.length > 0 &&
+    /^[1-9]\d{0,2}$/.test(first) &&
+    rest.every((group) => /^\d{3}$/.test(group))
+  );
+}
+
+/**
  * Parses user-entered text into integer minor units.
  *
  * Called at the input boundary (lib/validation), never inside lib/core's
@@ -140,8 +154,13 @@ export function parseMoneyToMinor(
   let decimalPos = -1;
 
   if (lastDot !== -1 && lastComma !== -1) {
-    // Both present: the rightmost is the decimal separator.
+    // Both present: the rightmost is the decimal separator, and what is left
+    // of it must be real grouping: "1,2.50" and "1,234.5.6" are typos.
     decimalPos = Math.max(lastDot, lastComma);
+    const grouping = lastDot > lastComma ? ',' : '.';
+    if (!isGrouped(text.slice(0, decimalPos).split(grouping))) {
+      return fail('ambiguous_separators');
+    }
   } else if (lastDot !== -1 || lastComma !== -1) {
     const pos = lastDot !== -1 ? lastDot : lastComma;
     const separatorChar = text[pos] ?? '';
@@ -152,45 +171,26 @@ export function parseMoneyToMinor(
       // A separator repeated with no other separator type is grouping — but
       // only if every group is well formed: "1.234.567" is grouping, while
       // "1.2.3" is nonsense.
-      //
-      // Valid grouping: first group 1..3 digits, every later group exactly 3.
-      // `sep` is text[pos] for a found index, and split always yields at
-      // least one part — so no fallbacks are needed here. Under
-      // noUncheckedIndexedAccess the types are still `| undefined`, hence the
-      // explicit non-null assertions rather than `??` branches that can never
-      // be taken.
-      // Destructuring narrows without a non-null assertion: `rest` is the
-      // groups after the first, and `firstGroup === undefined` is impossible
-      // because split always yields at least one element.
-      const [firstGroup = '', ...rest] = text.split(separatorChar);
-      const wellFormedGrouping =
-        rest.length > 0 &&
-        firstGroup.length >= 1 &&
-        firstGroup.length <= 3 &&
-        rest.every((part) => part.length === 3);
-
-      if (wellFormedGrouping) {
-        decimalPos = -1;
-      } else {
+      if (!isGrouped(text.split(separatorChar))) {
         return fail('ambiguous_separators');
       }
     } else if (following >= 1 && following <= 2) {
       decimalPos = pos;
     } else if (following === 3) {
       // Three trailing digits are ambiguous: "1,234" is grouping, "1234.567"
-      // is three decimals. The integer part settles it — a grouping separator
-      // appears every three digits counting from the right, so the FIRST group
-      // is 1..3 digits long. A longer lead cannot be a group boundary.
+      // is three decimals. The integer part settles it: it must be able to
+      // open a grouped number.
       //
       //   "1,234"      lead "1"     -> grouping     -> ₱1,234.00
       //   "1234.567"   lead "1234"  -> not grouping -> too many decimals
+      //   "0.500"      lead "0"     -> not grouping -> too many decimals
       //
       // The grouping reading is the deliberate product choice for the genuinely
       // ambiguous case: "1,234" means one thousand two hundred thirty-four, and
       // a user who means ₱1.23 can type "1.23".
-      const lead = text.slice(0, pos).replace(/[.,]/g, '');
-      decimalPos = lead.length >= 1 && lead.length <= 3 ? -1 : pos;
-      if (decimalPos !== -1) return fail('too_many_decimals');
+      if (!isGrouped(text.split(separatorChar))) {
+        return fail('too_many_decimals');
+      }
     } else {
       return fail('too_many_decimals');
     }

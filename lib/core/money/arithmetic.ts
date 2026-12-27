@@ -104,13 +104,6 @@ export function divideRoundUp(numerator: number, denominator: number): Minor {
   return Number(up ? quotient + 1n : quotient);
 }
 
-function assertProduct(value: number): number {
-  if (!Number.isSafeInteger(value)) {
-    throw new MoneyError('allocation exceeds the safe-integer ceiling');
-  }
-  return value;
-}
-
 /**
  * Splits `totalMinor` across `weights` by largest remainder
  * (money-and-rounding.md#largest-remainder-allocation): each part is its
@@ -119,7 +112,7 @@ function assertProduct(value: number): number {
  * `totalMinor` exactly, and the same input always gives the same parts.
  *
  * Remainders are integers, never float fractions. Throws on no weights, a
- * zero weight sum, a negative or non-integer weight, or an unsafe product.
+ * zero weight sum, or a negative or non-integer weight.
  */
 export function allocate(
   totalMinor: Minor,
@@ -141,14 +134,15 @@ export function allocate(
   const magnitude = Math.abs(totalMinor);
   const floors: number[] = [];
   const remainders: number[] = [];
+  const total = BigInt(magnitude);
+  const divisor = BigInt(W);
   for (const weight of weights) {
-    const product = assertProduct(magnitude * weight);
-    // Exact: for safe integers, the float quotient truncates to the true
-    // integer quotient, so the remainder is an integer in 0..W-1.
-    const quotient = Math.trunc(product / W);
-    const remainder = product - quotient * W;
-    floors.push(quotient);
-    remainders.push(remainder);
+    // In BigInt: the product of two amounts passes the safe-integer ceiling
+    // long before either amount does. Both results fit back in a number, as
+    // a quotient of at most `magnitude` and a remainder below W.
+    const product = total * BigInt(weight);
+    floors.push(Number(product / divisor));
+    remainders.push(Number(product % divisor));
   }
 
   const leftover = magnitude - sumMinor(floors);

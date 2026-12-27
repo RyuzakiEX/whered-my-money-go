@@ -103,6 +103,47 @@ test.describe('transaction filters', () => {
     await expect(rows).toHaveCount(3);
   });
 
+  test('a custom date can be typed, one key at a time', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const { client, userId } = await signInWithClient(context, baseURL ?? BASE);
+    await seed(client, userId);
+    await page.goto('/transactions');
+    const main = page.getByRole('main');
+    await main.getByRole('button', { name: /filters/i }).click();
+    await page.getByLabel('Date', { exact: true }).selectOption('custom');
+    const from = page.getByLabel('From', { exact: true });
+    // Focus, not a click: a click can land on the day or year segment.
+    await from.focus();
+    await from.pressSequentially('01012026', { delay: 60 });
+    await expect(from).toHaveValue('2026-01-01');
+    await expect(page).toHaveURL(/from=2026-01-01/);
+    await expect(main.locator('section ul > li')).toHaveCount(2);
+  });
+
+  test('an account page lists that account’s transactions', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const { client, userId } = await signInWithClient(context, baseURL ?? BASE);
+    await seed(client, userId);
+    const wallet = await client
+      .from('accounts')
+      .select('id')
+      .eq('name', 'Wallet')
+      .single<{ id: string }>();
+    if (wallet.error) throw new Error(wallet.error.message);
+    await page.goto(`/accounts/${wallet.data.id}`);
+    const main = page.getByRole('main');
+    await expect(main.getByText('Lunch 50% off')).toBeVisible();
+    await expect(main.getByText('Rent', { exact: true })).toBeVisible();
+    await expect(main.getByText('Salary')).toHaveCount(0);
+    await expect(main.getByText('No transactions yet')).toHaveCount(0);
+  });
+
   test('a hand-edited URL falls back instead of failing', async ({
     page,
     context,
