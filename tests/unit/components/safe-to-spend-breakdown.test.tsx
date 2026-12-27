@@ -85,9 +85,9 @@ const SPEC_S9: SafeToSpendResult = {
   ],
 };
 
-async function open() {
+async function open(convertedAt: string | null = null) {
   const user = userEvent.setup();
-  render(<SafeToSpendBreakdown result={SPEC_S9} />);
+  render(<SafeToSpendBreakdown result={SPEC_S9} convertedAt={convertedAt} />);
   await user.click(screen.getByRole('button', { name: /worked out/ }));
   return { user, table: screen.getByRole('table') };
 }
@@ -145,6 +145,16 @@ describe('SafeToSpendBreakdown', () => {
       expect(plain(link.closest('tr')?.textContent ?? '')).toContain(amount);
     },
   );
+
+  it('says so when any line was converted, and only then', async () => {
+    await open('2026-09-08');
+    expect(screen.getByRole('dialog').textContent).toContain(
+      'converted to PHP at ECB rates',
+    );
+    cleanup();
+    await open();
+    expect(screen.queryByTestId('converted-note')).toBeNull();
+  });
 
   it('gives focus back to the button when closed', async () => {
     const { user } = await open();

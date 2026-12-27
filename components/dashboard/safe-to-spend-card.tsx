@@ -131,7 +131,7 @@ function Body({ state }: { state: DashboardSafeToSpend }) {
           {convertedAt ? (
             <ConvertedNote rateDate={convertedAt} currency={result.currency} />
           ) : null}
-          <SafeToSpendBreakdown result={result} />
+          <SafeToSpendBreakdown result={result} convertedAt={convertedAt} />
         </>
       );
     }

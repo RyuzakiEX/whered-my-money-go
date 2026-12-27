@@ -11,6 +11,7 @@ import { ChevronDownIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 
+import { ConvertedNote } from '@/components/money/converted-note';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/components/ui/cn';
 import {
@@ -57,8 +58,11 @@ function hrefOf(item: SafeToSpendContribution): string {
 
 export function SafeToSpendBreakdown({
   result,
+  convertedAt,
 }: {
   result: SafeToSpendResult;
+  /** The rate date when any line was converted, so it can say so. */
+  convertedAt: string | null;
 }) {
   return (
     <Sheet>
@@ -115,6 +119,13 @@ export function SafeToSpendBreakdown({
               </tr>
             </tfoot>
           </table>
+          {convertedAt ? (
+            <ConvertedNote
+              rateDate={convertedAt}
+              currency={result.currency}
+              className="mt-3"
+            />
+          ) : null}
         </div>
       </SheetContent>
     </Sheet>

@@ -43,6 +43,7 @@ const listTransactions =
     ) => Promise<{ items: TransactionListItem[]; nextCursor: string | null }>
   >();
 vi.mock('@/lib/server/queries/transactions', () => ({
+  MAX_PAGE_SIZE: 100,
   listTransactions: (options?: Record<string, unknown>) =>
     listTransactions(options),
   isTransactionCursor: () => true,
@@ -395,6 +396,17 @@ describe('TransactionsPage filters (M3-F03)', () => {
       screen.getByRole('button', { name: 'Remove filter: This month' }),
     ).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Clear all' })).toBeTruthy();
+  });
+
+  it('asks for the largest page for a single day, where a link must find its row', async () => {
+    listTransactions.mockResolvedValue({ items: [item()], nextCursor: null });
+    const day = { range: 'custom', from: '2026-11-20', to: '2026-11-20' };
+    await renderPage(day);
+    expect(listTransactions).toHaveBeenCalledWith({
+      from: '2026-11-20',
+      to: '2026-11-20',
+      limit: 100,
+    });
   });
 
   it('treats ?type=nonsense as no filter instead of failing', async () => {
