@@ -1,11 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { DemoButton } from '@/components/auth/demo-button';
 import type { FormState } from '@/components/auth/form-parts';
 import { SignUpForm } from '@/components/auth/sign-up-form';
 import { signUp } from '@/lib/server/actions/auth';
 import { pickFields } from '@/lib/utils/form-data';
 
+import { startDemoFromForm } from '../demo-action';
 import { toFormState } from '../form-state';
 
 export const metadata: Metadata = { title: 'Sign up' };
@@ -31,6 +33,7 @@ export default function SignUpPage() {
         </p>
       </div>
       <SignUpForm action={signUpFromForm} />
+      <DemoButton action={startDemoFromForm} />
       <p className="text-sm text-muted-foreground">
         Already have an account?{' '}
         <Link

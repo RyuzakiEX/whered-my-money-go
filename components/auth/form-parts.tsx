@@ -163,6 +163,12 @@ export function SubmitButton({
       type="submit"
       disabled={pending}
       aria-disabled={pending}
+      // Keep focus in the field until the click lands. Blurring it validates
+      // it, and the error that appears can push this button out from under the
+      // pointer, so the click is lost. Submitting validates every field anyway.
+      onMouseDown={(event) => {
+        event.preventDefault();
+      }}
       className="h-11 w-full"
     >
       {pending ? pendingLabel : label}

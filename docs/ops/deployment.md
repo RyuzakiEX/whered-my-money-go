@@ -136,11 +136,11 @@ credentials, and **no scope holds the `service_role` key**:
 
 | Setting | Value | Effect |
 |---|---|---|
-| Vercel Authentication | `all_except_custom_domains` | Every deployment on a `*.vercel.app` URL — previews **and** the production `.vercel.app` alias — requires signing in to Vercel as a team member. |
+| Vercel Authentication | `all_except_custom_domains` | Previews require signing in to Vercel as a team member. **Production does not**: on 2026-12-18 its `.vercel.app` alias answered `/login` with 200 and no Vercel sign-in. |
 | Password protection | Off | A paid add-on; the team is on the Hobby plan, and Vercel Authentication already covers it. |
 
-While production has no custom domain, the production URL is also behind
-Vercel Authentication. Production has its own Supabase project since
+The production URL is publicly reachable (checked 2026-12-18, see above); treat
+it as live. Production has its own Supabase project since
 2026-10-31 ([environments.md](environments.md#supabase-projects)); M9-B06 adds
 the custom domain, which is the publicly reachable entry point.
 
@@ -201,7 +201,7 @@ only for migrations. See
 2.  supabase link --project-ref <production-ref>
 3.  supabase db push --linked            — all migrations
 4.  VERIFY RLS on every table.           Manual. Non-negotiable.
-5.  Seed reference data only.            NO demo data in production.
+5.  Seed reference data only.            NO demo data in a real user's account.
 6.  Configure Auth: site URL, redirect allowlist, email templates.
 7.  Set Vercel production env vars.
 8.  Point the custom domain; confirm HTTPS.
@@ -211,6 +211,10 @@ only for migrations. See
 12. Tag v1.0.0 with a changelog.
 13. Update this doc and environments.md with the actual values.
 ```
+
+Step 5 does not forbid the one-click demo (M9-B13): it fills only a temporary
+anonymous user, never a registered one, and the database enforces that
+([environments.md](environments.md#demo-accounts)).
 
 Steps 1–4, 6 and 7 were done early, on 2026-10-31, after production answered
 500 on every page with no backend behind it

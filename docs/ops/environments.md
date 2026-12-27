@@ -104,6 +104,22 @@ reset emails reach only the team, and sign-up reveals whether an email is
 registered ([security-model.md](../security/security-model.md)). Turning it
 back on needs a verified sending domain first.
 
+### Demo accounts
+
+"Try the demo" (M9-B13) needs two Auth settings, which no migration can set:
+anonymous sign-ins **on**, and their limit at **30** an hour per IP
+(`external_anonymous_users_enabled`, `rate_limit_anonymous_users` in the
+Management API). Apply the migration **first**: the cap and the cleanup come
+with it. Until then the button answers that the demo isn't available.
+
+| Project | Anonymous sign-ins |
+|---|---|
+| Local and CI | On (`supabase/config.toml`) |
+| Preview | Off, until M9-B13 is deployed |
+| Production | Off, until M9-B13 is deployed and the maintainer approves |
+
+To take the demo down, turn the setting off. Existing demos still expire.
+
 The local Supabase stack prints the same fixed anon and service keys for every
 developer on earth. They are demo values on a stack that is not
 internet-reachable, which is why `.gitleaks.toml` allowlists them.

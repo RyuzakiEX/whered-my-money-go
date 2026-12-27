@@ -1,12 +1,14 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { DemoButton } from '@/components/auth/demo-button';
 import type { FormState } from '@/components/auth/form-parts';
 import { LogInForm } from '@/components/auth/log-in-form';
 import { signIn } from '@/lib/server/actions/auth';
 import { pickFields } from '@/lib/utils/form-data';
 import { safeNextPath } from '@/lib/utils/routes';
 
+import { startDemoFromForm } from '../demo-action';
 import { toFormState } from '../form-state';
 
 export const metadata: Metadata = { title: 'Log in' };
@@ -44,6 +46,7 @@ export default async function LogInPage({
         </p>
       </div>
       <LogInForm action={signInFromForm} next={safeNext} />
+      <DemoButton action={startDemoFromForm} />
       <div className="flex flex-col gap-2 text-sm text-muted-foreground">
         <Link
           href="/reset-password"
