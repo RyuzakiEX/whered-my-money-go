@@ -9,7 +9,13 @@
 // grows, a keyboard user can reach the end of it, and nothing loads that is
 // never looked at.
 
-import { useState, useTransition, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+  type ReactNode,
+} from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -50,10 +56,8 @@ export function TransactionFeed({
   today: string;
   loadMore: (cursor: string) => Promise<FeedPage>;
 }) {
-  // Pages loaded here, kept apart from the server's first page: when a save
-  // revalidates the route, `initial` arrives fresh with the new row in it,
-  // and the extra pages stay appended after it.
-  const [more, setMore] = useState<FeedPage | null>(null);
+  // Pages loaded here, kept apart from the server's first page.
+  const [more, setMore] = useState<(FeedPage & { pages: number }) | null>(null);
   const sheet = useAddTransaction();
   const loaded = dedupe([...initial.items, ...(more?.items ?? [])]);
   const cursor = more ? more.nextCursor : initial.nextCursor;
@@ -61,12 +65,60 @@ export function TransactionFeed({
   const [announcement, setAnnouncement] = useState('');
   const [pending, startTransition] = useTransition();
 
+  // A save, edit or delete refreshes the route, and `initial` arrives fresh.
+  // The pages after it are then stale: they still hold a deleted row or an
+  // old amount, and start where the OLD first page ended, so a row pushed
+  // off the new one would vanish. Read the same number of pages again.
+  const version = useRef(0);
+  const shown = useRef(initial);
+  const latest = useRef({ more, loadMore });
+  useEffect(() => {
+    latest.current = { more, loadMore };
+  });
+  useEffect(() => {
+    if (shown.current === initial) return;
+    shown.current = initial;
+    version.current += 1;
+    const mine = version.current;
+    const { more: stale, loadMore: load } = latest.current;
+    if (stale === null) return;
+    startTransition(async () => {
+      let items: TransactionListItem[] = [];
+      let next = initial.nextCursor;
+      let pages = 0;
+      try {
+        // Actions run one at a time, so a superseded re-read must stop at
+        // once: a save or an undo would wait behind every page of it.
+        while (
+          version.current === mine &&
+          next !== null &&
+          pages < stale.pages
+        ) {
+          const page = await load(next);
+          items = [...items, ...page.items];
+          next = page.nextCursor;
+          pages += 1;
+        }
+      } catch {
+        // Fewer rows with a working "Load more" beat rows that are wrong.
+        if (version.current === mine) setMore(null);
+        return;
+      }
+      if (version.current !== mine) return;
+      setMore(pages === 0 ? null : { items, nextCursor: next, pages });
+    });
+  }, [initial]);
+
   function onLoadMore() {
     if (cursor === null) return;
     setError(null);
+    const mine = version.current;
     startTransition(async () => {
       try {
         const page = await loadMore(cursor);
+        // The list refreshed meanwhile: this page follows a cursor that is
+        // no longer on screen.
+        if (version.current !== mine) return;
         // A keyset page never repeats a row, but a retried request could
         // return one already shown; ids make that harmless.
         const seen = new Set(loaded.map((row) => row.id));
@@ -74,6 +126,7 @@ export function TransactionFeed({
         setMore({
           items: [...(more?.items ?? []), ...added],
           nextCursor: page.nextCursor,
+          pages: (more?.pages ?? 0) + 1,
         });
         setAnnouncement(
           added.length === 1

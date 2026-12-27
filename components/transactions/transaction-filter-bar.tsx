@@ -25,7 +25,11 @@ import {
 import type { DateRangePreset } from '@/lib/core/dates/date-range';
 import type { TransactionType } from '@/lib/core/types';
 import { formatCalendarDate } from '@/lib/utils/format-date';
-import { EARLIEST_DATE, LATEST_DATE } from '@/lib/validation/calendar-date';
+import {
+  EARLIEST_DATE,
+  LATEST_DATE,
+  isCalendarDateInRange,
+} from '@/lib/validation/calendar-date';
 import {
   FILTER_SEARCH_MAX,
   filtersToSearch,
@@ -344,6 +348,16 @@ function customLabel(from: string | undefined, to: string | undefined) {
   return 'Custom range';
 }
 
+/** Empty, or a real date the URL will accept. */
+const isWhole = (value: string) => value === '' || isCalendarDateInRange(value);
+
+/**
+ * Two date inputs that can be typed into. The URL refuses an unfinished date
+ * (typing 2026 passes through the year 0002) and a reversed range, so binding
+ * the inputs straight to it would erase keystrokes. Drafts live here, and
+ * reach the URL together once both are usable; until then a message says the
+ * dates shown are not the ones filtering the list.
+ */
 function CustomRange({
   filters,
   onChange,
@@ -351,30 +365,84 @@ function CustomRange({
   filters: TransactionFilters;
   onChange: (next: TransactionFilters) => void;
 }) {
-  function set(key: 'from' | 'to', value: string) {
-    const base: TransactionFilters = { ...omit(filters, key), range: 'custom' };
-    onChange(value ? { ...base, [key]: value } : base);
+  const applied = { from: filters.from ?? '', to: filters.to ?? '' };
+  const [draft, setDraft] = useState(applied);
+  const [left, setLeft] = useState(false);
+  // As for the search: a URL carrying one of our own pushes can arrive after
+  // the user has typed further, and must not overwrite that. Not a `key`,
+  // which would remount the input and drop focus mid-typing.
+  const keyOf = (range: typeof applied) => `${range.from}|${range.to}`;
+  const [ours, setOurs] = useState<readonly string[]>([]);
+  const [seen, setSeen] = useState(keyOf(applied));
+  if (keyOf(applied) !== seen) {
+    setSeen(keyOf(applied));
+    const mine = ours.indexOf(keyOf(applied));
+    if (mine === -1) setDraft(applied);
+    setOurs(mine === -1 ? [] : ours.slice(mine + 1));
   }
+
+  const isReversed = (range: typeof applied) =>
+    range.from !== '' && range.to !== '' && range.from > range.to;
+
+  function type(key: 'from' | 'to', value: string) {
+    const next = { ...draft, [key]: value };
+    setDraft(next);
+    setLeft(false);
+    if (!isWhole(next.from) || !isWhole(next.to) || isReversed(next)) return;
+    setOurs([...ours, keyOf(next)]);
+    onChange({
+      ...omit(omit(filters, 'from'), 'to'),
+      range: 'custom',
+      ...(next.from ? { from: next.from } : {}),
+      ...(next.to ? { to: next.to } : {}),
+    });
+  }
+
+  const whole = isWhole(draft.from) && isWhole(draft.to);
+  const problem = !whole
+    ? left
+      ? "That date isn't valid, so it isn't applied."
+      : undefined
+    : isReversed(draft)
+      ? "From is after To, so these dates aren't applied."
+      : undefined;
+
   return (
-    <div className="grid grid-cols-2 gap-2">
-      {(['from', 'to'] as const).map((key) => (
-        <div key={key} className="flex flex-col gap-2">
-          <Label htmlFor={`filter-${key}`}>
-            {key === 'from' ? 'From' : 'To'}
-          </Label>
-          <Input
-            id={`filter-${key}`}
-            type="date"
-            className="h-11"
-            min={key === 'to' ? (filters.from ?? EARLIEST_DATE) : EARLIEST_DATE}
-            max={key === 'from' ? (filters.to ?? LATEST_DATE) : LATEST_DATE}
-            value={filters[key] ?? ''}
-            onChange={(e) => {
-              set(key, e.target.value);
-            }}
-          />
-        </div>
-      ))}
+    <div className="flex flex-col gap-2">
+      <div className="grid grid-cols-2 gap-2">
+        {(['from', 'to'] as const).map((key) => (
+          <div key={key} className="flex flex-col gap-2">
+            <Label htmlFor={`filter-${key}`}>
+              {key === 'from' ? 'From' : 'To'}
+            </Label>
+            <Input
+              id={`filter-${key}`}
+              type="date"
+              className="h-11"
+              min={EARLIEST_DATE}
+              max={LATEST_DATE}
+              value={draft[key]}
+              aria-invalid={problem ? true : undefined}
+              aria-describedby={problem ? 'filter-dates-problem' : undefined}
+              onChange={(e) => {
+                type(key, e.target.value);
+              }}
+              onBlur={() => {
+                setLeft(true);
+              }}
+            />
+          </div>
+        ))}
+      </div>
+      {problem ? (
+        <p
+          id="filter-dates-problem"
+          role="alert"
+          className="text-sm text-destructive"
+        >
+          {problem}
+        </p>
+      ) : null}
     </div>
   );
 }

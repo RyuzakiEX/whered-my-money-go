@@ -16,12 +16,17 @@ import {
 } from '@/components/accounts/account-types';
 import { RestoreAccountButton } from '@/components/accounts/restore-account-button';
 import { AddTransactionButton } from '@/components/shell/add-transaction-button';
+import { TransactionFeed } from '@/components/transactions/transaction-feed';
 import { cn } from '@/components/ui/cn';
 import { getAccount } from '@/lib/server/queries/accounts';
 import { getProfile } from '@/lib/server/queries/profile';
+import { listTransactions } from '@/lib/server/queries/transactions';
 import { formatInstantAsDate } from '@/lib/utils/format-date';
 import { formatMoney } from '@/lib/utils/format-money';
+import { todayIn } from '@/lib/utils/today';
+import { filtersToSearch } from '@/lib/validation/transaction-filters';
 
+import { loadMoreTransactions } from '../../transactions/actions';
 import { archive, removeAndLeave, restore, update } from '../actions';
 
 interface Props {
@@ -35,7 +40,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function AccountPage({ params }: Props) {
   const { id } = await params;
-  const [profile, account] = await Promise.all([getProfile(), getAccount(id)]);
+  const [profile, account, history] = await Promise.all([
+    getProfile(),
+    getAccount(id),
+    // An id that is not the user's yields an empty page, never a row.
+    listTransactions({ accountId: id }),
+  ]);
   if (!profile) redirect('/auth/signout');
   if (!account) notFound();
 
@@ -152,16 +162,27 @@ export default async function AccountPage({ params }: Props) {
         <h2 id="history-heading" className="text-lg font-medium">
           Transactions
         </h2>
-        {/* Deliberately empty until M3-F02 lists this account's
-            transactions here; the heading and region stay put. */}
-        <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed p-6">
-          <p className="font-medium">No transactions yet.</p>
-          <p className="text-sm text-muted-foreground">
-            Money in, money out: once you record some for {account.name},
-            they&apos;ll show up here.
-          </p>
-          <AddTransactionButton className="w-auto" />
-        </div>
+        {/* `filtered`: a row being saved may belong to another account, so
+            it waits for the refresh here. */}
+        <TransactionFeed
+          initial={history}
+          today={todayIn(profile.timezone)}
+          filtered
+          loadMore={loadMoreTransactions.bind(
+            null,
+            filtersToSearch({ account: account.id }),
+          )}
+          empty={
+            <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed p-6">
+              <p className="font-medium">No transactions yet.</p>
+              <p className="text-sm text-muted-foreground">
+                Money in, money out: once you record some for {account.name},
+                they&apos;ll show up here.
+              </p>
+              <AddTransactionButton className="w-auto" />
+            </div>
+          }
+        />
       </section>
     </div>
   );
