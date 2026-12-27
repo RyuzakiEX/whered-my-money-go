@@ -197,6 +197,24 @@ Mitigation: horizon restricted to `7|30|60|90` (a throw otherwise);
 by tag. See [../domain/recurrence.md](../domain/recurrence.md#the-occurrence-cap)
 and [../architecture/state-and-caching.md](../architecture/state-and-caching.md).
 
+### T8b — Filling the database
+
+*Anyone with an account can call PostgREST directly with the public anon key,
+skipping the app's validation. The audit of 2026-12-27 wrote 20,000 rows in
+under two seconds.*
+
+| Mitigation (`20261227090000_bound_direct_writes.sql`) |
+|---|
+| **Row limits per user**, in a trigger on every user-owned table: 50,000 transactions, 10,000 budgets, contributions and audit entries, 500 categories, 200 accounts and goals. A demo gets 2,000 transactions and 20 to 200 of the rest. Refused with `53400` |
+| Text, audit metadata (4 KB), amounts (JavaScript's exact-integer limit) and dates (2000 to 2099) are bounded by check constraints, matching `lib/validation` |
+| A pgTAP test fails when a table with a `user_id` has no row limit |
+
+**Residual risk.** Limits are per user, and sign-up needs no confirmed email, so
+many accounts can still add up. Email confirmation or a CAPTCHA closes that;
+both need an outside service and are decided at M9-B06. Someone who reaches a
+limit in the app sees the general "something went wrong, nothing was saved"
+message, not one naming the limit.
+
 ### T9 — Supply chain
 
 | Mitigation |
@@ -236,6 +254,7 @@ anyone can create database users and rows without giving an email.*
 | Auth's anonymous sign-in limit: 30 an hour per IP, set in `config.toml` and on each hosted project |
 | `seed_demo_data` is `security invoker`, refuses a caller who is not anonymous or who already has an account, and fills a demo completely or not at all. No service-role key is involved |
 | The app's password change accepts only a recovery session, so it refuses a demo user |
+| A demo cannot be made permanent: `demo_users_stay_temporary` refuses attaching an email through Auth directly, which would escape the cap and the cleanup |
 
 **No CAPTCHA, deliberately.** A check on our button guards only our button: the
 anon key is public, so a script calls Auth directly. Supabase's own CAPTCHA

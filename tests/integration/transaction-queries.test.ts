@@ -263,7 +263,7 @@ beforeAll(async () => {
       account_id: bank,
       type: 'expense',
       amount_minor: 1_500_000,
-      occurred_on: '2999-01-01',
+      occurred_on: '2099-01-01',
       description: 'Rent (scheduled)',
     },
   ]);

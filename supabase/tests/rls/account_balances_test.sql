@@ -35,7 +35,7 @@ values
   (tests.user_a(), tests.bank_a(),   30000, 'PHP', 'transfer', '2026-11-03',
    'a0000000-0000-4000-8000-0000000000d1', 'in'),
   -- Scheduled, not actual: must not move A wallet's balance yet.
-  (tests.user_a(), tests.wallet_a(), 99999, 'PHP', 'expense', '2999-12-31', null, null),
+  (tests.user_a(), tests.wallet_a(), 99999, 'PHP', 'expense', '2099-12-31', null, null),
   -- B: one expense.
   (tests.user_b(), tests.wallet_b(),  1234, 'PHP', 'expense', '2026-11-01', null, null);
 
