@@ -44,6 +44,9 @@ const CURRENCY_NAMES: Record<ProfileValues['currency'], string> = {
 };
 
 const SAVED = 'Saved. Looking good.';
+// The request itself failed, so it may or may not have reached the server.
+const UNCONFIRMED =
+  "We couldn't confirm that saved. Check your connection, then reload to see what's saved.";
 
 export function ProfileForm({
   initial,
@@ -86,7 +89,14 @@ export function ProfileForm({
 
     startTransition(async () => {
       showOptimistic(next);
-      const result = await saveAction(next);
+      let result: ProfileSaveResult;
+      try {
+        result = await saveAction(next);
+      } catch {
+        // Uncaught, this would replace the page, and the edits, with the
+        // error screen.
+        result = { ok: false, message: UNCONFIRMED };
+      }
       if (result.ok) {
         setSaved(result.data);
         setValues(result.data);
@@ -113,9 +123,11 @@ export function ProfileForm({
         >
           Currently saved
         </h2>
-        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+        <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
           <dt className="text-muted-foreground">Name</dt>
-          <dd data-testid="shown-name">{shown.displayName ?? 'Not set'}</dd>
+          <dd data-testid="shown-name" className="wrap-anywhere">
+            {shown.displayName ?? 'Not set'}
+          </dd>
           <dt className="text-muted-foreground">Currency</dt>
           <dd data-testid="shown-currency">{shown.currency}</dd>
           <dt className="text-muted-foreground">Timezone</dt>

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -7,6 +8,7 @@ import {
   waitFor,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Suspense, use, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TransactionFilterBar } from '@/components/transactions/transaction-filter-bar';
@@ -179,5 +181,50 @@ describe('TransactionFilterBar', () => {
     expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('rent');
     rerender(bar({}));
     expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('');
+  });
+
+  it('a second filter picked before the first lands keeps both', async () => {
+    const user = userEvent.setup();
+    // As the router does it: push suspends the transition until the page for
+    // the new URL arrives.
+    let land: (filters: TransactionFilters) => void = () => undefined;
+    const start = Promise.resolve<TransactionFilters>({});
+    function Page() {
+      const [url, setUrl] = useState(start);
+      push.mockImplementation(() => {
+        setUrl(
+          new Promise((resolve) => {
+            land = resolve;
+          }),
+        );
+      });
+      return bar(use(url));
+    }
+    await act(async () => {
+      render(
+        <Suspense>
+          <Page />
+        </Suspense>,
+      );
+      await start;
+    });
+    await user.click(screen.getByRole('button', { name: /filters/i }));
+    await user.selectOptions(screen.getByLabelText('Type'), 'expense');
+    await user.selectOptions(screen.getByLabelText('Account'), WALLET);
+    expect(urls()).toEqual([
+      '/transactions?type=expense',
+      `/transactions?account=${WALLET}&type=expense`,
+    ]);
+    await act(async () => {
+      land({ type: 'expense', account: WALLET });
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText<HTMLSelectElement>('Type').value).toBe(
+      'expense',
+    );
+    expect(screen.getByLabelText<HTMLSelectElement>('Account').value).toBe(
+      WALLET,
+    );
+    push.mockReset();
   });
 });

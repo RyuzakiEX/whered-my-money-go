@@ -112,8 +112,8 @@ const laptop = item(
   ],
 );
 
-async function renderPage(view: GoalsView | null) {
-  list.mockResolvedValue(view);
+async function renderPage(view: Omit<GoalsView, 'timeZone'> | null) {
+  list.mockResolvedValue(view && { ...view, timeZone: 'Asia/Manila' });
   render(await GoalsPage());
 }
 

@@ -1,5 +1,12 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -26,12 +33,15 @@ import { GOAL_MESSAGES } from '@/lib/validation/goals';
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('sonner', () => ({ toast }));
+const clock = vi.hoisted(() => ({ today: '2026-12-14' }));
+vi.mock('@/lib/utils/today', () => ({ todayIn: () => clock.today }));
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  clock.today = '2026-12-14';
 });
 
 const WALLET = '00000000-0000-4000-8000-0000000000c1';
@@ -61,7 +71,7 @@ function renderSheet(
         goalId={GOAL}
         goalName="Japan Trip"
         currency="PHP"
-        today="2026-12-14"
+        timeZone="Asia/Manila"
         accounts={ACCOUNTS}
         goalAccountId={goalAccountId}
         contributeAction={action}
@@ -83,6 +93,25 @@ async function open(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('the contribution sheet', () => {
+  it('starts at the day it is opened, not the day the page loaded', async () => {
+    const user = userEvent.setup();
+    renderSheet();
+    clock.today = '2026-12-15';
+    await open(user);
+    expect(field('Date').value).toBe('2026-12-15');
+  });
+
+  it('keeps a date typed before midnight when it is reopened after', async () => {
+    const user = userEvent.setup();
+    renderSheet();
+    await open(user);
+    fireEvent.change(field('Date'), { target: { value: '2026-12-01' } });
+    await user.keyboard('{Escape}');
+    clock.today = '2026-12-15';
+    await open(user);
+    expect(field('Date').value).toBe('2026-12-01');
+  });
+
   it('starts at today, logging only, and says so', async () => {
     const user = userEvent.setup();
     renderSheet();

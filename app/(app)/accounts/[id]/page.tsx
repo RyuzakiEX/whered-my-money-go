@@ -129,7 +129,8 @@ export default async function AccountPage({ params }: Props) {
           <p
             data-testid="current-balance"
             className={cn(
-              'text-4xl font-semibold tabular-nums',
+              // Scales with the screen: a number broken across lines misreads.
+              'text-[clamp(1.5rem,8.5vw,2.25rem)] leading-tight font-semibold tabular-nums',
               negative && 'text-destructive',
             )}
           >

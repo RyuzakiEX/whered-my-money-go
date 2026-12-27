@@ -42,13 +42,13 @@ export function TransactionRow({
         <span className="truncate font-medium">{titleOf(item)}</span>
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
           {item.category ? (
-            <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-foreground">
+            <span className="inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-foreground">
               {/* The category's own colour on its icon: a graphic, not text,
                   so the name beside it stays in the AA foreground. */}
-              <span style={{ color: item.category.color }}>
+              <span className="shrink-0" style={{ color: item.category.color }}>
                 <CategoryIcon name={item.category.icon} />
               </span>
-              {item.category.name}
+              <span className="truncate">{item.category.name}</span>
             </span>
           ) : item.type === 'transfer' ? (
             <span className="rounded-full border px-2 py-0.5">Transfer</span>
