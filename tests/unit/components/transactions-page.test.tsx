@@ -300,7 +300,10 @@ describe('TransactionFeed load more', () => {
     const { rerender } = render(feed('one'));
     await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await screen.findByText(b.description ?? '');
-    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    // The row lands a render before the button stops saying it is loading.
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Load more' }),
+    );
     await screen.findByText(c.description ?? '');
     rerender(feed('old'));
     rerender(feed('new'));
