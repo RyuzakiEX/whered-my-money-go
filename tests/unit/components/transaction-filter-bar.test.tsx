@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -72,6 +78,58 @@ describe('TransactionFilterBar', () => {
     expect(push).not.toHaveBeenCalled();
     await user.type(screen.getByLabelText('From'), '2026-09-01');
     expect(urls().at(-1)).toBe('/transactions?range=custom&from=2026-09-01');
+  });
+
+  it('keeps a date being typed, and applies it only once it is whole', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(bar());
+    await user.click(screen.getByRole('button', { name: /filters/i }));
+    await user.selectOptions(screen.getByLabelText('Date'), 'custom');
+    const from = screen.getByLabelText<HTMLInputElement>('From');
+    // What a browser reports while the year is typed: 2, 20, 202, 2026.
+    for (const year of ['0002', '0020', '0202']) {
+      fireEvent.change(from, { target: { value: `${year}-11-20` } });
+      expect(from.value).toBe(`${year}-11-20`);
+    }
+    expect(push).not.toHaveBeenCalled();
+    fireEvent.change(from, { target: { value: '2026-11-20' } });
+    expect(urls()).toEqual(['/transactions?range=custom&from=2026-11-20']);
+    // The URL catching up keeps the same input, so focus stays put.
+    rerender(bar({ range: 'custom', from: '2026-11-20' }));
+    expect(screen.getByLabelText('From')).toBe(from);
+    rerender(bar({ range: 'custom', from: '2026-01-01' }));
+    expect(from.value).toBe('2026-01-01');
+  });
+
+  it('a date from an earlier push never overwrites further typing', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(bar({ range: 'custom', from: '2026-01-01' }));
+    await user.click(screen.getByRole('button', { name: /filters/i }));
+    const from = screen.getByLabelText<HTMLInputElement>('From');
+    fireEvent.change(from, { target: { value: '2026-02-01' } });
+    fireEvent.change(from, { target: { value: '0002-02-01' } });
+    rerender(bar({ range: 'custom', from: '2026-02-01' }));
+    expect(from.value).toBe('0002-02-01');
+    fireEvent.blur(from);
+    expect(screen.getByRole('alert').textContent).toContain("isn't applied");
+  });
+
+  it('says a reversed range is not applied, then applies both once fixed', async () => {
+    const user = userEvent.setup();
+    render(bar({ range: 'custom', to: '2026-01-31' }));
+    await user.click(screen.getByRole('button', { name: /filters/i }));
+    fireEvent.change(screen.getByLabelText('From'), {
+      target: { value: '2026-06-01' },
+    });
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toContain('From is after To');
+    fireEvent.change(screen.getByLabelText('To'), {
+      target: { value: '2026-12-31' },
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(urls()).toEqual([
+      '/transactions?range=custom&from=2026-06-01&to=2026-12-31',
+    ]);
   });
 
   it('shows each applied filter with a remove button, and Clear all', async () => {
