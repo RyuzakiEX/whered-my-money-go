@@ -180,6 +180,12 @@ test('being short is said plainly, with what is coming up', async ({
   await expect(card(page).getByRole('note')).toBeVisible();
   await card(page).getByRole('button', { name: 'Got it' }).click();
   await expect(card(page).getByRole('note')).toHaveCount(0);
+  // It hides at once; the cookie follows with the action's answer.
+  await expect
+    .poll(async () =>
+      (await page.context().cookies()).some((c) => c.name === 'sts-explained'),
+    )
+    .toBe(true);
   await page.reload();
   await expect(figure(page)).toBeVisible();
   await expect(card(page).getByRole('note')).toHaveCount(0);

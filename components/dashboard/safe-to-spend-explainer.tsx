@@ -24,12 +24,11 @@ export function SafeToSpendExplainer({
       className="mt-2 flex flex-col gap-2 rounded-lg bg-muted p-4 text-sm"
     >
       <p>
-        <strong className="font-medium">
-          This isn’t your balance. It’s what’s left of it.
-        </strong>{' '}
-        We take what’s in your accounts, add the income you’re expecting, and
-        set aside your bills, card payments and savings goals for the rest of
-        the month. What remains is yours to spend.
+        <strong className="font-medium">This isn’t your balance.</strong> We
+        start with the accounts you count, add income you’ve scheduled, and set
+        aside your bills, card payments and savings goals for the rest of the
+        month. Any account can be counted or left out when you edit it. Above
+        zero, what remains is yours to spend.
       </p>
       <Button
         variant="outline"

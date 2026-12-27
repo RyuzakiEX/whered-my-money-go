@@ -182,7 +182,34 @@ describe('SafeToSpendCard', () => {
   it('does not offer an empty list when nothing is scheduled', () => {
     const card = show(result(-200_000));
     expect(within(card).queryByRole('link')).toBeNull();
-    expect(card.textContent).toContain('show what’s counted');
+    expect(card.textContent).toContain('Open the breakdown');
+  });
+
+  it('leads to the goals when savings are what is set aside', () => {
+    const card = show({
+      ...result(-500_000),
+      terms: [
+        {
+          key: 'plannedSavings',
+          sign: -1,
+          totalMinor: 1_000_000,
+          contributions: [
+            {
+              sourceKind: 'goal',
+              sourceId: 'trip',
+              label: 'Trip',
+              amountMinor: 1_000_000,
+              date: '2026-09-30',
+            },
+          ],
+        },
+      ],
+    });
+    expect(
+      within(card)
+        .getByRole('link', { name: 'Review your goals' })
+        .getAttribute('href'),
+    ).toBe('/goals');
   });
 
   it('offers no next step while there is money left', () => {

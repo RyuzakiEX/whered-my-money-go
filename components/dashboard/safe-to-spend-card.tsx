@@ -160,8 +160,8 @@ function Body({ state }: { state: DashboardSafeToSpend }) {
 
 /**
  * Bad news always comes with something to do about it, said once and without
- * alarm. The link opens the scheduled rows themselves, and only when there
- * are some; it moves to the timeline when M8-F01 builds that page.
+ * alarm. The link opens the scheduled rows themselves when there are some, or
+ * the goals when savings are what is set aside; it moves to the timeline when M8-F01 builds that page.
  */
 function NextStep({ result }: { result: SafeToSpendResult }) {
   const { from, to } = result.horizon;
@@ -170,12 +170,17 @@ function NextStep({ result }: { result: SafeToSpendResult }) {
       (term.key === 'upcomingExpenses' || term.key === 'debtPayments') &&
       term.contributions.length > 0,
   );
+  const savesForGoals = result.terms.some(
+    (term) => term.key === 'plannedSavings' && term.contributions.length > 0,
+  );
   return (
     <div className="flex flex-col">
       <p>
         {hasUpcoming
           ? 'Take a look at what’s scheduled, in case something can wait.'
-          : 'The lines below show what’s counted.'}
+          : savesForGoals
+            ? 'Part of this is set aside for your goals. A goal’s amount or date can change.'
+            : 'Open the breakdown to see what’s counted.'}
       </p>
       {hasUpcoming ? (
         <Link
@@ -183,6 +188,10 @@ function NextStep({ result }: { result: SafeToSpendResult }) {
           className={LINK}
         >
           See what’s coming up
+        </Link>
+      ) : savesForGoals ? (
+        <Link href="/goals" className={LINK}>
+          Review your goals
         </Link>
       ) : null}
     </div>
