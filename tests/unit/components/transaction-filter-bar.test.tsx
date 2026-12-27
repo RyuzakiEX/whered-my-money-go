@@ -144,14 +144,13 @@ describe('TransactionFilterBar', () => {
       screen.getByRole('button', { name: 'Remove filter: Wallet' }),
     );
     expect(urls()).toEqual(['/transactions?type=income&range=this-year']);
-    expect(
-      screen.getByRole('link', { name: 'Clear all' }).getAttribute('href'),
-    ).toBe('/transactions');
+    await user.click(screen.getByRole('button', { name: 'Clear all' }));
+    expect(urls().at(-1)).toBe('/transactions');
   });
 
   it('shows nothing applied for the default view', () => {
     render(bar());
-    expect(screen.queryByRole('link', { name: 'Clear all' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear all' })).toBeNull();
   });
 
   it('a late URL from an earlier push never overwrites further typing', async () => {
@@ -183,48 +182,68 @@ describe('TransactionFilterBar', () => {
     expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('');
   });
 
-  it('a second filter picked before the first lands keeps both', async () => {
-    const user = userEvent.setup();
+  describe('while a navigation is on its way', () => {
     // As the router does it: push suspends the transition until the page for
     // the new URL arrives.
     let land: (filters: TransactionFilters) => void = () => undefined;
-    const start = Promise.resolve<TransactionFilters>({});
-    function Page() {
-      const [url, setUrl] = useState(start);
-      push.mockImplementation(() => {
-        setUrl(
-          new Promise((resolve) => {
-            land = resolve;
-          }),
+    async function openPage(filters: TransactionFilters) {
+      const start = Promise.resolve(filters);
+      function Page() {
+        const [url, setUrl] = useState(start);
+        push.mockImplementation(() => {
+          setUrl(
+            new Promise((resolve) => {
+              land = resolve;
+            }),
+          );
+        });
+        return bar(use(url));
+      }
+      await act(async () => {
+        render(
+          <Suspense>
+            <Page />
+          </Suspense>,
         );
+        await start;
       });
-      return bar(use(url));
     }
-    await act(async () => {
-      render(
-        <Suspense>
-          <Page />
-        </Suspense>,
+    afterEach(() => {
+      push.mockReset();
+    });
+
+    it('a second filter keeps the first', async () => {
+      const user = userEvent.setup();
+      await openPage({});
+      await user.click(screen.getByRole('button', { name: /filters/i }));
+      await user.selectOptions(screen.getByLabelText('Type'), 'expense');
+      await user.selectOptions(screen.getByLabelText('Account'), WALLET);
+      expect(urls()).toEqual([
+        '/transactions?type=expense',
+        `/transactions?account=${WALLET}&type=expense`,
+      ]);
+      await act(async () => {
+        land({ type: 'expense', account: WALLET });
+        await Promise.resolve();
+      });
+      expect(screen.getByLabelText<HTMLSelectElement>('Type').value).toBe(
+        'expense',
       );
-      await start;
+      expect(screen.getByLabelText<HTMLSelectElement>('Account').value).toBe(
+        WALLET,
+      );
     });
-    await user.click(screen.getByRole('button', { name: /filters/i }));
-    await user.selectOptions(screen.getByLabelText('Type'), 'expense');
-    await user.selectOptions(screen.getByLabelText('Account'), WALLET);
-    expect(urls()).toEqual([
-      '/transactions?type=expense',
-      `/transactions?account=${WALLET}&type=expense`,
-    ]);
-    await act(async () => {
-      land({ type: 'expense', account: WALLET });
-      await Promise.resolve();
+
+    it('a filter picked after Clear all does not bring the old ones back', async () => {
+      const user = userEvent.setup();
+      await openPage({ type: 'expense' });
+      await user.click(screen.getByRole('button', { name: 'Clear all' }));
+      await user.click(screen.getByRole('button', { name: /filters/i }));
+      await user.selectOptions(screen.getByLabelText('Account'), WALLET);
+      expect(urls()).toEqual([
+        '/transactions',
+        `/transactions?account=${WALLET}`,
+      ]);
     });
-    expect(screen.getByLabelText<HTMLSelectElement>('Type').value).toBe(
-      'expense',
-    );
-    expect(screen.getByLabelText<HTMLSelectElement>('Account').value).toBe(
-      WALLET,
-    );
-    push.mockReset();
   });
 });

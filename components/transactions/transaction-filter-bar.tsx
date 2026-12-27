@@ -9,7 +9,6 @@
 // Search is debounced, so typing "groceries" is one navigation, not nine.
 
 import { SearchIcon, SlidersHorizontalIcon, XIcon } from 'lucide-react';
-import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   useEffect,
@@ -340,14 +339,15 @@ export function TransactionFilterBar({
             ))}
           </ul>
           <Button
-            asChild
+            type="button"
             variant="link"
             size="sm"
             className="min-h-11 sm:min-h-8"
+            onClick={() => {
+              navigate({});
+            }}
           >
-            <Link href={pathname} scroll={false}>
-              Clear all
-            </Link>
+            Clear all
           </Button>
         </div>
       ) : null}
