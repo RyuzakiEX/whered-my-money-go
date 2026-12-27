@@ -349,7 +349,7 @@ describe('balances derived from the ledger (account_balances)', () => {
         account_id: acct['Wallet'] ?? '',
         type: 'expense',
         amount_minor: 99_999,
-        occurred_on: '2999-12-31',
+        occurred_on: '2099-12-31',
       },
     ]);
   });

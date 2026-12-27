@@ -151,6 +151,18 @@ describe('a demo session', () => {
     });
   });
 
+  it('cannot be made permanent by calling Auth directly', async () => {
+    await redirectOf(() => startDemo());
+    const demo = await sessionUser();
+    const client = await createServerSupabaseClient();
+    const { error } = await client.auth.updateUser({
+      email: `kept-${randomUUID()}@example.test`,
+    });
+    expect(error).not.toBeNull();
+    const after = await admin.auth.admin.getUserById(demo!.id);
+    expect(after.data.user).toMatchObject({ is_anonymous: true, email: '' });
+  });
+
   it('ends at sign-up, signed out', async () => {
     await redirectOf(() => startDemo());
     await sessionUser();
