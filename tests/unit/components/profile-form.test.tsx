@@ -121,7 +121,10 @@ describe('ProfileForm', () => {
     expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe(
       'Ana Reyes',
     );
-    expect(shown('name')).toBe('Ana');
+    // The rollback can render just after the message.
+    await waitFor(() => {
+      expect(shown('name')).toBe('Ana');
+    });
   });
 
   it('keeps the new values and confirms politely when the save succeeds', async () => {
