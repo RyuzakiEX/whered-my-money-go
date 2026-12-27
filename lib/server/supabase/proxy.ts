@@ -14,6 +14,7 @@ import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { requireEnv } from '@/lib/server/supabase/env';
+import { sessionCookieOptions } from '@/lib/server/supabase/session-cookies';
 import type { Database } from '@/types/database';
 
 export interface SessionResult {
@@ -38,6 +39,7 @@ export async function updateSession(
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient<Database>(url, anonKey, {
+    cookieOptions: sessionCookieOptions(),
     cookies: {
       getAll() {
         return request.cookies.getAll();

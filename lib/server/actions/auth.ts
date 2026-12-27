@@ -25,6 +25,7 @@ import {
   type ActionResult,
 } from '@/lib/server/result';
 import { createServerSupabaseClient } from '@/lib/server/supabase/server';
+import { endSession } from '@/lib/server/supabase/session-cookies';
 import { DEFAULT_SIGNED_IN_PATH, safeNextPath } from '@/lib/utils/routes';
 import {
   emailLinkSchema,
@@ -154,14 +155,14 @@ export async function signIn(
 export async function signOut(): Promise<ActionResult<never>> {
   const requestId = newRequestId();
   const supabase = await createServerSupabaseClient();
-  const { error } = await supabase.auth.signOut();
-  if (error) {
-    // The local session is cleared regardless; log and carry on to /login.
+  const { errorCode } = await endSession(supabase);
+  if (errorCode !== null) {
+    // This browser is signed out regardless; log and carry on to /login.
     logger.warn('auth.sign_out_failed', {
       requestId,
       action: 'signOut',
       outcome: 'failure',
-      errorCode: error.code ?? 'unknown',
+      errorCode,
     });
   }
   redirect('/login');

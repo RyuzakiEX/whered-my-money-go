@@ -1,7 +1,8 @@
 // Route protection (M1-B06). Next.js 16's `proxy` — the convention formerly
 // called `middleware`.
 //
-// Keeps the session fresh on every page request and applies two redirects:
+// Sets the Content-Security-Policy, keeps the session fresh on every page
+// request, and applies two redirects:
 //   - no session, app page        -> /login?next=<the page>
 //   - a session, signed-out page  -> a safe `next`, else /dashboard
 //
@@ -10,8 +11,9 @@
 // skip one; every action and query checks the session itself, and RLS checks
 // it again in the database.
 
-import type { NextRequest } from 'next/server';
+import type { NextRequest, NextResponse } from 'next/server';
 
+import { contentSecurityPolicy } from '@/lib/server/content-security-policy';
 import {
   redirectWithCookies,
   updateSession,
@@ -24,10 +26,32 @@ import {
 } from '@/lib/utils/routes';
 
 export async function proxy(request: NextRequest) {
+  // Both on the request, overwriting anything the visitor sent: Next.js takes
+  // the nonce for its scripts from the policy, the layout from x-nonce.
+  const nonce = btoa(crypto.randomUUID());
+  const policy = contentSecurityPolicy(
+    nonce,
+    process.env.NODE_ENV === 'development',
+  );
+  request.headers.set('x-nonce', nonce);
+  request.headers.set('Content-Security-Policy', policy);
+  const response = await route(request);
+  response.headers.set('Content-Security-Policy', policy);
+  return response;
+}
+
+async function route(request: NextRequest): Promise<NextResponse> {
   const { response, userId } = await updateSession(request);
   const { pathname, search, searchParams } = request.nextUrl;
 
-  if (userId === null && isProtectedPath(pathname)) {
+  // Not a POST: that is a Server Action, which checks the session itself and
+  // must still run without one. Log out is one of them. With Auth unreachable
+  // the session cannot be read, and a redirect here would skip clearing it.
+  if (
+    userId === null &&
+    request.method !== 'POST' &&
+    isProtectedPath(pathname)
+  ) {
     const login = new URL('/login', request.url);
     login.searchParams.set('next', `${pathname}${search}`);
     return redirectWithCookies(login, response);
