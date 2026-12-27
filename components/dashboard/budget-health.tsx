@@ -125,9 +125,11 @@ export function BudgetHealthWidget({
               </span>
               {/* The next step, said out loud (frontend-architecture.md
                   #brand-voice), rather than one link wrapping three lines. */}
+              {/* The name starts with the visible words, so that saying them
+                  activates the link (WCAG 2.5.3). */}
               <Link
                 href="/budget"
-                aria-label={`See the ${alert.categoryName} budget`}
+                aria-label={`See budget for ${alert.categoryName}`}
                 className={cn(LINK, 'gap-1')}
               >
                 See budget

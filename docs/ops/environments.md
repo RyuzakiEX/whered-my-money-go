@@ -110,13 +110,14 @@ back on needs a verified sending domain first.
 anonymous sign-ins **on**, and their limit at **30** an hour per IP
 (`external_anonymous_users_enabled`, `rate_limit_anonymous_users` in the
 Management API). Apply the migration **first**: the cap and the cleanup come
-with it. Until then the button answers that the demo isn't available.
+with it. Until then the button answers that the demo isn't available. Auth takes a few
+seconds to reload after the change, and refuses demos until it has.
 
 | Project | Anonymous sign-ins |
 |---|---|
 | Local and CI | On (`supabase/config.toml`) |
-| Preview | Off, until M9-B13 is deployed |
-| Production | Off, until M9-B13 is deployed and the maintainer approves |
+| Preview | On, since 2026-12-27 |
+| Production | On, since 2026-12-27 |
 
 To take the demo down, turn the setting off. Existing demos still expire.
 

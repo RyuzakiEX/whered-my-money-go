@@ -34,7 +34,7 @@ test.describe('budget health on the demo seed', () => {
       `You spent ${peso(spent)} on Housing. We won’t judge.`,
     );
     await expect(first).toContainText('Over budget');
-    await first.getByRole('link', { name: 'See the Housing budget' }).click();
+    await first.getByRole('link', { name: 'See budget for Housing' }).click();
     await expect(page).toHaveURL(/\/budget$/);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Budget');
   });

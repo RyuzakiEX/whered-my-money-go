@@ -87,7 +87,7 @@ describe('BudgetHealthWidget', () => {
     for (const name of ['Shopping', 'Food']) {
       expect(
         within(region())
-          .getByRole('link', { name: `See the ${name} budget` })
+          .getByRole('link', { name: `See budget for ${name}` })
           .getAttribute('href'),
       ).toBe('/budget');
     }
