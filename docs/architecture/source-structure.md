@@ -66,7 +66,8 @@ lib/
   server/                    # server-only: 'use server' actions + data access
     supabase/
       server.ts              # request-scoped client, carries the user's JWT
-      browser.ts             # client-component client
+      proxy.ts               # the proxy's client: refreshes the session
+      session-cookies.ts     # cookie attributes, and removing them at log-out
       admin.ts               # service_role — RESTRICTED, see below
     queries/                 # read functions, one file per aggregate
     actions/                 # Server Actions, one file per aggregate

@@ -717,7 +717,8 @@ the application should have caught is a bug report from the database.
 - **No `services/` or `repositories/` layer.** `queries/` and `actions/` are that
   layer. [source-structure.md](source-structure.md#what-is-deliberately-absent).
 - **No client-side Supabase queries for application data.**
-  `lib/server/supabase/browser.ts` exists for auth-state subscription only.
+  There is no browser client: the session cookie is `httpOnly`, so one could
+  not read it (audit of 2026-12-27).
   Client queries mean money math on the client, RLS as the sole authorization
   check, and a second data-access path.
 - **No API versioning.** There are no external consumers. When there are, that is

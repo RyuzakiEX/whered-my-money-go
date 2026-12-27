@@ -11,9 +11,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { createServerSupabaseClient } from '@/lib/server/supabase/server';
+import { endSession } from '@/lib/server/supabase/session-cookies';
 
 export async function GET(request: NextRequest) {
   const supabase = await createServerSupabaseClient();
-  await supabase.auth.signOut();
+  await endSession(supabase);
   return NextResponse.redirect(new URL('/login', request.url));
 }

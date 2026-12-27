@@ -104,11 +104,12 @@ specifically attempts a foreign-account insert and asserts failure (`M3-B04`).
 
 | Mitigation |
 |---|
-| `httpOnly`, `Secure`, `SameSite=Lax` cookies — not readable by JavaScript |
+| `httpOnly`, `Secure` (on Vercel; local runs are plain HTTP), `SameSite=Lax` cookies, not readable by JavaScript. Set in `session-cookies.ts` since the audit of 2026-12-27; before it, `@supabase/ssr`'s default left them readable. A cookie issued earlier is replaced at its next token refresh |
+| **Content-Security-Policy** with a per-request nonce, set by `proxy.ts`: scripts run only from this site or with the nonce, and the browser may connect only to this site. Inline *styles* stay allowed, because charts and toasts need them. It costs static prerendering: every page renders per request |
 | Short-lived JWT with refresh, rotated by `proxy.ts` (M1-B06) |
 | HTTPS everywhere (platform-enforced) |
 | No token in a URL, log, or error message ([observability.md](../architecture/observability.md#never-log-this)) |
-| Sign-out invalidates server-side |
+| Sign-out invalidates server-side, and always clears this browser's cookies, even when Auth cannot be reached (`endSession`). In that case the refresh token stays valid on the server until it is used or revoked |
 | **A stolen session cannot change the password through the app** (M1-B05): `updatePassword` accepts only a session from a password-recovery link in the last hour (`amr` method `recovery` from the emailed link, or `otp` from its token hash; read through the verified `getClaims()`). An ordinary password login is refused |
 | Changing the password revokes every other session's refresh token — Supabase Auth does this itself (verified by test) |
 | **An emailed link signs in only on a button press** (security review of #55): `/auth/confirm` renders a Continue button and verifies nothing on GET; `confirmEmailLink`, a same-origin Server Action POST, spends the token. Opening the link cannot log a victim into an attacker's account (login CSRF), and mail scanners that pre-open links cannot burn the one-time token. If someone is already signed in, the page says so before switching. The next page, before any password changes, names the account from the **verified** session — "Choosing a new password for …" — with a "Not your account? Sign out" button. That is where a victim tricked into pressing Continue on an attacker's own link notices it is not theirs; the account cannot be shown honestly before Continue, because the link is attacker-controlled and verifying spends the token. Binding the link to the requesting browser would close that last step, at the cost of cross-device resets |
