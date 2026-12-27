@@ -11,6 +11,7 @@
 
 import Link from 'next/link';
 
+import { SafeToSpendBreakdown } from '@/components/dashboard/safe-to-spend-breakdown';
 import { ConvertedNote } from '@/components/money/converted-note';
 import { cn } from '@/components/ui/cn';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -130,6 +131,7 @@ function Body({ state }: { state: DashboardSafeToSpend }) {
           {convertedAt ? (
             <ConvertedNote rateDate={convertedAt} currency={result.currency} />
           ) : null}
+          <SafeToSpendBreakdown result={result} />
         </>
       );
     }
@@ -144,6 +146,7 @@ export function SafeToSpendCardSkeleton() {
       <Skeleton className="h-10 w-56 max-w-full sm:h-12" />
       <Skeleton className="h-5 w-72 max-w-full" />
       <Skeleton className="h-6 w-64 max-w-full" />
+      <Skeleton className="h-11 w-48 max-w-full" />
     </div>
   );
 }

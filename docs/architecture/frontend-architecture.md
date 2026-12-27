@@ -377,7 +377,9 @@ signal:
   excluded accounts, a missing exchange rate and a failed read each explain themselves instead.
 - The **breakdown drawer** (`M7-F02`) is a real `<table>` with headers — it
   reproduces spec §9's arithmetic, and arithmetic read aloud needs structure.
-- Every breakdown line links to its source record, keyboard-reachable.
+- Every breakdown line links to its source record, keyboard-reachable. A
+  transaction has no page: its link opens the list on its day with the row marked
+  (`lib/utils/source-links.ts`).
 
 ## Brand voice
 

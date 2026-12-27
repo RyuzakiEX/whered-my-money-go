@@ -280,6 +280,22 @@ describe('TransactionFeed load more', () => {
     }
   });
 
+  it('marks the row a link points at, and only that one', () => {
+    const [a, b] = [item(), item()];
+    window.location.hash = `#transaction-${b.id}`;
+    render(
+      <TransactionFeed
+        initial={{ items: [a, b], nextCursor: null }}
+        today="2026-11-25"
+        loadMore={vi.fn()}
+        empty={null}
+      />,
+    );
+    const marked = document.querySelectorAll('li[aria-current]');
+    window.location.hash = '';
+    expect([...marked].map((row) => row.id)).toEqual([`transaction-${b.id}`]);
+  });
+
   it('stops an old re-read as soon as a newer refresh replaces it', async () => {
     const [a, b, c] = [item(), item(), item()];
     let answerOld: (p: unknown) => void = () => undefined;
