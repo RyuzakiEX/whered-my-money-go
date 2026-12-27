@@ -4,6 +4,7 @@
 // already computed; components only format and lay out.
 
 import type { Metadata } from 'next';
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 
 import {
@@ -32,6 +33,9 @@ import { getDashboardGoals } from '@/lib/server/queries/goals-overview';
 import { getOnboardingProgress } from '@/lib/server/queries/onboarding';
 import { getProfile } from '@/lib/server/queries/profile';
 import { getDashboardSafeToSpend } from '@/lib/server/queries/safe-to-spend-overview';
+import { STS_EXPLAINED_COOKIE } from '@/lib/utils/preference-cookies';
+
+import { dismissSafeToSpendExplainer } from './actions';
 
 export const metadata: Metadata = { title: 'Dashboard' };
 
@@ -43,7 +47,11 @@ export default async function DashboardPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const [profile, params] = await Promise.all([getProfile(), searchParams]);
+  const [profile, params, jar] = await Promise.all([
+    getProfile(),
+    searchParams,
+    cookies(),
+  ]);
   if (!profile) redirect('/auth/signout');
   const range = parseRange(params['range']);
 
@@ -61,7 +69,14 @@ export default async function DashboardPage({
       <h1 tabIndex={-1} className="text-2xl font-semibold outline-none">
         Dashboard
       </h1>
-      <SafeToSpendCard state={safeToSpend} />
+      <SafeToSpendCard
+        state={safeToSpend}
+        onDismissExplainer={
+          jar.has(STS_EXPLAINED_COOKIE)
+            ? undefined
+            : dismissSafeToSpendExplainer
+        }
+      />
       {progress ? <OnboardingChecklist progress={progress} /> : null}
       {summary ? (
         <>

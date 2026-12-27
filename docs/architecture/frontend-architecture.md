@@ -375,6 +375,9 @@ signal:
   stated without alarm.
 - The card **shows no figure when there is none**: no accounts, only
   excluded accounts, a missing exchange rate and a failed read each explain themselves instead.
+- At zero or below, the card adds **one next step** (`M7-F03`): a link to
+  the scheduled transactions, promising nothing about what moving one would do. The link moves to the
+  timeline when `M8-F01` builds it.
 - The **breakdown drawer** (`M7-F02`) is a real `<table>` with headers — it
   reproduces spec §9's arithmetic, and arithmetic read aloud needs structure.
 - Every breakdown line links to its source record, keyboard-reachable. A
