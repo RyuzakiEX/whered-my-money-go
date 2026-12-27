@@ -57,6 +57,11 @@ describe('parseMoneyToMinor', () => {
       it.each([
         ['1234.567', 'four-digit lead cannot be a group'],
         ['12345.678', 'five-digit lead cannot be a group'],
+        // No grouped number starts with a zero: ₱0.500 must never be ₱500.
+        ['0.500', 'a zero lead cannot be a group'],
+        ['0,500', 'a zero lead cannot be a group, comma'],
+        ['00.500', 'nor can zeros'],
+        ['012.500', 'nor a padded number'],
       ])('%s rejects  (%s)', (input) => {
         const result = parseMoneyToMinor(input, 'PHP');
         expect(result.ok).toBe(false);
@@ -86,6 +91,11 @@ describe('parseMoneyToMinor', () => {
         'ambiguous_separators',
         'first group too long to be grouping',
       ],
+      ['0.123.456', 'ambiguous_separators', 'grouping cannot start at zero'],
+      ['1,234.5.6', 'ambiguous_separators', 'two decimal separators'],
+      ['1,2.50', 'ambiguous_separators', 'a group of one digit'],
+      ['1234,567.50', 'ambiguous_separators', 'first group of four'],
+      [',500.25', 'ambiguous_separators', 'an empty first group'],
     ])('%s -> %s  (%s)', (input, reason) => {
       const result = parseMoneyToMinor(input, 'PHP');
       expect(result.ok).toBe(false);

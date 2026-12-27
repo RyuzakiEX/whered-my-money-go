@@ -178,9 +178,14 @@ Algorithm, in order:
 4. Resolve the decimal separator:
      - exactly one of `.` or `,` present, and 1..2 digits follow it
          -> that character is the decimal separator
-     - both present -> the RIGHTMOST is the decimal separator
+     - both present -> the RIGHTMOST is the decimal separator, and what is
+       left of it must be well-formed grouping, or it is an error
      - one present with 3 digits following and no other separator
-         -> AMBIGUOUS ("1,234"): treat as a GROUPING separator, value 1234
+         -> AMBIGUOUS ("1,234"): treat as a GROUPING separator, value 1234,
+            if the digits before it can open a grouped number. Otherwise
+            it is a decimal with too many places ("1234.567", "0.500")
+     Well-formed grouping is a first group of 1..3 digits that does not start
+     with 0, then groups of exactly 3.
      - none present -> integer major units
 5. Remove all grouping separators. Reject any remaining non-digit,
    non-sign, non-decimal character.
@@ -575,7 +580,10 @@ Two notes on shape:
 | `parseMoneyInput("0")` | `{ ok: true, minor: 0 }` | Zero is a legal amount (a ₱0 correcting entry) |
 | `parseMoneyInput("1,234")` | `1_234_00` | Grouping wins over decimal for a 3-digit group |
 | `parseMoneyInput("1.5")` | `150` | One decimal place, zero-padded right |
-| `parseMoneyInput("1.567")` | `'too_many_decimals'` | Never silently round user input — ask |
+| `parseMoneyInput("1.567")` | `1_567_00` | Grouping, exactly as `1,567` (step 4) |
+| `parseMoneyInput("1234.567")` | `'too_many_decimals'` | Never silently round user input — ask |
+| `parseMoneyInput("0.500")` | `'too_many_decimals'` | A grouped number never starts with 0, so this is not ₱500 |
+| `parseMoneyInput("1,2.50")` | `'ambiguous_separators'` | Not grouping, so a typo: ask |
 | `parseMoneyInput("1.2.3")` | `'ambiguous_separators'` | No defensible interpretation |
 | `parseMoneyInput("(500)")` | `-50_000` | Accounting negative, common in pasted data |
 | `parseMoneyInput("$5.00", 'PHP')` | `'foreign_currency'` | Do not strip a symbol that is not the profile's |

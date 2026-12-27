@@ -40,8 +40,13 @@ describe('allocate', () => {
     expect(() => allocate(1.5, [1, 1])).toThrow(MoneyError);
   });
 
-  it('throws rather than lose precision when total × weight is unsafe', () => {
-    expect(() => allocate(Number.MAX_SAFE_INTEGER, [3, 1])).toThrow(MoneyError);
+  it('stays exact when total × weight passes the safe-integer ceiling', () => {
+    // ₱9.1bn in one category, as basis points: this crashed the dashboard.
+    const bps = allocate(10_000, [910_000_000_000, 1_200_000]);
+    expect(bps).toEqual([10_000, 0]);
+    // The largest amounts the parser accepts, split exactly in half.
+    const huge = 999_999_999_999_998;
+    expect(allocate(huge, [huge / 2, huge / 2])).toEqual([huge / 2, huge / 2]);
   });
 
   describe('invariants (M1, M2, M3, M4, M5, M6)', () => {
