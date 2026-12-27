@@ -62,6 +62,10 @@ test('at 360px the demo is accessible, and ends at sign-up', async ({
   await expect(page).toHaveURL(/\/dashboard$/, AFTER_START);
 
   await expect(page.getByRole('region', { name: 'Demo' })).toBeVisible();
+  // The banner arrives with the skeleton: scan the loaded page, not that.
+  await expect(
+    page.getByRole('region', { name: 'Safe to Spend' }),
+  ).toContainText('₱');
   await expectNoAxeViolations(page);
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,

@@ -113,7 +113,7 @@ test.describe('budget progress (M5-B07, spec §31 Q7)', () => {
       widget.getByText('Hala. You’re getting close to your Food budget.'),
     ).toBeVisible();
     await expect(
-      widget.getByRole('link', { name: 'See the Food budget' }),
+      widget.getByRole('link', { name: 'See budget for Food' }),
     ).toBeVisible();
 
     // A further ₱1,000 takes it over: the status TEXT changes, not only the
