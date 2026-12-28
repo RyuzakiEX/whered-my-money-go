@@ -14,6 +14,8 @@ const plain = (text: string | null) => (text ?? '').replace(/[  ]/g, ' ');
 
 test.describe('spending breakdown on the demo seed', () => {
   test.beforeEach(async ({ page, context, baseURL }) => {
+    // While the donut animates, other slices pass under the point clicked.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await signInAsDemo(context, baseURL);
     await page.goto('/dashboard');
   });
