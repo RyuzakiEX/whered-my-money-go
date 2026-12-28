@@ -1,4 +1,12 @@
 export {
+  dedupeMaterialized,
+  periodKeyFor,
+  type DedupeResult,
+  type MaterializedActual,
+  type PeriodKey,
+  type ProjectedOccurrence,
+} from './dedupe';
+export {
   expandOccurrences,
   expandOccurrencesDetailed,
   firstOccurrenceOnOrAfter,

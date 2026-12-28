@@ -589,6 +589,7 @@ as not recorded yet, without moving any balance.
 | Horizon spanning >400 occurrences | Truncated at `MAX_OCCURRENCES_PER_RULE`, `truncated: true` | Bounded allocation |
 | `startOn` day 29/30/31 with `frequency: 'weekly'` | Day-of-month is irrelevant; +7 days | Only month-stepping frequencies clamp |
 | Actual with `recurringTransactionId === null` | Never suppresses anything | Only an explicit link dedupes |
+| Occurrence of a rule not in `rules`, or an actual that names a rule but no occurrence | **Throws** | It cannot be keyed, and guessing would count a bill twice; the database check rules out the second |
 | Actual linked to a rule not in `rules` | Ignored, no throw | A deleted rule's orphaned actual must not crash a dashboard |
 | Actual dated outside the window | **Still suppresses** the occurrence it names | A bill paid on the 9th suppresses the 12th's occurrence even when the window starts on the 10th, so callers load actuals by `occurrenceOn`, not by their own date |
 | Rent due 1 October, paid 30 September | October's occurrence suppressed | The payment names 1 October; its own month is irrelevant |
