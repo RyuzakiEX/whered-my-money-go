@@ -19,20 +19,19 @@ Source: spec §27. Ordering below is a suggestion, not a commitment.
 ## V2-M10 — Recurring Transactions & Upcoming Bills
 
 **Goal.** Promote the recurrence engine built in [M8](m8-money-timeline.md) from
-a timeline input to a first-class feature, and close the MVP's degradation path.
+a timeline input to a first-class feature.
 
 The engine, the schema, and the dedupe module already exist. What is missing is
 the surrounding product.
 
 - Bill reminders and notification hooks (feeds V2-M15)
-- Mark-as-paid: materialise an occurrence into a real transaction in one tap
 - Expected income as a first-class concept rather than a future-dated transaction
 - Skip-this-occurrence without deleting the rule
 - Rule editing that handles "from the next occurrence" versus "retroactively"
-- **Retire the MVP substitution**: `ExpectedIncome` and `UpcomingExpenses` in
-  [safe-to-spend.md](../../docs/domain/safe-to-spend.md#the-mvp-degradation-path)
-  start reading recurring occurrences as originally specified — no signature
-  change, only the query assembly
+
+Moved into [M8](m8-money-timeline.md) on 2026-12-27: recording a payment against
+a rule (M8-B09), and Safe to Spend reading recurring occurrences (M8-B10).
+Without them M8's own exit criteria could not be met.
 
 ## V2-M11 — Budget Forecasting
 

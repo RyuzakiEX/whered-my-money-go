@@ -123,7 +123,8 @@ technical and one about honesty:
   before debits for the same reason.
 
 `sourceId` as the final tiebreak guarantees the order is total: no two events
-share one, since it is a row id.
+share one. It is the row id for a scheduled transaction and `<rule id>:<date>`
+for an occurrence, since one rule produces several.
 
 ## Projected balance
 
@@ -237,7 +238,7 @@ what the user acts on.
 ```typescript
 // lib/core/timeline/types.ts
 
-type CalendarDate = string;  // 'YYYY-MM-DD', user's timezone
+// CalendarDate: the branded 'YYYY-MM-DD' string from recurrence.md
 type Minor = number;         // integer minor units
 
 type TimelineEventKind = 'scheduled' | 'recurring';
@@ -257,6 +258,8 @@ interface TimelineEvent {
   /** Set when this came from a recurring rule, for drill-through. */
   readonly recurringTransactionId: string | null;
 }
+
+/** `sourceId` of an occurrence: `<rule id>:<date>`, since one rule yields many. */
 
 interface TimelineDay {
   readonly date: CalendarDate;
@@ -315,7 +318,7 @@ math rather than in a component.
 | Balance crosses zero exactly to 0 | **Not** a shortfall (`< 0`, not `<= 0`) | Zero is not an overdraft |
 | Multiple negative crossings | Only the **first** is reported | The one the user can still act on |
 | Two events, same date, same amount, opposite direction | Income sorts first | Balance rises then falls; no phantom dip |
-| Two identical events, same id | Impossible — `sourceId` is a row id | If it happens, dedupe upstream is broken |
+| Two identical events, same id | Impossible — see [ordering](#deterministic-ordering) | If it happens, dedupe upstream is broken |
 | Recurring occurrence due exactly `today`, no matching actual (V2) | Included | Horizon inclusive at both ends |
 | Transaction dated exactly `today` | **Not** an event; already in the opening balance | It is actual (`occurred_on <= today`); as an event it would count twice |
 | Event dated exactly `today + horizonDays` | Included | Same |
