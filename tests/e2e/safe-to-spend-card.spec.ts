@@ -122,3 +122,45 @@ for (const colorScheme of ['light', 'dark'] as const) {
     expect(overflow).toBeLessThanOrEqual(0);
   });
 }
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`breaks the figure down, line by line, ${colorScheme} at 360px`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.emulateMedia({ colorScheme });
+    const { client, userId } = await signInWithClient(
+      context,
+      baseURL ?? 'http://localhost:3000',
+    );
+    await account(client, userId, 'Wallet', 2_000_000);
+    // The longest name allowed, in one word: it must wrap, not push.
+    await account(client, userId, 'W'.repeat(60), 500_000);
+    await page.goto('/dashboard');
+
+    const trigger = card(page).getByRole('button', { name: /worked out/ });
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    const drawer = page.getByRole('dialog', { name: /worked out/ });
+    await expect(drawer.getByTestId('breakdown-total')).toHaveText(
+      '₱25,000.00',
+    );
+    await drawer.getByRole('button', { name: 'Current balance' }).click();
+    await expect(drawer.getByRole('link')).toHaveCount(2);
+    await expectNoAxeViolations(page);
+    const overflow = await drawer.evaluate(
+      (el) => el.scrollWidth - el.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+
+    // Focus stays inside, and goes back to the button on close.
+    for (let i = 0; i < 6; i += 1) await page.keyboard.press('Tab');
+    expect(
+      await drawer.evaluate((el) => el.contains(document.activeElement)),
+    ).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+  });
+}

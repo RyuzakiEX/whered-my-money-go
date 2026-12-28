@@ -13,6 +13,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   useTransition,
   type ReactNode,
 } from 'react';
@@ -23,6 +24,7 @@ import { cn } from '@/components/ui/cn';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { TransactionListItem } from '@/lib/core/types';
 import { formatCalendarDate } from '@/lib/utils/format-date';
+import { transactionAnchor } from '@/lib/utils/source-links';
 
 import { useAddTransaction } from './add-transaction-provider';
 import { groupByDate, mergeByDate } from './transaction-display';
@@ -139,6 +141,8 @@ export function TransactionFeed({
     });
   }
 
+  const linked = useLinkedAnchor();
+
   const items = filtered
     ? loaded
     : mergeByDate(loaded, sheet?.optimistic ?? []);
@@ -171,6 +175,7 @@ export function TransactionFeed({
                 key={item.id}
                 item={item}
                 saving={isOptimistic(item)}
+                marked={linked === transactionAnchor(item.id)}
                 actions={
                   isOptimistic(item) ? null : (
                     <TransactionRowActions item={item} />
@@ -223,4 +228,21 @@ function dedupe(rows: readonly TransactionListItem[]) {
     seen.add(row.id);
     return true;
   });
+}
+
+/**
+ * The row the URL's #fragment names, to mark it. Not CSS :target: client-side
+ * navigation does not update that.
+ */
+function useLinkedAnchor(): string {
+  return useSyncExternalStore(
+    (onChange) => {
+      window.addEventListener('hashchange', onChange);
+      return () => {
+        window.removeEventListener('hashchange', onChange);
+      };
+    },
+    () => window.location.hash.slice(1),
+    () => '',
+  );
 }

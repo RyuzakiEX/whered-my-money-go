@@ -183,6 +183,19 @@ describe('the goals page', () => {
     );
   });
 
+  it('opens the folded section a link points into', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    window.location.hash = '#goal-g-laptop';
+    await renderPage({
+      today: TODAY,
+      currency: 'PHP',
+      items: [japan, fund, laptop],
+    });
+    const details = screen.getByText('Reached (1)').closest('details');
+    window.location.hash = '';
+    expect(details?.open).toBe(true);
+  });
+
   it('invites the first goal when there are none', async () => {
     await renderPage({ today: TODAY, currency: 'PHP', items: [] });
     expect(screen.getByRole('heading', { name: 'No goals yet' })).toBeTruthy();
