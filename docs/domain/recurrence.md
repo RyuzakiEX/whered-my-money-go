@@ -290,9 +290,8 @@ The consequences are documented rather than hidden:
 | `is_active === false` | Returns `[]` regardless of window |
 
 Adjacent windows therefore **overlap on their shared endpoint**. Any caller
-stitching windows together must exclude one side itself; the timeline does this
-in its day-grouping fold, and the fact is called out here so it is not
-rediscovered as a duplicate-event bug.
+stitching windows together must exclude one side itself. The timeline expands one
+window and stitches nothing; if a caller ever repeats an event, it throws.
 
 ## Algorithm
 
@@ -485,12 +484,14 @@ the rule's frequency so that exactly one occurrence maps to each key.
 | `biweekly` | `occurrenceIndex` (`k`) | `k=59` | Same, and 14-day periods never align to a month |
 
 Matching on the period of the occurrence date, rather than on the bare date,
-keeps a payment attached when the rule is edited: move rent from the 12th to
-the 15th after paying September, and the payment that names 12 September still
-settles September. For `weekly` and `biweekly` the index is
-`k = floor(daysBetween(startOn, occurrenceOn) / step)`. Changing the start date
-of such a rule can shift the index, so an edit that moves `start_on` applies to
-future occurrences only through a new rule
+means a named date that is no longer exactly an occurrence still settles its
+period. For `weekly` and `biweekly` the index is
+`k = floor(daysBetween(startOn, occurrenceOn) / step)`.
+
+The key depends on the rule's `start_on` and `frequency`, so changing either
+after a payment was recorded could settle the wrong bill: a weekly payment
+naming 7 September would settle all of September once the rule became monthly.
+Both edits are refused then, and the user ends the rule and starts a new one
 ([M8-B07](../../tasks/backlog/m8-money-timeline.md#tasks)).
 
 ```typescript

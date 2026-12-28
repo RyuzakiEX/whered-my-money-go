@@ -90,7 +90,7 @@ describe('dedupeMaterialized', () => {
     expect(remaining).toEqual([]);
   });
 
-  it('keeps a payment attached after the due day moves', () => {
+  it('settles by period, not by exact date, if a rule was edited', () => {
     const { remaining } = dedupeMaterialized(
       [occurrence('2026-09-15')],
       [paid('2026-09-12', '2026-09-12')],
@@ -194,7 +194,10 @@ describe('periodKeyFor', () => {
   });
 });
 
-/** R17–R23 of docs/domain/recurrence.md#invariants-for-property-tests. */
+/**
+ * R17–R22 of docs/domain/recurrence.md#invariants-for-property-tests. R23 needs
+ * no test: `periodKeyFor` takes no window.
+ */
 describe('dedupe invariants', () => {
   const RUNS = { numRuns: 500 };
   const BASE = toCalendarDate('2020-01-01');
