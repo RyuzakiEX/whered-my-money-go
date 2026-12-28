@@ -104,7 +104,7 @@ const INCOME_OR_EXPENSE = [
 const transactionId = z.uuid({ error: TRANSACTION_MESSAGES.idInvalid });
 
 /** The fields every money movement shares. */
-const movementFields = {
+export const movementFields = {
   /** Decimal text as typed; parsed into `amountMinor` below. */
   amount: z.string(),
   currency: z.enum(SUPPORTED_CURRENCIES, {
@@ -120,7 +120,8 @@ const movementFields = {
     .transform((text) => (text?.length ? text : null)),
 };
 
-const incomeOrExpenseFields = {
+/** Shared with recurring rules (M8-B05), which are never transfers either. */
+export const incomeOrExpenseFields = {
   accountId: z.uuid({ error: TRANSACTION_MESSAGES.accountRequired }),
   type: z.enum(INCOME_OR_EXPENSE, { error: TRANSACTION_MESSAGES.typeUnknown }),
   /** Optional: an uncategorised transaction is allowed. */
@@ -179,7 +180,7 @@ export function readyToRefine(
  * parser, which expects a string, and throw instead of returning a field
  * error.
  */
-function withAmountMinor<
+export function withAmountMinor<
   S extends z.ZodType<{ amount: string; currency: string }>,
 >(schema: S) {
   return schema
