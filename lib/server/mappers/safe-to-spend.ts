@@ -16,7 +16,7 @@ import type { ScheduledItem } from '@/lib/core/safe-to-spend';
 import type { Json } from '@/types/database';
 
 /** A jsonb amount: numeric in Postgres, a safe integer here or an error. */
-const minor = z
+export const minor = z
   .union([z.number(), z.string()])
   .transform((v) => Number(v))
   .refine(Number.isSafeInteger, 'amount is not a safe integer');
@@ -70,8 +70,16 @@ export interface SafeToSpendSchedule {
   >;
 }
 
-/** What the breakdown calls the line: the user's words, else what it is. */
-function labelOf(row: ScheduledRow): string {
+/**
+ * What a scheduled line is called: the user's words, else what it is. Shared
+ * with the timeline, so one bill has one name on both.
+ */
+export function scheduledLabel(
+  row: Pick<
+    ScheduledRow,
+    'description' | 'to_account_name' | 'category_name' | 'direction'
+  >,
+): string {
   const description = row.description?.trim();
   if (description) return description;
   if (row.to_account_name !== null) return `Transfer to ${row.to_account_name}`;
@@ -110,7 +118,7 @@ export function toSafeToSpendSchedule(
   return {
     scheduled: parsed.scheduled.map((row) => ({
       id: row.id,
-      label: labelOf(row),
+      label: scheduledLabel(row),
       date: row.occurred_on,
       amountMinor: row.amount_minor,
       currency: row.currency,

@@ -136,7 +136,7 @@ unambiguous about sequencing.
 | **M5** | `budget_period` enum; `budgets`; RLS with category-ownership check |
 | **M6** | `goal_status` enum; `goals`; `goal_contributions`; RLS with transitive goal-ownership check |
 | **M7** | `safe_to_spend_schedule(...)` (scheduled transactions); `audit_log` with append-only RLS and the exclusion-flag trigger (moved up from V2 by M7-B03) |
-| **M8** | `recurrence_frequency` enum; `recurring_transactions`; RLS |
+| **M8** | `recurrence_frequency` enum; `recurring_transactions`; RLS; `scheduled_movements(...)` and `timeline_schedule(...)` |
 
 `account_balances` depends on `transactions`, so it is created in M3 after the
 table (decided 2026-11-01). The task keeps its ID, `M2-B02`, and now sits in

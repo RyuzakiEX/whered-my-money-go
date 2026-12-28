@@ -830,6 +830,28 @@ M7-B04. The same shape of function again, for Safe to Spend: it takes
 `occurred_on > today`, so a row is on exactly one side
 ([safe-to-spend.md](../domain/safe-to-spend.md#the-mvp-degradation-path)).
 Security invoker, filters on `auth.uid()`, executable by `authenticated` only.
+Since M8-B06 `scheduled` comes from `scheduled_movements`, below.
+
+### `timeline_schedule(...)` — what the Money Timeline is built from
+
+M8-B06. Takes `p_today` and `p_until` and returns **one jsonb value**:
+
+- `scheduled`: the rows of `scheduled_movements(p_today, p_until)`, the one
+  definition of which future-dated transactions move the spendable accounts. Safe
+  to Spend reads the same function, so the two cannot disagree about a
+  transfer or a card. Past 500 rows it stops at the end of a day.
+- `complete_through`: that day when rows were left out, else null. The query
+  drops every later event, recurring ones included, and marks the result
+  truncated.
+- `rules`: the active recurring rules on spendable accounts that can fire in
+  the window. Their dates are computed in `lib/core`, never in SQL.
+- `payments`: for each occurrence in the window, the earliest transaction that
+  settles it, for the shared [dedupe](../domain/recurrence.md#deduplication). The
+  account and the day it was paid do not matter. The occurrence's own date is enough
+  to select on, because a rule's schedule is locked once it has a payment.
+
+Both functions are security invoker, filter on `auth.uid()`, and are
+executable by `authenticated` only.
 
 ### `copy_budgets(...)` — copy last month
 
@@ -1078,6 +1100,7 @@ lands, so a backend task is unambiguous about which file it creates. Protocol:
 | `0008_transactions.sql` | M3 | `transactions` with `transfer_group_id` and `transfer_direction`, all checks, all indexes. RLS with [cross-table ownership](rls-policies.md#cross-table-ownership) is in its own migration in the same PR. `recurring_transaction_id` is deferred to M8-B04 | 0005, 0006 |
 | `0009_transactions_category_type_guard.sql` | M3 | The category-type trigger. Separate so the trigger is a reviewable unit and can be dropped independently if it proves too strict | 0008 |
 | `0010_recurring_transactions.sql` | [M8](../../tasks/backlog/m8-money-timeline.md) (M8-B04) | `recurring_transactions`, RLS, its `next_on` index, its row limit and currency triggers, **and `transactions.recurring_transaction_id` with its FK, and `recurring_occurrence_on`** | 0008 |
+| `0010b_timeline_schedule.sql` | [M8](../../tasks/backlog/m8-money-timeline.md) (M8-B06) | `scheduled_movements(...)`, shared by Safe to Spend and the timeline; `timeline_schedule(...)`; both security invoker | 0010, 0016b |
 | `0011_account_balances_view.sql` | [M3](../../tasks/backlog/m3-transactions-and-categories.md) (M2-B02, moved 2026-11-01) | `account_balances` view with `security_invoker = true`, counting actual transactions only, and the `account_balance(accounts)` computed relationship the account reads embed it through | 0008 |
 | `0011b_dashboard_totals.sql` | [M4](../../tasks/backlog/m4-dashboard-core.md) (M4-B03) | `dashboard_totals(...)`: the dashboard's sums as one jsonb value, security invoker | 0011 |
 | `0012_budgets.sql` | [M5](../../tasks/backlog/m5-budgets.md) | `budgets`, `budgets_unique_period`, `budgets_period_start_is_month_start`, RLS, `budgets_user_period_idx` | 0006 |

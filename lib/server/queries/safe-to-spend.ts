@@ -28,6 +28,7 @@ import {
   type SafeToSpendInput,
   type SafeToSpendResult,
 } from '@/lib/core/safe-to-spend';
+import type { Account } from '@/lib/core/types';
 import { toSafeToSpendSchedule } from '@/lib/server/mappers/safe-to-spend';
 import { listAccounts } from '@/lib/server/queries/accounts';
 import { ratesFor } from '@/lib/server/queries/exchange-rates';
@@ -42,6 +43,21 @@ import { todayIn } from '@/lib/utils/today';
  * different in each.
  */
 export type CountedAccounts = 'none' | 'all_excluded' | 'counted';
+
+/**
+ * The accounts the spendable figures count, and which case that is. Only these
+ * are ever converted: an excluded one in another currency must not trigger a
+ * conversion, or its failure.
+ */
+export function countedAccounts(accounts: readonly Account[]): {
+  readonly counted: readonly Account[];
+  readonly state: CountedAccounts;
+} {
+  const open = accounts.filter((a) => a.archivedAt === null);
+  const counted = open.filter((a) => !a.excludeFromSafeToSpend);
+  if (counted.length > 0) return { counted, state: 'counted' };
+  return { counted, state: open.length > 0 ? 'all_excluded' : 'none' };
+}
 
 export interface SafeToSpendInputView {
   readonly input: SafeToSpendInput;
@@ -109,11 +125,7 @@ export async function getSafeToSpendInput(): Promise<SafeToSpendInputView | null
       })),
   );
 
-  // Only counted accounts are converted: an excluded one in another currency
-  // must not trigger a conversion, or its failure.
-  const counted = accounts.filter(
-    (a) => a.archivedAt === null && !a.excludeFromSafeToSpend,
-  );
+  const { counted, state } = countedAccounts(accounts);
   const rates = await ratesFor(
     currency,
     counted,
@@ -163,12 +175,7 @@ export async function getSafeToSpendInput(): Promise<SafeToSpendInputView | null
         ).map((r) => r.amountMinor),
       ),
     },
-    accounts:
-      counted.length > 0
-        ? 'counted'
-        : accounts.some((a) => a.archivedAt === null)
-          ? 'all_excluded'
-          : 'none',
+    accounts: state,
     convertedAt: rates?.rateDate ?? null,
   };
 }

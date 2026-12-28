@@ -25,9 +25,9 @@ cannot be demonstrated, it was scoped wrong.
 | **M5** | [Budgets](backlog/m5-budgets.md) | `██████████` | 10/10 | 100% | done |
 | **M6** | [Savings Goals](backlog/m6-goals.md) | `██████████` | 10/10 | 100% | done |
 | **M7** | [Safe to Spend ⭐](backlog/m7-safe-to-spend.md) | `██████████` | 10/10 | 100% | done |
-| **M8** | [Money Timeline ⭐](backlog/m8-money-timeline.md) | `███░░░░░░░` | 5/17 | 29% | in progress |
+| **M8** | [Money Timeline ⭐](backlog/m8-money-timeline.md) | `████░░░░░░` | 6/17 | 35% | in progress |
 | **M9** | [MVP Hardening & Launch](backlog/m9-mvp-hardening-and-launch.md) | `███░░░░░░░` | 5/19 | 26% | in progress |
-| | **MVP total** | `████████░░` | **103/129** | **80%** | |
+| | **MVP total** | `████████░░` | **104/129** | **81%** | |
 
 ## Contents
 

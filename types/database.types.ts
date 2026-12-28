@@ -325,11 +325,19 @@ isOneToOne: false
 "safe_to_spend_schedule":
 { Args: { "p_period_end": string,"p_period_start": string,"p_today": string }; Returns: Json
                            },
+"scheduled_movements":
+{ Args: { "p_today": string,"p_until": string }; Returns: {
+              "account_id": string,"amount_minor": number,"category_id": string,"category_name": string,"currency": string,"description": string,"direction": string,"id": string,"is_debt_payment": boolean,"occurred_on": string,"recurring_transaction_id": string,"to_account_name": string
+            }[]
+                           },
 "seed_default_categories":
 { Args: { "p_user_id": string }; Returns: undefined
                            },
 "seed_demo_data":
 { Args: { "p_today": string }; Returns: undefined
+                           },
+"timeline_schedule":
+{ Args: { "p_today": string,"p_until": string }; Returns: Json
                            }
           }
           Enums: {
