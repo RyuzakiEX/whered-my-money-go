@@ -623,7 +623,7 @@ because `start_on` already holds the anchor day.
 | `description` | `text` | yes | `null` | Spec §15 |
 | `frequency` | `recurrence_frequency` | no | — | Spec §15 |
 | `start_on` | `date` | no | — | Spec §15 `start_date`, renamed per the `_on` convention. **The anchor**: its day of the month is the intended day, so "rent on the 31st" clamps to Feb 28 and returns to Mar 31 without a second column that could disagree with it |
-| `next_on` | `date` | yes | `null` | Spec §15 `next_date`. Nullable: `null` means the rule has ended. Indexed — this is the column the timeline and the future cron job scan |
+| `next_on` | `date` | yes | `null` | Spec §15 `next_date`. Nullable: `null` means the rule has ended or is paused. Indexed — this is the column the timeline and the future cron job scan |
 | `end_on` | `date` | yes | `null` | **Additive infrastructure, not a product change.** A 12-month loan is a real recurring expense with a real end; without this it projects forever and corrupts the timeline |
 | `is_active` | `boolean` | no | `true` | **Additive infrastructure, not a product change.** Pausing a subscription is spec §18's "what if I stop a subscription" made real without deleting the rule. A paused rule projects nothing |
 | `created_at` | `timestamptz` | no | `now()` | |

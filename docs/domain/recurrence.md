@@ -78,9 +78,8 @@ are in the same timezone.
 ### The rule, precisely
 
 - `lib/core` never constructs, receives, or returns a `Date`. Not once.
-- Dates are a **`CalendarDate`** value: an explicit `{ year, month, day }`
-  triple with no time and no zone, or its ISO-8601 date string form
-  `YYYY-MM-DD` at persistence and serialization boundaries.
+- Dates are a **`CalendarDate`** value: a checked `YYYY-MM-DD` string with no
+  time and no zone, in the database, on the wire, and in `lib/core` alike.
 - The **conversion happens exactly once**, at the server edge: `lib/server`
   resolves "now" into the user's calendar date using `profiles.timezone`
   (spec §4.1, §22 — seeded `Asia/Manila`) and passes that in as `today`.
@@ -112,7 +111,8 @@ chronologically, which makes the ordering in
 [money-timeline.md](money-timeline.md) cheap and exact. Day arithmetic reuses
 that module's `addDays`, `toDayNumber`, `daysInclusive` and `endOfMonth`; the
 recurrence module adds only the month stepping. A branded string is still a
-string, so the existing functions accept one unchanged.
+string, so the existing functions accept one unchanged. `toCalendarDate` is the
+way in: it checks the string once and throws unless it is a real date.
 
 ## Frequencies
 
@@ -392,7 +392,7 @@ export function expandOccurrencesDetailed(
 /** The k-th occurrence (k >= 0), ignoring endOn and isActive. */
 export function occurrenceAt(rule: RecurrenceRule, k: number): CalendarDate;
 
-/** First occurrence on or after `date`, or null if endOn precedes it. */
+/** First occurrence on or after `date`; null once ended or while paused. */
 export function firstOccurrenceOnOrAfter(
   rule: RecurrenceRule,
   date: CalendarDate,
@@ -585,6 +585,7 @@ as not recorded yet, without moving any balance.
 | Weekly across a DST transition | Exactly +7 calendar days | No clock arithmetic exists to skew — [the timezone rule](#the-timezone-rule) |
 | Weekly across a year boundary | +7 days, ignores ISO week numbering | Anchored, not week-numbered |
 | Biweekly in a 53-ISO-week year | Still exactly +14 days | Anchored, not week-numbered |
+| Occurrence past 9999-12-31 | Does not exist: expansion stops, `occurrenceAt` throws | `YYYY-MM-DD` cannot hold it |
 | Horizon spanning >400 occurrences | Truncated at `MAX_OCCURRENCES_PER_RULE`, `truncated: true` | Bounded allocation |
 | `startOn` day 29/30/31 with `frequency: 'weekly'` | Day-of-month is irrelevant; +7 days | Only month-stepping frequencies clamp |
 | Actual with `recurringTransactionId === null` | Never suppresses anything | Only an explicit link dedupes |
@@ -596,7 +597,7 @@ as not recorded yet, without moving any balance.
 | Actual for period `k`, occurrence for `k+1` | `k+1` **survives** | Paying this fortnight does not pay the next one |
 | Occurrence list empty | `{ remaining: [], suppressed: [] }` | Identity |
 | Actuals list empty | `{ remaining: occurrences, suppressed: [] }` | Identity — MVP's normal case |
-| Invalid `CalendarDate` (`2026-02-30`) | `fromIso` throws | Validated at the `lib/validation` edge; core assumes well-formed |
+| Invalid `CalendarDate` (`2026-02-30`) | `toCalendarDate` throws | Validated at the `lib/validation` edge; core assumes well-formed |
 
 ## Invariants for property tests
 
@@ -605,7 +606,7 @@ Over generated rules (all five frequencies, anchors 1–31, start dates spanning
 
 | # | Invariant | Statement |
 |---|---|---|
-| **R1** | Ascending | `expandOccurrences` output is strictly increasing by `compareDates` |
+| **R1** | Ascending | `expandOccurrences` output is strictly increasing |
 | **R2** | No duplicates | consecutive outputs are never equal |
 | **R3** | In window | every output `d` satisfies `from ≤ d ≤ to` |
 | **R4** | In rule bounds | every output satisfies `startOn ≤ d` and (`endOn === null ∨ d ≤ endOn`) |
@@ -629,9 +630,10 @@ Over generated rules (all five frequencies, anchors 1–31, start dates spanning
 | **R22** | Period key injectivity | for a fixed rule, distinct occurrences map to distinct period keys |
 | **R23** | Period key stability | `periodKeyFor(rule, occ)` does not depend on the window it was expanded with |
 
-R13 runs the whole suite twice under different `TZ` values in CI. It is cheap
-and it is the only test that would have caught every historical variant of the
-timezone bug.
+R13 runs the canonical fixtures under five `TZ` values inside the unit suite,
+and first checks that the zone really changed. It is cheap, and with the lint
+ban on `Date` in `lib/core` it covers every historical variant of the timezone
+bug.
 
 R15's note: `occurrenceAt` is **strictly** increasing for all five frequencies.
 Clamping cannot produce a tie because consecutive month-steps land in different
@@ -639,7 +641,7 @@ months, and the key includes the month.
 
 ## Canonical unit-test fixtures
 
-`tests/unit/core/recurrence.test.ts`. The tables in this document are the
+`tests/unit/core/recurrence/`. The tables in this document are the
 fixtures — transcribe them literally.
 
 ### `RECURRENCE_FIXTURE_MONTHEND_ANCHOR_31`
