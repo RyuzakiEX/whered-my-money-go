@@ -535,7 +535,7 @@ describe('budget health on the dashboard (M5-F03)', () => {
     expect(String(stderr.mock.calls[0]?.[0])).toContain(
       'dashboard.budget_health_failed',
     );
-    expect(String(stderr.mock.calls[0]?.[0])).not.toContain('500');
+    expect(String(stderr.mock.calls[0]?.[0])).not.toContain('failed: 500');
     stderr.mockRestore();
   });
 

@@ -41,6 +41,7 @@ describe('getDashboardGoals', () => {
     const logged = stderr.mock.calls.map((call) => String(call[0])).join('\n');
     expect(logged).toContain('dashboard.goals_failed');
     expect(logged).not.toContain('42,000');
-    expect(logged).not.toContain('500');
+    // Not a bare '500': the log's random request id can contain one.
+    expect(logged).not.toContain('failed: 500');
   });
 });
