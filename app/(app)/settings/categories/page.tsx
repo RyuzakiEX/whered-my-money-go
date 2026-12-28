@@ -19,7 +19,7 @@ export default async function CategoriesPage() {
       <div className="flex flex-col gap-1">
         <Link
           href="/settings"
-          className="self-start text-sm text-muted-foreground underline-offset-4 hover:underline"
+          className="inline-flex min-h-11 items-center self-start text-sm text-muted-foreground underline-offset-4 hover:underline"
         >
           Settings
         </Link>

@@ -395,7 +395,7 @@ describe('TransactionsPage filters (M3-F03)', () => {
     expect(
       screen.getByRole('button', { name: 'Remove filter: This month' }),
     ).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Clear all' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Clear all' })).toBeTruthy();
   });
 
   it('asks for the largest page for a single day, where a link must find its row', async () => {
@@ -413,7 +413,7 @@ describe('TransactionsPage filters (M3-F03)', () => {
     listTransactions.mockResolvedValue({ items: [item()], nextCursor: null });
     await renderPage({ type: 'nonsense' });
     expect(listTransactions).toHaveBeenCalledWith({});
-    expect(screen.queryByRole('link', { name: 'Clear all' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear all' })).toBeNull();
     expect(screen.getByRole('search')).toBeTruthy();
   });
 
