@@ -98,7 +98,7 @@ test.describe('transaction filters', () => {
       main.getByRole('button', { name: 'Remove filter: Food' }),
     ).toBeVisible();
 
-    await main.getByRole('link', { name: 'Clear all' }).click();
+    await main.getByRole('button', { name: 'Clear all' }).click();
     await expect(page).toHaveURL(/\/transactions$/);
     await expect(rows).toHaveCount(3);
   });

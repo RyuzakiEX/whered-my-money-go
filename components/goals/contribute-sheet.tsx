@@ -37,6 +37,7 @@ import {
 import { Input } from '@/components/ui/input';
 import type { SupportedCurrency } from '@/lib/core/money/currency';
 import { currencySymbol } from '@/lib/utils/format-money';
+import { todayIn } from '@/lib/utils/today';
 import {
   GOAL_MESSAGES,
   contributionCreateSchema,
@@ -89,7 +90,7 @@ export function ContributeSheet({
   goalId,
   goalName,
   currency,
-  today,
+  timeZone,
   accounts,
   goalAccountId,
   contributeAction,
@@ -97,8 +98,8 @@ export function ContributeSheet({
   goalId: string;
   goalName: string;
   currency: SupportedCurrency;
-  /** The user's local today: the date the sheet starts at. */
-  today: string;
+  /** The profile's: decides which day the sheet starts at. */
+  timeZone: string;
   /** The user's active accounts in the goal's currency. */
   accounts: readonly ContributionAccount[];
   /** The goal's own account, the default destination. */
@@ -107,7 +108,7 @@ export function ContributeSheet({
     values: ContributionFormValues,
   ) => Promise<ContributionSaveResult>;
 }) {
-  const fresh = (): ContributionFormValues => ({
+  const fresh = (today: string): ContributionFormValues => ({
     amount: '',
     occurredOn: today,
     note: '',
@@ -115,7 +116,8 @@ export function ContributeSheet({
     toAccountId: goalAccountId ?? '',
   });
   const [open, setOpen] = useState(false);
-  const [values, setValues] = useState(fresh);
+  const [startDate, setStartDate] = useState(() => todayIn(timeZone));
+  const [values, setValues] = useState(() => fresh(startDate));
   const [errors, setErrors] = useState<Partial<Record<ErrorKey, string>>>({});
   const [message, setMessage] = useState<string | undefined>();
   const { track } = useContributionScope();
@@ -180,7 +182,7 @@ export function ContributeSheet({
     // The input leaves the sheet with the save: opening it again while this
     // is in flight starts a new contribution, not a second copy of this one.
     show(false);
-    setValues(fresh());
+    setValues(fresh(startDate));
     setErrors({});
     setMessage(undefined);
     track(
@@ -239,7 +241,17 @@ export function ContributeSheet({
       open={open}
       onOpenChange={(next) => {
         show(next);
-        if (!next) {
+        if (next) {
+          // Read when opened, not when the page loaded: a tab left open past
+          // midnight must not start at yesterday. A date typed here stays.
+          const now = todayIn(timeZone);
+          setStartDate(now);
+          setValues((typed) =>
+            typed.occurredOn === startDate
+              ? { ...typed, occurredOn: now }
+              : typed,
+          );
+        } else {
           setErrors({});
           setMessage(undefined);
         }

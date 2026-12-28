@@ -30,9 +30,3 @@ export const CATEGORY_COLORS: readonly CategoryColor[] = [
   { name: 'Stone', value: '#78716C' },
   { name: 'Slate', value: '#64748B' },
 ];
-
-/** A stored colour's name, or the hex itself for one set through the API. */
-export function colorName(value: string): string {
-  const upper = value.toUpperCase();
-  return CATEGORY_COLORS.find((c) => c.value === upper)?.name ?? value;
-}

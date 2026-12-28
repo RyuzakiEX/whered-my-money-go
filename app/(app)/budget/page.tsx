@@ -223,9 +223,9 @@ function BudgetPeriod({
             {view.unbudgeted.map(({ category, spentMinor }) => (
               <li
                 key={category.id}
-                className="flex min-h-11 items-center justify-between gap-3 py-2"
+                className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 py-2"
               >
-                <span className="flex min-w-0 items-center gap-2">
+                <span className="flex max-w-full min-w-0 items-center gap-2">
                   <span
                     aria-hidden="true"
                     className="size-3 shrink-0 rounded-full"
@@ -233,7 +233,7 @@ function BudgetPeriod({
                   />
                   <span className="truncate">{category.name}</span>
                 </span>
-                <span className="flex items-center gap-3">
+                <span className="ml-auto flex items-center gap-3">
                   <span className="tabular-nums">
                     {formatMoney(spentMinor, currency)}
                   </span>
@@ -268,10 +268,10 @@ function BudgetPeriod({
             {view.otherCurrency.map(({ budget, category }) => (
               <li
                 key={budget.id}
-                className="flex min-h-11 items-center justify-between gap-3 py-2"
+                className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 py-2"
               >
-                <span className="truncate">{category.name}</span>
-                <span className="flex items-center gap-3">
+                <span className="max-w-full truncate">{category.name}</span>
+                <span className="ml-auto flex items-center gap-3">
                   <span className="tabular-nums">
                     {formatMoney(budget.amountMinor, budget.currency)}
                   </span>
