@@ -96,6 +96,13 @@ export default defineConfig({
           functions: 90,
           lines: 90,
         },
+        // Recurrence feeds both, and M8-B01 and B03 ask the same of it.
+        'lib/core/recurrence/**/*.ts': {
+          statements: 95,
+          branches: 95,
+          functions: 95,
+          lines: 95,
+        },
         'lib/core/safe-to-spend/**/*.ts': {
           statements: 95,
           branches: 95,

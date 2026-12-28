@@ -1,0 +1,13 @@
+export {
+  expandOccurrences,
+  expandOccurrencesDetailed,
+  firstOccurrenceOnOrAfter,
+  MAX_OCCURRENCES_PER_RULE,
+  occurrenceAt,
+} from './expand';
+export {
+  FREQUENCIES,
+  type ExpansionResult,
+  type Frequency,
+  type RecurrenceRule,
+} from './types';
