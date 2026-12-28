@@ -175,6 +175,9 @@ const isTypeLocked = (error: { code: string; message: string }) =>
 // The trigger's budget branch (M5-B01) names budgets in its message.
 const isTypeLockedByBudget = (error: { code: string; message: string }) =>
   isTypeLocked(error) && error.message.includes('budgets use it');
+// And its recurring-rule half (M8-B04) names the rules.
+const isTypeLockedByRule = (error: { code: string; message: string }) =>
+  isTypeLocked(error) && error.message.includes('recurring rules use it');
 
 const typeLocked = (type: CategoryType) =>
   fail({
@@ -188,6 +191,13 @@ const typeLockedByBudget = (type: CategoryType) =>
     kind: 'conflict',
     reason: 'category_in_use',
     message: CATEGORY_MESSAGES.typeLockedByBudget(type),
+  });
+
+const typeLockedByRule = (type: CategoryType) =>
+  fail({
+    kind: 'conflict',
+    reason: 'category_in_use',
+    message: CATEGORY_MESSAGES.typeLockedByRule(type),
   });
 
 export async function createCategory(
@@ -283,6 +293,7 @@ export async function updateCategory(
     // A transaction was filed under it between the count and the write; the
     // trigger refused the change, as the count would have.
     if (isTypeLockedByBudget(error)) return typeLockedByBudget(current.type);
+    if (isTypeLockedByRule(error)) return typeLockedByRule(current.type);
     if (isTypeLocked(error)) return typeLocked(current.type);
     return unexpected(ctx, 'category.write_failed', error.code);
   }

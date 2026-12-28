@@ -195,16 +195,48 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
-                },"transactions": {
+                },"recurring_transactions": {
                   Row: {
-                    "account_id": string,"amount_minor": number,"category_id": string | null,"created_at": string,"currency": string,"description": string | null,"id": string,"occurred_on": string,"transfer_direction": Database["public"]['Enums']["transfer_direction"] | null,"transfer_group_id": string | null,"type": Database["public"]['Enums']["transaction_type"],"updated_at": string,"user_id": string
+                    "account_id": string,"amount_minor": number,"category_id": string | null,"created_at": string,"currency": string,"description": string | null,"end_on": string | null,"frequency": Database["public"]['Enums']["recurrence_frequency"],"id": string,"is_active": boolean,"next_on": string | null,"start_on": string,"type": Database["public"]['Enums']["transaction_type"],"updated_at": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_id": string,"amount_minor": number,"category_id"?: string | null,"created_at"?: string,"currency": string,"description"?: string | null,"id"?: string,"occurred_on": string,"transfer_direction"?: Database["public"]['Enums']["transfer_direction"] | null,"transfer_group_id"?: string | null,"type": Database["public"]['Enums']["transaction_type"],"updated_at"?: string,"user_id": string
+                    "account_id": string,"amount_minor": number,"category_id"?: string | null,"created_at"?: string,"currency": string,"description"?: string | null,"end_on"?: string | null,"frequency": Database["public"]['Enums']["recurrence_frequency"],"id"?: string,"is_active"?: boolean,"next_on"?: string | null,"start_on": string,"type": Database["public"]['Enums']["transaction_type"],"updated_at"?: string,"user_id": string
                   }
                   Update: {
-                    "account_id"?: string,"amount_minor"?: number,"category_id"?: string | null,"created_at"?: string,"currency"?: string,"description"?: string | null,"id"?: string,"occurred_on"?: string,"transfer_direction"?: Database["public"]['Enums']["transfer_direction"] | null,"transfer_group_id"?: string | null,"type"?: Database["public"]['Enums']["transaction_type"],"updated_at"?: string,"user_id"?: string
+                    "account_id"?: string,"amount_minor"?: number,"category_id"?: string | null,"created_at"?: string,"currency"?: string,"description"?: string | null,"end_on"?: string | null,"frequency"?: Database["public"]['Enums']["recurrence_frequency"],"id"?: string,"is_active"?: boolean,"next_on"?: string | null,"start_on"?: string,"type"?: Database["public"]['Enums']["transaction_type"],"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "recurring_transactions_account_id_fkey"
+      columns: ["account_id"]
+isOneToOne: false
+      referencedRelation: "account_balances"
+      referencedColumns: ["account_id"]
+    },{
+      foreignKeyName: "recurring_transactions_account_id_fkey"
+      columns: ["account_id"]
+isOneToOne: false
+      referencedRelation: "accounts"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recurring_transactions_category_id_fkey"
+      columns: ["category_id"]
+isOneToOne: false
+      referencedRelation: "categories"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"transactions": {
+                  Row: {
+                    "account_id": string,"amount_minor": number,"category_id": string | null,"created_at": string,"currency": string,"description": string | null,"id": string,"occurred_on": string,"recurring_occurrence_on": string | null,"recurring_transaction_id": string | null,"transfer_direction": Database["public"]['Enums']["transfer_direction"] | null,"transfer_group_id": string | null,"type": Database["public"]['Enums']["transaction_type"],"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "account_id": string,"amount_minor": number,"category_id"?: string | null,"created_at"?: string,"currency": string,"description"?: string | null,"id"?: string,"occurred_on": string,"recurring_occurrence_on"?: string | null,"recurring_transaction_id"?: string | null,"transfer_direction"?: Database["public"]['Enums']["transfer_direction"] | null,"transfer_group_id"?: string | null,"type": Database["public"]['Enums']["transaction_type"],"updated_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "account_id"?: string,"amount_minor"?: number,"category_id"?: string | null,"created_at"?: string,"currency"?: string,"description"?: string | null,"id"?: string,"occurred_on"?: string,"recurring_occurrence_on"?: string | null,"recurring_transaction_id"?: string | null,"transfer_direction"?: Database["public"]['Enums']["transfer_direction"] | null,"transfer_group_id"?: string | null,"type"?: Database["public"]['Enums']["transaction_type"],"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -224,6 +256,12 @@ isOneToOne: false
       columns: ["category_id"]
 isOneToOne: false
       referencedRelation: "categories"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "transactions_recurring_transaction_id_fkey"
+      columns: ["recurring_transaction_id"]
+isOneToOne: false
+      referencedRelation: "recurring_transactions"
       referencedColumns: ["id"]
     }
                   ]
@@ -295,7 +333,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "account_type": "cash"|"bank"|"ewallet"|"credit_card"|"savings"|"other","budget_period": "monthly","category_type": "income"|"expense","goal_status": "active"|"paused"|"achieved"|"archived","transaction_type": "income"|"expense"|"transfer","transfer_direction": "out"|"in"
+            "account_type": "cash"|"bank"|"ewallet"|"credit_card"|"savings"|"other","budget_period": "monthly","category_type": "income"|"expense","goal_status": "active"|"paused"|"achieved"|"archived","recurrence_frequency": "weekly"|"biweekly"|"monthly"|"quarterly"|"yearly","transaction_type": "income"|"expense"|"transfer","transfer_direction": "out"|"in"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -415,7 +453,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "account_type": ["cash", "bank", "ewallet", "credit_card", "savings", "other"],"budget_period": ["monthly"],"category_type": ["income", "expense"],"goal_status": ["active", "paused", "achieved", "archived"],"transaction_type": ["income", "expense", "transfer"],"transfer_direction": ["out", "in"]
+            "account_type": ["cash", "bank", "ewallet", "credit_card", "savings", "other"],"budget_period": ["monthly"],"category_type": ["income", "expense"],"goal_status": ["active", "paused", "achieved", "archived"],"recurrence_frequency": ["weekly", "biweekly", "monthly", "quarterly", "yearly"],"transaction_type": ["income", "expense", "transfer"],"transfer_direction": ["out", "in"]
           }
         }
 } as const

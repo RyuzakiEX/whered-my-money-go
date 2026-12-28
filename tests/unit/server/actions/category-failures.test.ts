@@ -195,6 +195,30 @@ describe('when the database changes between the re-check and the write', () => {
     expect(updateTag).not.toHaveBeenCalled();
   });
 
+  it('a recurring rule on the category gets the rule conflict', async () => {
+    results = [
+      ownedExpense,
+      { count: 0, error: null },
+      { count: 0, error: null },
+      {
+        data: null,
+        error: {
+          code: '23514',
+          message: `category type cannot change while recurring rules use it (category ${ID})`,
+        },
+      },
+    ];
+    expect(await actions.updateCategory(update)).toEqual({
+      ok: false,
+      error: {
+        kind: 'conflict',
+        reason: 'category_in_use',
+        message: CATEGORY_MESSAGES.typeLockedByRule('expense'),
+      },
+    });
+    expect(updateTag).not.toHaveBeenCalled();
+  });
+
   it('an update whose row vanished answers not_found', async () => {
     results = [
       ownedExpense,
