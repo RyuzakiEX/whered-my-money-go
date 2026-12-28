@@ -67,9 +67,11 @@ describe('timeline invariants', () => {
           expect(e.projectedBalanceAfterMinor).toBe(balance);
         }
         expect(r.endingBalanceMinor).toBe(balance);
-        const balances = events.map((e) => e.projectedBalanceAfterMinor);
         expect(r.minProjectedBalanceMinor).toBe(
-          balances.length === 0 ? r.openingBalanceMinor : Math.min(...balances),
+          Math.min(
+            input.openingBalanceMinor,
+            ...events.map((e) => e.projectedBalanceAfterMinor),
+          ),
         );
       }),
       RUNS,
@@ -96,16 +98,18 @@ describe('timeline invariants', () => {
     );
   });
 
-  it('5: a shortfall is the first day below zero, or an overdrawn start', () => {
+  it('5: a shortfall is the first day below zero, today included', () => {
     fc.assert(
       fc.property(inputArb, (input) => {
         const r = buildMoneyTimeline(input);
         const events = flatten(r);
         const expected =
           input.openingBalanceMinor < 0
-            ? events[0]
-            : events.find((e) => e.projectedBalanceAfterMinor < 0);
-        expect(r.shortfallDate).toBe(expected?.date ?? null);
+            ? TODAY
+            : events.find((e) => e.projectedBalanceAfterMinor < 0)?.date;
+        expect(r.shortfallDate).toBe(expected ?? null);
+        // The two never disagree about whether there is one.
+        expect(r.minProjectedBalanceMinor < 0).toBe(r.shortfallDate !== null);
       }),
       RUNS,
     );

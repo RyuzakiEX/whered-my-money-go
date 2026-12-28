@@ -174,6 +174,7 @@ describe('expandOccurrences: the window', () => {
       '9999-12-27',
     ]);
     expect(() => occurrenceAt(weekly, 2)).toThrow(RangeError);
+    expect(occurrenceAt(rule('weekly', '9999-12-24'), 1)).toBe('9999-12-31');
   });
 });
 

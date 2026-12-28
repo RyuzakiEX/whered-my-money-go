@@ -67,6 +67,21 @@ function matches(event: TimelineInputEvent, filters: TimelineFilters): boolean {
   );
 }
 
+/**
+ * At most `max` of the earliest events, cut between days. Part of a day would
+ * be its income without its bills, which can hide a shortfall. A first day over
+ * the cap by itself is kept whole.
+ */
+function wholeDays(
+  sorted: readonly TimelineInputEvent[],
+  max: number,
+): readonly TimelineInputEvent[] {
+  const cut = sorted[max]?.date;
+  if (cut === undefined) return sorted;
+  const kept = sorted.filter((event) => event.date < cut);
+  return kept.length > 0 ? kept : sorted.filter((event) => event.date === cut);
+}
+
 export function buildMoneyTimeline(input: TimelineInput): TimelineResult {
   const { today, horizonDays, currency, filters = {} } = input;
   const maxEvents = input.maxEvents ?? MAX_TIMELINE_EVENTS;
@@ -96,9 +111,11 @@ export function buildMoneyTimeline(input: TimelineInput): TimelineResult {
     )
     .sort(compareEvents);
 
+  const shown = wholeDays(included, maxEvents);
+
   const openingBalanceMinor = sumMinor([input.openingBalanceMinor]);
   let balance = openingBalanceMinor;
-  const events = included.slice(0, maxEvents).map((event): TimelineEvent => {
+  const events = shown.map((event): TimelineEvent => {
     const signedAmountMinor =
       event.direction === 'in' ? event.amountMinor : -event.amountMinor;
     balance = sumMinor([balance, signedAmountMinor]);
@@ -117,32 +134,32 @@ export function buildMoneyTimeline(input: TimelineInput): TimelineResult {
     });
   }
 
-  const lowest = events.reduce<TimelineEvent | undefined>(
-    (low, event) =>
-      low === undefined ||
-      event.projectedBalanceAfterMinor < low.projectedBalanceAfterMinor
-        ? event
-        : low,
-    undefined,
+  // The opening balance is a point on the line too: someone already overdrawn
+  // is short today, whatever payday brings.
+  const points = [
+    { date: today, balanceMinor: openingBalanceMinor },
+    ...events.map((event) => ({
+      date: event.date,
+      balanceMinor: event.projectedBalanceAfterMinor,
+    })),
+  ];
+  const lowest = points.reduce((low, point) =>
+    point.balanceMinor < low.balanceMinor ? point : low,
   );
-  const short =
-    openingBalanceMinor < 0
-      ? events[0]
-      : events.find((event) => event.projectedBalanceAfterMinor < 0);
+  const short = points.find((point) => point.balanceMinor < 0);
 
   return {
     days,
     openingBalanceMinor,
     endingBalanceMinor: balance,
     shortfallDate: short?.date ?? null,
-    minProjectedBalanceMinor:
-      lowest?.projectedBalanceAfterMinor ?? openingBalanceMinor,
-    minProjectedBalanceDate: lowest?.date ?? null,
+    minProjectedBalanceMinor: lowest.balanceMinor,
+    minProjectedBalanceDate: lowest.date,
     horizon,
     isFiltered: Object.values(filters).some(
       (choice: readonly string[] | undefined) => (choice?.length ?? 0) > 0,
     ),
-    truncated: included.length > maxEvents,
+    truncated: shown.length < included.length,
     currency,
   };
 }

@@ -35,8 +35,9 @@ describe('buildMoneyTimeline', () => {
     expect(r.openingBalanceMinor).toBe(4_200_000);
     expect(r.endingBalanceMinor).toBe(6_370_000);
     expect(r.shortfallDate).toBeNull();
-    expect(r.minProjectedBalanceMinor).toBe(5_350_000);
-    expect(r.minProjectedBalanceDate).toBe('2026-09-15');
+    // It never falls below what the user has today.
+    expect(r.minProjectedBalanceMinor).toBe(4_200_000);
+    expect(r.minProjectedBalanceDate).toBe('2026-09-09');
     expect(r.horizon).toEqual({ from: '2026-09-09', to: '2026-10-09' });
     expect(r.isFiltered).toBe(false);
     expect(r.truncated).toBe(false);
@@ -55,7 +56,7 @@ describe('buildMoneyTimeline', () => {
       days: [],
       endingBalanceMinor: 4_200_000,
       minProjectedBalanceMinor: 4_200_000,
-      minProjectedBalanceDate: null,
+      minProjectedBalanceDate: '2026-09-09',
       shortfallDate: null,
     });
   });
@@ -115,11 +116,30 @@ describe('shortfall', () => {
     expect(r.minProjectedBalanceDate).toBe('2026-09-20');
   });
 
-  it('does not hide that the user is already overdrawn', () => {
+  it('is today when the user is already overdrawn, and says by how much', () => {
     const r = buildMoneyTimeline(fixtures.TIMELINE_FIXTURE_OPENING_NEGATIVE);
-    // The first event repays it, and it is still where the shortfall is.
+    // Payday repays it, which does not make it untrue now.
     expect(flatten(r)[0]!.projectedBalanceAfterMinor).toBe(3_300_000);
-    expect(r.shortfallDate).toBe('2026-09-12');
+    expect(r.shortfallDate).toBe('2026-09-09');
+    expect(r.minProjectedBalanceMinor).toBe(-200_000);
+    expect(r.minProjectedBalanceDate).toBe('2026-09-09');
+  });
+
+  it('is today when overdrawn with nothing coming up at all', () => {
+    const r = buildMoneyTimeline(input([], { openingBalanceMinor: -200_000 }));
+    expect(r.shortfallDate).toBe('2026-09-09');
+    expect(r.minProjectedBalanceMinor).toBe(-200_000);
+  });
+
+  it('dates the lowest point at the first day that reaches it', () => {
+    const r = buildMoneyTimeline(
+      input([
+        event('2026-09-12', 'Rent', 'out', 100),
+        event('2026-09-14', 'Refund', 'in', 100),
+        event('2026-09-16', 'Internet', 'out', 100),
+      ]),
+    );
+    expect(r.minProjectedBalanceDate).toBe('2026-09-12');
   });
 });
 
@@ -157,6 +177,41 @@ describe('what counts as an event', () => {
     expect(labels(r)).toEqual(['Salary', 'Rent', 'Credit Card']);
     expect(r.truncated).toBe(true);
     expect(r.endingBalanceMinor).toBe(5_350_000);
+  });
+
+  it('never shows part of a day: the half shown would be the income', () => {
+    const events = [
+      event('2026-09-10', 'Coffee', 'out', 100),
+      event('2026-09-12', 'Salary', 'in', 3_500_000),
+      event('2026-09-12', 'Tuition', 'out', 4_000_000),
+    ];
+    const r = buildMoneyTimeline(
+      input(events, { openingBalanceMinor: 100_000, maxEvents: 2 }),
+    );
+    expect(labels(r)).toEqual(['Coffee']);
+    expect(r.truncated).toBe(true);
+    // A first day over the cap on its own is kept whole.
+    const first = buildMoneyTimeline(
+      input(events.slice(1), { openingBalanceMinor: 100_000, maxEvents: 1 }),
+    );
+    expect(labels(first)).toEqual(['Salary', 'Tuition']);
+    expect(first.truncated).toBe(false);
+    expect(first.shortfallDate).toBe('2026-09-12');
+  });
+
+  it('does not count rows it was never going to show', () => {
+    const r = buildMoneyTimeline(
+      input(
+        [
+          event('2026-09-12', 'Rent', 'out', 100),
+          event('2026-09-13', 'Salary', 'in', 100),
+          event('2027-09-13', 'Far off', 'out', 100),
+        ],
+        { maxEvents: 1, filters: { directions: ['out'] } },
+      ),
+    );
+    expect(labels(r)).toEqual(['Rent']);
+    expect(r.truncated).toBe(false);
   });
 
   it('does not claim truncation when the last one just fits', () => {

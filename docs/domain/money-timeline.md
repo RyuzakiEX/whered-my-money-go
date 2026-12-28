@@ -160,7 +160,7 @@ not show.
 ## Shortfall detection
 
 ```text
-shortfallDate = the date of the FIRST event, if the opening balance is negative
+shortfallDate = today, if the opening balance is negative
               = else the date of the FIRST event where
                 projectedBalanceAfterMinor < 0
               = null if there is no such event
@@ -175,7 +175,7 @@ in advance.
 The result also carries:
 
 - `minProjectedBalanceMinor` and the date it occurs — the tightest moment in the
-  horizon, which is useful even when it stays positive.
+  horizon, today's opening balance included, which is useful even when it stays positive.
 - `endingBalanceMinor` — where the user lands at the end of the horizon.
 
 Only the **first** crossing is reported. A balance that dips negative, recovers
@@ -239,7 +239,8 @@ than silently lying about the end of the horizon. Rationale and the mechanism:
 [recurrence.md](recurrence.md#the-occurrence-cap) and
 [../architecture/system-architecture.md](../architecture/system-architecture.md#performance-and-scale).
 
-Truncation drops the **latest** events, never the earliest — the near future is
+Truncation drops the **latest** events, **a whole day at a time**, never the
+earliest — the near future is
 what the user acts on.
 
 ## Function contract
@@ -302,7 +303,7 @@ interface TimelineResult {
   readonly endingBalanceMinor: Minor;
   readonly shortfallDate: CalendarDate | null;
   readonly minProjectedBalanceMinor: Minor;
-  readonly minProjectedBalanceDate: CalendarDate | null;
+  readonly minProjectedBalanceDate: CalendarDate;
   readonly horizon: { readonly from: CalendarDate; readonly to: CalendarDate };
   readonly isFiltered: boolean;               // the UI must surface this
   readonly truncated: boolean;
@@ -321,10 +322,10 @@ math rather than in a component.
 
 | Case | Behaviour | Reasoning |
 |---|---|---|
-| No events in the horizon | `days: []`, `endingBalance = openingBalance`, `shortfallDate: null` | Valid and common for a new user; the UI shows an empty state, not an error |
+| No events in the horizon | `days: []`, `endingBalance = openingBalance`, `shortfallDate: null` unless already overdrawn | Valid and common for a new user; the UI shows an empty state, not an error |
 | All income, no expenses | Monotonically rising, `shortfallDate: null` | — |
-| Opening balance already negative | `shortfallDate` is the **first event's date** | The user is already overdrawn; the timeline must not hide it |
-| Opening negative, first event repays it | `shortfallDate` still set at that first event | The balance *was* negative during the horizon |
+| Opening balance already negative | `shortfallDate` is **`today`**, with or without events | The user is already overdrawn; the timeline must not hide it |
+| Opening negative, first event repays it | `shortfallDate` is still `today`, and the minimum is the opening balance | The balance *was* negative during the horizon |
 | Balance crosses zero exactly to 0 | **Not** a shortfall (`< 0`, not `<= 0`) | Zero is not an overdraft |
 | Multiple negative crossings | Only the **first** is reported | The one the user can still act on |
 | Two events, same date, same amount, opposite direction | Income sorts first | Balance rises then falls; no phantom dip |
@@ -338,7 +339,8 @@ math rather than in a component.
 | Transfer to an excluded account | **Included** as an outflow | Genuinely reduces spendable money |
 | Transfer back from an excluded account | Left out until it happens | Same rule as Safe to Spend |
 | Filters match nothing | `days: []`, `isFiltered: true` | Distinguishable from "no events at all" |
-| More events than `maxEvents` | Latest truncated, `truncated: true` | Near future preserved; UI discloses it |
+| More events than `maxEvents` | Latest days dropped whole, `truncated: true` | Near future preserved; UI discloses it. Part of a day would be its income without its bills |
+| The first day alone is over `maxEvents` | That day is kept whole | An empty timeline would hide it |
 | Recurring occurrence already paid | Dropped by shared dedupe | The rent-paid-early bug |
 | Mixed currencies | **Throws** `MixedCurrencyError` | Same rule as Safe to Spend |
 | `horizonDays` not in the allowed set | **Throws** `InvalidHorizonError` | Caller bug; the cap depends on a bounded set |
@@ -356,15 +358,14 @@ math rather than in a component.
 
 4. **Monotonic dates.** Flattening `days` yields non-decreasing `date` values.
 
-5. **Shortfall correctness.** With an opening balance of zero or more,
-   `shortfallDate` is non-null **iff** some event has
+5. **Shortfall correctness.** `shortfallDate` is `today` when the opening balance
+   is negative. Otherwise it is non-null **iff** some event has
    `projectedBalanceAfterMinor < 0`, and equals the date of the earliest such
-   event. With a negative one it is the first event's date, or null when there
-   are no events.
+   event. It is non-null exactly when `minProjectedBalanceMinor < 0`.
 
-6. **Minimum correctness.** `minProjectedBalanceMinor` equals the least
-   `projectedBalanceAfterMinor` across all events, or `openingBalanceMinor` when
-   there are none.
+6. **Minimum correctness.** `minProjectedBalanceMinor` equals the least of
+   `openingBalanceMinor` and every `projectedBalanceAfterMinor`, dated at the
+   first day that reaches it.
 
 7. **Filter subsetting.** A filtered result's event set is a subset of the
    unfiltered one, and filtering never adds an event.
@@ -407,7 +408,7 @@ it('reproduces spec §10 exactly', () => {
   ]);
   expect(r.endingBalanceMinor).toBe(6_370_000);   // ₱63,700
   expect(r.shortfallDate).toBeNull();
-  expect(r.minProjectedBalanceMinor).toBe(5_350_000);
+  expect(r.minProjectedBalanceMinor).toBe(4_200_000);   // today's
   expect(r.truncated).toBe(false);
 });
 ```
@@ -418,7 +419,7 @@ it('reproduces spec §10 exactly', () => {
 |---|---|
 | `TIMELINE_FIXTURE_EMPTY` | No events: empty days, ending = opening, no shortfall |
 | `TIMELINE_FIXTURE_SHORTFALL` | Rent exceeds balance before payday: `shortfallDate` is the rent date |
-| `TIMELINE_FIXTURE_OPENING_NEGATIVE` | Already overdrawn: shortfall at the first event |
+| `TIMELINE_FIXTURE_OPENING_NEGATIVE` | Already overdrawn: shortfall today, minimum is the opening balance |
 | `TIMELINE_FIXTURE_EXACT_ZERO` | Balance hits exactly 0: **not** a shortfall |
 | `TIMELINE_FIXTURE_SAME_DAY_TIE` | Salary and rent on one date: income sorts first, no phantom dip |
 | `TIMELINE_FIXTURE_SHUFFLED` | Input in reverse order yields byte-identical output |

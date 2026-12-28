@@ -79,13 +79,13 @@ export interface TimelineResult {
   readonly openingBalanceMinor: Minor;
   readonly endingBalanceMinor: Minor;
   /**
-   * The first day the balance is below zero, or the first event's day when it
-   * already was. Null when it never is; exactly zero is not a shortfall.
+   * The first day the balance is below zero: today, if it already is. Null
+   * when it never is; exactly zero is not a shortfall.
    */
   readonly shortfallDate: CalendarDate | null;
-  /** The lowest balance after any event; the opening one if there are none. */
+  /** The lowest balance from today on, the opening one included. */
   readonly minProjectedBalanceMinor: Minor;
-  readonly minProjectedBalanceDate: CalendarDate | null;
+  readonly minProjectedBalanceDate: CalendarDate;
   /** Both ends inclusive. */
   readonly horizon: { readonly from: CalendarDate; readonly to: CalendarDate };
   /** The projection covers only part of the user's money: the UI must say so. */
