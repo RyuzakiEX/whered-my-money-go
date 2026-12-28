@@ -68,6 +68,12 @@ test('logs in through the UI and shows the seeded figures', async ({
   page,
 }) => {
   await logIn(page);
+  // Only a deployment is HTTPS, so only here can Secure be seen.
+  const session = (await page.context().cookies()).filter((c) =>
+    c.name.includes('auth-token'),
+  );
+  expect(session.length).toBeGreaterThan(0);
+  expect(session.every((c) => c.httpOnly && c.secure)).toBe(true);
   await expectBalance(page);
   await expect(
     page.getByRole('link', { name: SMOKE_ACCOUNT.name, exact: true }),

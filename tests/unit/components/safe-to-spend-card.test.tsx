@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   SafeToSpendCard,
@@ -151,6 +152,97 @@ describe('SafeToSpendCard', () => {
       expect(card.textContent).not.toMatch(/₱|🟢|🟡|🔴/u);
     },
   );
+
+  const expense = {
+    key: 'upcomingExpenses',
+    sign: -1,
+    totalMinor: 300_000,
+    contributions: [
+      {
+        sourceKind: 'transaction',
+        sourceId: 'rent',
+        label: 'Rent',
+        amountMinor: 300_000,
+        date: '2026-09-20',
+      },
+    ],
+  } as const;
+
+  it('at zero or below, offers the scheduled rows as a next step', () => {
+    const card = show({ ...result(-200_000), terms: [expense] });
+    expect(
+      within(card)
+        .getByRole('link', { name: 'See what’s coming up' })
+        .getAttribute('href'),
+      // From tomorrow: today's rows are already in the balance.
+    ).toBe('/transactions?range=custom&from=2026-09-10&to=2026-09-30');
+    expect(card.textContent).not.toMatch(/overspen|warning|!|should/i);
+  });
+
+  it('does not offer an empty list when nothing is scheduled', () => {
+    const card = show(result(-200_000));
+    expect(within(card).queryByRole('link')).toBeNull();
+    expect(card.textContent).toContain('Open the breakdown');
+  });
+
+  it('leads to the goals when savings are what is set aside', () => {
+    const card = show({
+      ...result(-500_000),
+      terms: [
+        {
+          key: 'plannedSavings',
+          sign: -1,
+          totalMinor: 1_000_000,
+          contributions: [
+            {
+              sourceKind: 'goal',
+              sourceId: 'trip',
+              label: 'Trip',
+              amountMinor: 1_000_000,
+              date: '2026-09-30',
+            },
+          ],
+        },
+      ],
+    });
+    expect(
+      within(card)
+        .getByRole('link', { name: 'Review your goals' })
+        .getAttribute('href'),
+    ).toBe('/goals');
+  });
+
+  it('offers no next step while there is money left', () => {
+    const card = show({ ...result(100_000), terms: [expense] });
+    expect(within(card).queryByRole('link')).toBeNull();
+  });
+
+  it('explains itself until dismissed, and remembers that', async () => {
+    const ready = {
+      kind: 'ready',
+      result: result(2_350_000),
+      convertedAt: null,
+    } as const;
+    const dismiss = vi.fn(() => Promise.resolve());
+    render(<SafeToSpendCard state={ready} onDismissExplainer={dismiss} />);
+    expect(screen.getByRole('note').textContent).toContain(
+      'This isn’t your balance',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Got it' }));
+    expect(screen.queryByRole('note')).toBeNull();
+    expect(dismiss).toHaveBeenCalledOnce();
+    expect(document.activeElement?.textContent).toBe('Safe to Spend');
+  });
+
+  it('does not explain a figure it is not showing', () => {
+    render(
+      <SafeToSpendCard
+        state={{ kind: 'no_accounts' }}
+        onDismissExplainer={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole('note')).toBeNull();
+  });
 
   it('has a loading state', () => {
     const { container } = render(<SafeToSpendCardSkeleton />);
