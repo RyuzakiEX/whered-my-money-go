@@ -146,6 +146,10 @@ test.describe('dashboard layout and first run', () => {
       await page.emulateMedia({ colorScheme: 'dark' });
       await page.reload();
       await expect(page.locator('html')).toHaveClass(/dark/);
+      // The theme is set before the page streams in: scan the page itself.
+      await expect(
+        page.getByRole('region', { name: 'Cash flow', exact: true }),
+      ).toBeVisible();
       await expectNoAxeViolations(page);
     });
   });
