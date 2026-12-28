@@ -82,15 +82,15 @@ runs.**
 
 The differentiator. Spec §9.
 
-- [ ] Hero card at the top of the dashboard, the most prominent element
-- [ ] Status band 🟢 / 🟡 / 🔴, **stated in text as well as colour**
-- [ ] Breakdown drawer shows all five terms in spec §9's arithmetic layout
-- [ ] Each breakdown line lists its contributing items, linked to source records
-- [ ] Terms **sum to** the headline figure — asserted by a property test
-- [ ] Recomputes when a transaction, account, goal, or budget changes
-- [ ] Spec §9's example reproduces exactly: ₱42,000 + ₱15,000 − ₱18,500 − ₱10,000 − ₱5,000 = **₱23,500**
-- [ ] Negative state uses non-judgmental copy and offers a next step
-- [ ] Breakdown is a real `<table>` with headers, screen-reader navigable
+- [x] Hero card at the top of the dashboard, the most prominent element
+- [x] Status band 🟢 / 🟡 / 🔴, **stated in text as well as colour**
+- [x] Breakdown drawer shows all five terms in spec §9's arithmetic layout
+- [x] Each breakdown line lists its contributing items, linked to source records
+- [x] Terms **sum to** the headline figure — asserted by a property test
+- [x] Recomputes when a transaction, account, or goal changes (budgets do not enter it)
+- [x] Spec §9's example reproduces exactly: ₱42,000 + ₱15,000 − ₱18,500 − ₱10,000 − ₱5,000 = **₱23,500**
+- [x] Negative state uses non-judgmental copy and offers a next step
+- [x] Breakdown is a real `<table>` with headers, screen-reader navigable
 
 **Reachable in:** zero clicks, and it is the first thing the eye lands on.
 

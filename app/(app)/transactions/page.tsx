@@ -17,7 +17,10 @@ import { TransactionFilterBar } from '@/components/transactions/transaction-filt
 import { listAccounts } from '@/lib/server/queries/accounts';
 import { listCategories } from '@/lib/server/queries/categories';
 import { getProfile } from '@/lib/server/queries/profile';
-import { listTransactions } from '@/lib/server/queries/transactions';
+import {
+  listTransactions,
+  MAX_PAGE_SIZE,
+} from '@/lib/server/queries/transactions';
 import { todayIn } from '@/lib/utils/today';
 import {
   filtersToListOptions,
@@ -50,7 +53,14 @@ export default async function TransactionsPage({
   const filters = parseTransactionFilters(params);
   const search = filtersToSearch(filters);
   const filtered = hasActiveFilters(filters);
-  const page = await listTransactions(filtersToListOptions(filters, today));
+  const page = await listTransactions({
+    ...filtersToListOptions(filters, today),
+    // One day is what a link to a transaction opens (transactionHref), and
+    // its row must be on the page. Past this many in a day, "Load more" has it.
+    ...(filters.from !== undefined && filters.from === filters.to
+      ? { limit: MAX_PAGE_SIZE }
+      : {}),
+  });
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">

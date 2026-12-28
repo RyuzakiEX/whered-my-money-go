@@ -183,17 +183,15 @@ figures a user will act on.
 
 ## Current state
 
-M0 (Foundation & Toolchain) is complete: Next.js with strict TypeScript and
-enforced import boundaries, Vitest unit and integration projects, Playwright,
-local Supabase with the three client factories and generated types, the
-shadcn/ui kit and app shell, commit hooks, strict CI aggregates, branch
-protection on `main`, and Vercel previews backed by a separate Supabase preview
-project. There are no product features and no migrations yet.
+M0 to M7 are built: auth, accounts, transactions, budgets, goals, the
+dashboard, and Safe to Spend, plus display-time currency conversion and a
+one-click demo. [tasks/milestones.md](tasks/milestones.md) has the exact
+progress; trust it over this paragraph.
 
-Every step of the workflow above is executable, including the test baseline
-and the pgTAP RLS suite ([supabase/tests/rls](supabase/tests/rls/README.md)).
+Next is M8 (Money Timeline). Read [recurrence.md](docs/domain/recurrence.md)
+first, and note the task order in the
+[backlog](tasks/backlog/m8-money-timeline.md#notes).
 
-Progress is in [tasks/milestones.md](tasks/milestones.md). Next up is M1 (Auth
-& Profile), starting with M1-B01, the first migration. Migrations do not reach
-the preview database automatically: run `npx supabase db push --linked` after
-one merges ([environments.md](docs/ops/environments.md)).
+Migrations do not reach the hosted databases automatically: after one merges,
+run `npx supabase db push --linked` against preview, then production
+([environments.md](docs/ops/environments.md)).

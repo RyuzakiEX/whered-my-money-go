@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { CategoryIcon } from '@/components/categories/category-icon';
 import { cn } from '@/components/ui/cn';
 import type { TransactionListItem } from '@/lib/core/types';
+import { transactionAnchor } from '@/lib/utils/source-links';
 
 import { moneyDirection, signedAmount } from './transaction-display';
 
@@ -21,19 +22,25 @@ export function titleOf(item: TransactionListItem): string {
 export function TransactionRow({
   item,
   saving = false,
+  marked = false,
   actions,
 }: {
   item: TransactionListItem;
   /** Shown ahead of the server while its save is in flight. */
   saving?: boolean;
+  /** The row a link pointed at. */
+  marked?: boolean;
   /** The row's menu (M3-F04); none while it is still saving. */
   actions?: ReactNode;
 }) {
   const direction = moneyDirection(item);
   return (
     <li
+      id={transactionAnchor(item.id)}
+      aria-current={marked || undefined}
       className={cn(
-        'flex min-h-14 items-center gap-3 px-1 py-2',
+        'flex min-h-14 scroll-mt-24 items-center gap-3 px-1 py-2',
+        marked && 'rounded-md bg-muted ring-2 ring-ring',
         saving && 'opacity-70',
       )}
       aria-busy={saving || undefined}

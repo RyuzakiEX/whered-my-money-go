@@ -350,9 +350,10 @@ nothing for the write path, which still has to validate both references.
 | `update` | yes | `user_id = (select auth.uid())` | same |
 | `delete` | yes | `user_id = (select auth.uid())` | — |
 
-Same shape as `transactions`. The table ships empty in M2 with policies already
-in place, so V2's recurring-transaction work is UI and actions with no security
-review of new policies.
+Same shape as `transactions`. Created in M8-B04, which also extends the
+`transactions` insert and update checks: a `recurring_transaction_id` must
+reference the user's own rule, or one user's payment could suppress another's
+bill.
 
 ### `audit_log`
 

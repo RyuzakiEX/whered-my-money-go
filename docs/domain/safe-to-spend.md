@@ -244,16 +244,15 @@ occurrence for the 12th still inside `H`. Naively summing both deducts ₱30,000
 for one ₱15,000 bill, and Safe to Spend under-reports by the price of a month's
 rent. The user stops trusting the number, and they are right to.
 
-**The rule.** An expanded occurrence is dropped when an actual transaction
-already exists that matches it on:
+**The rule.** A payment recorded against a rule names the occurrence it
+settles, and that occurrence is dropped:
 
 ```text
-(recurring_transaction_id, periodKey(occurrenceDate, frequency))
+(recurring_transaction_id, periodKey(recurring_occurrence_on))
 ```
 
-`periodKey` buckets by the rule's own frequency — `2026-09` for monthly,
-`2026-W37` for weekly — so "the September instance of rent" matches regardless
-of whether it was paid on the 9th, the 12th, or the 14th. Full definition and
+The match is on the occurrence named, never on the day the money moved, so rent
+due 1 October and paid 30 September still settles October. Full definition and
 the multiple-actuals case: [recurrence.md](recurrence.md#deduplication).
 
 This module is **shared verbatim** with the Money Timeline. Two
@@ -319,7 +318,7 @@ than implying more.
 > **This section is what lets M7 ship before the V2 recurrence engine.**
 
 `ExpectedIncome` and `UpcomingExpenses` are defined above in terms of recurring
-transactions — but `recurring_transactions` is spec §15, a **V2 feature**, and
+transactions — but `recurring_transactions` is spec §15, listed as **V2**, and
 Safe to Spend is **MVP**. M7 would be blocked on V2 if the formula strictly
 required it.
 
@@ -327,12 +326,15 @@ required it.
 **scheduled transaction**. It is a real row in `transactions`, it belongs to an
 account and a category, and it simply has not happened yet.
 
-That gives a clean two-stage rollout with no rewrite:
+That gives a clean two-stage rollout with no rewrite. The second stage was
+planned for V2-M10 and moved to M8 (2026-12-27): M8 lets a user create rules, and
+a rule the Timeline shows but this figure ignores would put two contradictory
+answers on one dashboard.
 
 | Stage | `ExpectedIncome` / `UpcomingExpenses` source | Shipped in |
 |---|---|---|
 | **MVP** | Future-dated `transactions` only | [M7](../../tasks/backlog/m7-safe-to-spend.md) |
-| **V2** | Future-dated transactions **∪** expanded recurring occurrences, deduplicated | `V2-M10` |
+| **With recurring rules** | Future-dated transactions **∪** expanded recurring occurrences, deduplicated | [M8-B10](../../tasks/backlog/m8-money-timeline.md#tasks) |
 
 The function signature does not change between stages. `SafeToSpendInput`
 carries already-resolved `ScheduledItem[]`; assembling that list from one source
