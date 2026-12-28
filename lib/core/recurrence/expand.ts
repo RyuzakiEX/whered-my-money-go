@@ -17,11 +17,11 @@ import type { ExpansionResult, Frequency, RecurrenceRule } from './types';
 /** Hard ceiling per rule per expansion. Weekly over 90 days is 13. */
 export const MAX_OCCURRENCES_PER_RULE = 400;
 
-type Step =
+export type Step =
   | { readonly unit: 'day'; readonly size: number }
   | { readonly unit: 'month'; readonly size: number };
 
-const STEPS: Readonly<Record<Frequency, Step>> = {
+export const STEPS: Readonly<Record<Frequency, Step>> = {
   weekly: { unit: 'day', size: 7 },
   biweekly: { unit: 'day', size: 14 },
   monthly: { unit: 'month', size: 1 },
@@ -30,7 +30,7 @@ const STEPS: Readonly<Record<Frequency, Step>> = {
 };
 
 /** Months since year 0, so stepping a month is integer addition. */
-function monthNumber(date: string): number {
+export function monthNumber(date: string): number {
   return Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1;
 }
 

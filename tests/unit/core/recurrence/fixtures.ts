@@ -87,3 +87,29 @@ export const RECURRENCE_FIXTURE_END_DATE_INCLUSIVE = {
   to: '2026-12-31',
   expectedIso: ['2026-01-15', '2026-02-15', '2026-03-15'],
 };
+
+/** Shared with safe-to-spend.md and money-timeline.md: rent, paid early. */
+export const RECURRENCE_FIXTURE_DEDUPE_RENT_PAID_EARLY = {
+  today: toCalendarDate('2026-09-10'),
+  rule: rule('monthly', '2025-01-12'),
+  occurrences: [{ ruleId: 'rule-rent', date: toCalendarDate('2026-09-12') }],
+  actuals: [
+    {
+      id: 'txn-early-rent',
+      recurringTransactionId: 'rule-rent',
+      occurrenceOn: toCalendarDate('2026-09-12'),
+      date: toCalendarDate('2026-09-09'),
+      amountMinor: 1_500_000,
+    },
+  ],
+  expected: {
+    remaining: [],
+    suppressed: [
+      {
+        occurrence: { ruleId: 'rule-rent', date: '2026-09-12' },
+        byActualId: 'txn-early-rent',
+        periodKey: '2026-09',
+      },
+    ],
+  },
+};
