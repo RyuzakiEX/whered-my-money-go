@@ -89,7 +89,7 @@ export default defineConfig({
         // exhaustive testing is cheap. See ADR-0003.
         //
         // safe-to-spend and timeline rise to 95% — they are the two named
-        // differentiators. Timeline's entry lands with M8-B02.
+        // differentiators.
         'lib/core/**/*.ts': {
           statements: 90,
           branches: 90,
@@ -98,6 +98,12 @@ export default defineConfig({
         },
         // Recurrence feeds both, and M8-B01 and B03 ask the same of it.
         'lib/core/recurrence/**/*.ts': {
+          statements: 95,
+          branches: 95,
+          functions: 95,
+          lines: 95,
+        },
+        'lib/core/timeline/**/*.ts': {
           statements: 95,
           branches: 95,
           functions: 95,
