@@ -305,6 +305,8 @@ select ok(
 );
 
 -- A user with a rule and a linked payment still deletes cleanly.
+-- As the test owner: the tests cannot act as GoTrue's role, which reads no public
+-- table. tests/integration/timeline-queries.test.ts deletes through GoTrue.
 update public.transactions
    set recurring_transaction_id = tests.rec_rule_b(), recurring_occurrence_on = '2026-12-05'
  where id = tests.rec_tx_b();
