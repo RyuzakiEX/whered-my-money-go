@@ -219,14 +219,18 @@ afterAll(async () => {
 
 /** Spec §10, half of it from recurring rules. */
 async function specS10(user: Awaited<ReturnType<typeof newUser>>) {
+  // One occurrence each: 30 days from 9 February reach 10 March.
+  const end_on = endOfMonth(TODAY);
   const bank = await user.account('BPI', 3_700_000);
   await user.account('Cash', 500_000, { type: 'cash' });
   const card = await user.account('Card', 0, { type: 'credit_card' });
   const salary = await user.rule(bank, 'income', 3_500_000, '2026-01-10', {
     description: 'Salary',
+    end_on,
   });
   await user.rule(bank, 'expense', 1_500_000, '2026-01-12', {
     description: 'Rent',
+    end_on,
   });
   await user.transaction(card, 'expense', 850_000, day(15), {
     description: 'Credit Card',
@@ -236,6 +240,7 @@ async function specS10(user: Awaited<ReturnType<typeof newUser>>) {
   });
   await user.rule(bank, 'expense', 180_000, '2026-01-25', {
     description: 'Internet',
+    end_on,
   });
   return { bank, card, salary };
 }
@@ -474,6 +479,19 @@ describe('getTimeline', () => {
       await pay(TODAY, day(12), fund);
       expect((await read(30)).dates).toEqual([]);
     });
+
+    it.each([
+      ['before today', -8],
+      ['after the horizon', 10],
+    ])(
+      'naming a date %s that is not an occurrence settles its month',
+      async (_, offset) => {
+        const { pay } = await rent();
+        expect((await read(7)).dates).toEqual([day(12)]);
+        await pay(TODAY, ahead(offset));
+        expect((await read(7)).dates).toEqual([]);
+      },
+    );
 
     it('an unlinked payment settles nothing', async () => {
       const { user, bank } = await rent();

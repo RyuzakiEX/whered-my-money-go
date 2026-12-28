@@ -845,10 +845,11 @@ M8-B06. Takes `p_today` and `p_until` and returns **one jsonb value**:
   truncated.
 - `rules`: the active recurring rules on spendable accounts that can fire in
   the window. Their dates are computed in `lib/core`, never in SQL.
-- `payments`: for each occurrence in the window, the earliest transaction that
+- `payments`: for each occurrence date named, the earliest transaction that
   settles it, for the shared [dedupe](../domain/recurrence.md#deduplication). The
-  account and the day it was paid do not matter. The occurrence's own date is enough
-  to select on, because a rule's schedule is locked once it has a payment.
+  account and the day it was paid do not matter. Read from a year before the
+  window to a year after it, because a named date that is not exactly an
+  occurrence still settles its [period](../domain/recurrence.md#period-keys).
 
 Both functions are security invoker, filter on `auth.uid()`, and are
 executable by `authenticated` only.

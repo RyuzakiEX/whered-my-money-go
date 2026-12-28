@@ -210,6 +210,9 @@ $$;
 --                     limit_rows_per_user bounds them at 200.
 --   payments          per rule and occurrence, the earliest transaction that
 --                     settles it, on any account and whatever day it was paid.
+--                     A year wider than the horizon on both sides: a date
+--                     that is not exactly an occurrence still settles its
+--                     period, and lib/core works out which period that is.
 create function public.timeline_schedule(p_today date, p_until date)
 returns jsonb
 language sql
@@ -245,7 +248,7 @@ as $$
       from public.transactions t
       join rules r on r.id = t.recurring_transaction_id
      where t.user_id = (select auth.uid())
-       and t.recurring_occurrence_on between p_today and p_until
+       and t.recurring_occurrence_on between p_today - 366 and p_until + 366
      order by t.recurring_transaction_id, t.recurring_occurrence_on,
               t.occurred_on, t.id
   )
