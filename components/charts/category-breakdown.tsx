@@ -72,7 +72,7 @@ export function CategoryBreakdown({
     (largest ? `; the largest is ${largest.name}, ${largest.share}` : '');
 
   return (
-    <div className="grid gap-6 md:grid-cols-[minmax(0,14rem)_1fr] md:items-start lg:grid-cols-1">
+    <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] md:items-start lg:grid-cols-1">
       <ChartContainer
         label={summary}
         className="mx-auto aspect-square w-full max-w-56"
@@ -151,15 +151,21 @@ export function CategoryBreakdown({
         {data.map((row) => {
           const content = (
             <>
-              <span
-                aria-hidden
-                className="size-3 shrink-0 rounded-full"
-                style={{ background: row.fill }}
-              />
-              <span className="min-w-0 flex-1 truncate">{row.name}</span>
-              <span className="shrink-0 tabular-nums">{money(row.amount)}</span>
-              <span className="w-16 shrink-0 text-right tabular-nums text-muted-foreground">
-                {row.share}
+              {/* Sized by its content: the figures drop to a second line
+                  only when the name does not fit beside them. */}
+              <span className="flex max-w-full min-w-0 flex-auto items-center gap-3">
+                <span
+                  aria-hidden
+                  className="size-3 shrink-0 rounded-full"
+                  style={{ background: row.fill }}
+                />
+                <span className="truncate">{row.name}</span>
+              </span>
+              <span className="ml-auto flex shrink-0 gap-3 tabular-nums">
+                <span>{money(row.amount)}</span>
+                <span className="w-16 text-right text-muted-foreground">
+                  {row.share}
+                </span>
               </span>
             </>
           );
@@ -168,13 +174,13 @@ export function CategoryBreakdown({
               {row.href ? (
                 <Link
                   href={row.href}
-                  className="flex min-h-11 items-center gap-3 rounded-md px-1 hover:bg-muted"
+                  className="flex min-h-11 flex-wrap items-center gap-x-3 rounded-md px-1 hover:bg-muted"
                 >
                   {content}
                   <span className="sr-only">, view these transactions</span>
                 </Link>
               ) : (
-                <div className="flex min-h-11 items-center gap-3 px-1">
+                <div className="flex min-h-11 flex-wrap items-center gap-x-3 px-1">
                   {content}
                 </div>
               )}

@@ -159,7 +159,7 @@ export default async function AccountsPage({
                   <p
                     data-testid="spendable-total"
                     className={cn(
-                      'text-4xl font-semibold tabular-nums',
+                      'text-[clamp(1.5rem,8.5vw,2.25rem)] leading-tight font-semibold tabular-nums',
                       totalMinor < 0 && 'text-destructive',
                     )}
                   >

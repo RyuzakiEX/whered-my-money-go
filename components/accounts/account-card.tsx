@@ -32,7 +32,7 @@ export function AccountCard({
   return (
     <article
       className={cn(
-        'relative flex w-full flex-col gap-3 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10',
+        'relative flex w-full min-w-0 flex-col gap-3 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10',
         'has-[a:focus-visible]:ring-3 has-[a:focus-visible]:ring-ring/50',
         archived &&
           'bg-muted/40 ring-0 outline-1 outline-border outline-dashed',
