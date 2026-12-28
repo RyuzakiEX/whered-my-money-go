@@ -105,6 +105,28 @@ describe('ProfileForm', () => {
     expect(alert.textContent).toBe('The server said no.');
   });
 
+  it('keeps the edits and says so when the request itself fails', async () => {
+    const user = userEvent.setup();
+    render(
+      <ProfileForm
+        initial={initial}
+        timezones={ZONES}
+        saveAction={() => Promise.reject(new Error('offline'))}
+      />,
+    );
+    await user.type(screen.getByLabelText('Name'), ' Reyes');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain("We couldn't confirm that saved");
+    expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe(
+      'Ana Reyes',
+    );
+    // The rollback can render just after the message.
+    await waitFor(() => {
+      expect(shown('name')).toBe('Ana');
+    });
+  });
+
   it('keeps the new values and confirms politely when the save succeeds', async () => {
     const user = userEvent.setup();
     const { action, settle } = controlledAction();

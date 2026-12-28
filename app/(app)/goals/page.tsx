@@ -29,7 +29,11 @@ const SECTION = 'flex flex-col gap-3 rounded-xl p-4 ring-1 ring-foreground/10';
 export default async function GoalsPage() {
   const [view, accounts] = await Promise.all([listGoals(), listAccounts()]);
   if (!view) redirect('/auth/signout');
-  const context: CardContext = { today: view.today, accounts };
+  const context: CardContext = {
+    today: view.today,
+    timeZone: view.timeZone,
+    accounts,
+  };
 
   // Reached and archived goals are history: kept, but folded away so the
   // goals still in progress lead.
@@ -159,6 +163,7 @@ function FoldedGoals({
 interface CardContext {
   /** The user's local today. */
   readonly today: string;
+  readonly timeZone: string;
   /** The user's active accounts, for the contribution sheet. */
   readonly accounts: readonly Account[];
 }
@@ -187,7 +192,7 @@ function GoalActions({
           goalId={goal.id}
           goalName={goal.name}
           currency={currency}
-          today={context.today}
+          timeZone={context.timeZone}
           accounts={accounts}
           goalAccountId={
             accounts.some((a) => a.id === goal.accountId)

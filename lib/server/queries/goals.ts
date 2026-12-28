@@ -49,6 +49,8 @@ export const READ_LIMIT = 1000;
 export interface GoalsView {
   /** The user's local today: every projection is as of this date. */
   readonly today: string;
+  /** The profile's, for a form that reads today when it opens. */
+  readonly timeZone: string;
   /** The profile currency. A goal carries its own, which may differ. */
   readonly currency: SupportedCurrency;
   /** Ordered by display order, then by creation. */
@@ -60,6 +62,7 @@ const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 /** The goals as read, before lib/core judges them. */
 export interface GoalReads {
   readonly today: string;
+  readonly timeZone: string;
   readonly currency: SupportedCurrency;
   /** Each with its saved amount, in display order. */
   readonly goals: readonly Goal[];
@@ -137,6 +140,7 @@ export const readGoals = cache(
 
     return {
       today,
+      timeZone: profile.timezone,
       currency: profile.currency,
       goals: goals.data
         .map((row) => toGoal(row, progressByGoal.get(row.id)?.savedMinor ?? 0))
@@ -176,6 +180,6 @@ export const listGoals = cache(
         contributionCount: saved?.contributionCount ?? 0,
       };
     });
-    return { today, currency, items };
+    return { today, timeZone: reads.timeZone, currency, items };
   },
 );

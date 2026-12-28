@@ -20,7 +20,7 @@ export default function DashboardLoading() {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="flex flex-col gap-4 rounded-xl p-4 ring-1 ring-foreground/10">
           <Skeleton className="h-7 w-52" />
-          <div className="grid gap-6 md:grid-cols-[minmax(0,14rem)_1fr] lg:grid-cols-1">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] lg:grid-cols-1">
             <Skeleton className="mx-auto aspect-square w-full max-w-56 rounded-full" />
             <div className="flex flex-col gap-2">
               {[0, 1, 2, 3].map((key) => (

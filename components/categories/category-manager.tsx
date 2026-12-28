@@ -208,8 +208,10 @@ export function CategoryManager({
                       <CategoryIcon name={category.icon} />
                     </span>
                     <div className="flex min-w-0 flex-1 flex-col">
-                      <span className="flex items-center gap-2 font-medium">
-                        <span className="truncate">{category.name}</span>
+                      <span className="flex flex-wrap items-center gap-x-2 font-medium">
+                        <span className="max-w-full truncate">
+                          {category.name}
+                        </span>
                         {category.isDefault ? (
                           <Badge variant="outline">Starter</Badge>
                         ) : null}

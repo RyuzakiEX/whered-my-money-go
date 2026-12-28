@@ -9,9 +9,14 @@
 // Search is debounced, so typing "groceries" is one navigation, not nine.
 
 import { SearchIcon, SlidersHorizontalIcon, XIcon } from 'lucide-react';
-import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, useTransition } from 'react';
+import {
+  useEffect,
+  useOptimistic,
+  useRef,
+  useState,
+  useTransition,
+} from 'react';
 
 import { SELECT_CLASSES } from '@/components/auth/form-parts';
 import { Button } from '@/components/ui/button';
@@ -75,7 +80,7 @@ function omit(
 }
 
 export function TransactionFilterBar({
-  filters,
+  filters: applied,
   accounts,
   categories,
 }: {
@@ -86,12 +91,17 @@ export function TransactionFilterBar({
   const router = useRouter();
   const pathname = usePathname();
   const [pending, startTransition] = useTransition();
+  // What has been asked for: ahead of the URL while a navigation is on its
+  // way, so a second filter picked meanwhile adds to the first instead of
+  // replacing it. Settles back to the URL's own filters when it lands.
+  const [filters, setAsked] = useOptimistic(applied);
   // "Custom range" picked but no date entered yet: a URL of ?range=custom
   // alone names no range, so this stays local until a date makes it one.
   const [customPicked, setCustomPicked] = useState(false);
 
   function navigate(next: TransactionFilters) {
     startTransition(() => {
+      setAsked(next);
       // push, not replace: Back undoes a filter change.
       router.push(`${pathname}${filtersToSearch(next)}`, { scroll: false });
     });
@@ -115,12 +125,12 @@ export function TransactionFilterBar({
   // URL changes from elsewhere (Back, a chip, Clear all), the box follows
   // it. A URL carrying one of our own pushes is not "elsewhere": it can
   // arrive after the user has typed further, and must not overwrite that.
-  const [q, setQ] = useState(filters.q ?? '');
+  const [q, setQ] = useState(applied.q ?? '');
   const [ours, setOurs] = useState<readonly (string | undefined)[]>([]);
-  const [seenQ, setSeenQ] = useState(filters.q);
-  if (filters.q !== seenQ) {
-    setSeenQ(filters.q);
-    if (!ours.includes(filters.q)) setQ(filters.q ?? '');
+  const [seenQ, setSeenQ] = useState(applied.q);
+  if (applied.q !== seenQ) {
+    setSeenQ(applied.q);
+    if (!ours.includes(applied.q)) setQ(applied.q ?? '');
     setOurs([]);
   }
   // The filters when the pause ends, not when the key was pressed: a
@@ -296,7 +306,11 @@ export function TransactionFilterBar({
               all="Any date"
             />
             {filters.range === 'custom' || customPicked ? (
-              <CustomRange filters={filters} onChange={navigate} />
+              <CustomRange
+                applied={{ from: applied.from ?? '', to: applied.to ?? '' }}
+                filters={filters}
+                onChange={navigate}
+              />
             ) : null}
           </PopoverContent>
         </Popover>
@@ -305,34 +319,35 @@ export function TransactionFilterBar({
       {active ? (
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="sr-only">Applied filters</h2>
-          <ul className="flex flex-wrap gap-2">
+          <ul className="flex max-w-full flex-wrap gap-2">
             {chips.map((chip) => (
-              <li key={chip.key}>
+              <li key={chip.key} className="max-w-full">
                 <Button
                   type="button"
                   variant="secondary"
                   size="sm"
-                  className="min-h-11 sm:min-h-8"
+                  className="min-h-11 max-w-full sm:min-h-8"
                   aria-label={`Remove filter: ${chip.label}`}
                   onClick={() => {
                     navigate(chip.remove);
                   }}
                 >
-                  {chip.label}
+                  <span className="truncate">{chip.label}</span>
                   <XIcon aria-hidden />
                 </Button>
               </li>
             ))}
           </ul>
           <Button
-            asChild
+            type="button"
             variant="link"
             size="sm"
             className="min-h-11 sm:min-h-8"
+            onClick={() => {
+              navigate({});
+            }}
           >
-            <Link href={pathname} scroll={false}>
-              Clear all
-            </Link>
+            Clear all
           </Button>
         </div>
       ) : null}
@@ -359,13 +374,16 @@ const isWhole = (value: string) => value === '' || isCalendarDateInRange(value);
  * dates shown are not the ones filtering the list.
  */
 function CustomRange({
+  applied,
   filters,
   onChange,
 }: {
+  /** The dates in the URL, which the drafts follow. */
+  applied: { from: string; to: string };
+  /** The filters already asked for, which a new range adds to. */
   filters: TransactionFilters;
   onChange: (next: TransactionFilters) => void;
 }) {
-  const applied = { from: filters.from ?? '', to: filters.to ?? '' };
   const [draft, setDraft] = useState(applied);
   const [left, setLeft] = useState(false);
   // As for the search: a URL carrying one of our own pushes can arrive after
