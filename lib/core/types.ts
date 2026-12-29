@@ -8,9 +8,11 @@
  * (docs/architecture/source-structure.md).
  */
 
+import type { CalendarDate } from './dates/calendar-date';
 import type { GoalProjectionResult } from './goals/projection';
 import type { SupportedCurrency } from './money/currency';
 import type { Minor } from './money/parse';
+import type { RecurrenceRule } from './recurrence/types';
 
 /**
  * Spec §5's account kinds. GCash and Maya are both `ewallet`: the provider is
@@ -154,6 +156,31 @@ export type TransactionListItem = Transaction & {
  * transfer has a group and a direction, and a transfer has no category.
  */
 export type Transaction = IncomeOrExpense | TransferLeg;
+
+/**
+ * Income or an expense that repeats (spec §15). It is a RecurrenceRule, so it
+ * goes to `expandOccurrences` as it is. An intention, not money: only a
+ * transaction recorded against it moves a balance.
+ */
+export interface RecurringTransaction extends RecurrenceRule {
+  readonly accountId: string;
+  readonly categoryId: string | null;
+  /** Never a transfer: the database refuses one. */
+  readonly type: 'income' | 'expense';
+  /** Always positive, in integer minor units of `currency`. */
+  readonly amountMinor: Minor;
+  /** The account's. */
+  readonly currency: SupportedCurrency;
+  readonly description: string | null;
+  /**
+   * The next date it fires, or null once it has ended or while it is paused.
+   * A cache of the rule: show it, never compute from it
+   * (docs/domain/recurrence.md#the-next_on-field-is-a-cache-not-the-truth).
+   */
+  readonly nextOn: CalendarDate | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
 
 /**
  * What puts a deleted transaction back (M3-F04's undo): the create action's
