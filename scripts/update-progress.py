@@ -5,29 +5,21 @@ import glob
 import re
 import sys
 
-NAMES = {
-    'm0': ('M0', 'Foundation & Toolchain'),
-    'm1': ('M1', 'Auth & Profile'),
-    'm2': ('M2', 'Accounts'),
-    'm3': ('M3', 'Transactions & Categories'),
-    'm4': ('M4', 'Dashboard Core'),
-    'm5': ('M5', 'Budgets'),
-    'm6': ('M6', 'Savings Goals'),
-    'm7': ('M7', 'Safe to Spend ⭐'),
-    'm8': ('M8', 'Money Timeline ⭐'),
-    'm9': ('M9', 'MVP Hardening & Launch'),
-}
+def number(path):
+    return int(re.search(r'm(\d+)-', path).group(1))
+
 
 BAR_WIDTH = 10
 rows = []
 total_done = total_all = 0
 
-for path in sorted(glob.glob('tasks/backlog/m[0-9]*.md')):
-    key = re.search(r'(m\d)', path).group(1)
-    if key not in NAMES:
-        continue
-    mid, name = NAMES[key]
+for path in sorted(glob.glob('tasks/backlog/m[0-9]*-*.md'), key=number):
     text = open(path, encoding='utf-8').read()
+    # The file's own heading names it: "# M8 — Money Timeline".
+    heading = re.match(r'# (M\d+) — (.+)', text)
+    if not heading or heading.group(1) != f'M{number(path)}':
+        sys.exit(f'{path}: the first line must be "# M{number(path)} — <name>"')
+    mid, name = heading.groups()
     # Only the Progress table's checkboxes.
     section = text.split('## Progress', 1)[-1].split('## Tasks', 1)[0]
     done = len(re.findall(r'^\| \[x\] \|', section, re.M | re.I))
