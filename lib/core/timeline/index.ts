@@ -1,4 +1,8 @@
-export { buildMoneyTimeline, MAX_TIMELINE_EVENTS } from './build';
+export {
+  assertTimelineHorizon,
+  buildMoneyTimeline,
+  MAX_TIMELINE_EVENTS,
+} from './build';
 export { InvalidHorizonError, InvalidTimelineInputError } from './errors';
 export {
   TIMELINE_HORIZONS,

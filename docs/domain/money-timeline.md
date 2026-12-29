@@ -381,6 +381,9 @@ math rather than in a component.
     the timeline's total inflow and outflow reconcile with Safe to Spend's
     `expectedIncome` and `upcomingExpenses + debtPayments` terms. This
     cross-module invariant is what stops the dashboard contradicting itself.
+    Bills in a foreign currency may differ by rounding: Safe to Spend converts
+    a term once and splits it, while the timeline converts each event, so that
+    a bill reads the same at every horizon.
 
 ## Canonical unit-test fixture
 

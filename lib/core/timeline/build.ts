@@ -12,6 +12,7 @@ import {
   type TimelineDay,
   type TimelineEvent,
   type TimelineFilters,
+  type TimelineHorizonDays,
   type TimelineInput,
   type TimelineInputEvent,
   type TimelineResult,
@@ -19,6 +20,17 @@ import {
 
 /** Past this many events the latest are dropped, and the result says so. */
 export const MAX_TIMELINE_EVENTS = 500;
+
+/** Throws InvalidHorizonError unless `days` is one of TIMELINE_HORIZONS. */
+export function assertTimelineHorizon(
+  days: number,
+): asserts days is TimelineHorizonDays {
+  if (!(TIMELINE_HORIZONS as readonly number[]).includes(days)) {
+    throw new InvalidHorizonError(
+      `horizon must be one of ${TIMELINE_HORIZONS.join(', ')} days, got ${String(days)}`,
+    );
+  }
+}
 
 function assertEvents(input: TimelineInput): void {
   const seen = new Set<string>();
@@ -86,11 +98,7 @@ export function buildMoneyTimeline(input: TimelineInput): TimelineResult {
   const { today, horizonDays, currency, filters = {} } = input;
   const maxEvents = input.maxEvents ?? MAX_TIMELINE_EVENTS;
   assertCalendarDate(today, 'today');
-  if (!TIMELINE_HORIZONS.includes(horizonDays)) {
-    throw new InvalidHorizonError(
-      `horizon must be one of ${TIMELINE_HORIZONS.join(', ')} days, got ${String(horizonDays)}`,
-    );
-  }
+  assertTimelineHorizon(horizonDays);
   if (!Number.isSafeInteger(maxEvents) || maxEvents < 1) {
     throw new InvalidTimelineInputError(
       `maxEvents must be a positive whole number, got ${String(maxEvents)}`,
