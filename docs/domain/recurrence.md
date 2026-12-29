@@ -461,6 +461,13 @@ The payment gets its occurrence from the row the user recorded it from
 guessed. An ordinary transaction names no rule and suppresses nothing, even if
 it looks like the bill.
 
+A payment can be recorded for a paused or ended rule, as long as the date is
+one it fired on: the bill may have been paid all the same. Editing the payment
+keeps the link. Deleting it brings the occurrence back, and undoing the delete
+settles it again, unless the rule is gone or that date is no longer on its
+schedule; the payment then comes back as an ordinary transaction, and the user
+is told.
+
 Date-proximity matching (`|actual.date − occurrence| <= 3 days`) was considered
 and rejected: it fails for a bill paid a week early, double-fires when two
 occurrences fall inside the tolerance, and its threshold is unjustifiable. The

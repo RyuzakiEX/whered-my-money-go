@@ -95,9 +95,10 @@ export async function restoreTransaction(
     kind: snapshot?.['kind'],
     input: snapshot?.['input'],
     goalLinks: snapshot?.['goalLinks'],
+    recurringLink: snapshot?.['recurringLink'],
   });
   if (!result.ok) return toSaveResult(result, RESTORE_UNCONFIRMED);
-  return { ok: true, goalLinked: result.data.goalLinked };
+  return { ok: true, ...result.data };
 }
 
 type Refused = Extract<TransactionSaveResult, { ok: false }>;
@@ -124,7 +125,9 @@ function toSaveResult(
             ? "We couldn't find that transaction. It may already have been deleted."
             : error.entity === 'category'
               ? "We couldn't find that category. It may have been deleted. Pick another."
-              : "We couldn't find that account. It may have been deleted or archived. Pick another.",
+              : error.entity === 'recurring'
+                ? "We couldn't find that recurring transaction. It may have been deleted."
+                : "We couldn't find that account. It may have been deleted or archived. Pick another.",
       };
     case 'conflict':
       return { ok: false, message: error.message };

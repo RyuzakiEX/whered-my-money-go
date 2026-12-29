@@ -12,6 +12,7 @@ const {
   revalidateForCategoryChange,
   revalidateForProfileChange,
   revalidateForRecurringChange,
+  revalidateForRecurringPayment,
   revalidateForTransferCreation,
   revalidateForTransactionChange,
 } = await import('@/lib/server/cache/revalidate');
@@ -158,7 +159,23 @@ const RECURRING_CHANGE_ROW = [
   'timeline',
 ] as const;
 
+/** "Record a payment against a rule" (M8-B09), written out. */
+const RECURRING_PAYMENT_ROW = [
+  'accounts',
+  'transactions',
+  'budgets',
+  'recurring',
+  'dashboard',
+  'sts',
+  'timeline',
+] as const;
+
 describe.each([
+  [
+    'revalidateForRecurringPayment',
+    revalidateForRecurringPayment,
+    RECURRING_PAYMENT_ROW,
+  ],
   [
     'revalidateForRecurringChange',
     revalidateForRecurringChange,

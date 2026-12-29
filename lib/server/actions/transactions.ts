@@ -1,6 +1,7 @@
 'use server';
 
-// Transaction Server Actions (M3-B07), and createTransfer (M3-B09).
+// Transaction Server Actions (M3-B07), createTransfer (M3-B09), and
+// recordRecurringPayment (M8-B09), which writes an ordinary transaction.
 //
 // MAY BE IMPORTED BY: the Add Transaction sheet and the row actions (M3-F01,
 // M3-F02, M3-F04).
@@ -23,9 +24,16 @@
 
 import { randomUUID } from 'node:crypto';
 
+import { addDays, toCalendarDate } from '@/lib/core/dates/calendar-date';
+import {
+  dedupeMaterialized,
+  expandOccurrences,
+  type RecurrenceRule,
+} from '@/lib/core/recurrence';
 import { SessionError, sessionUserId } from '@/lib/server/auth/session';
 import {
   revalidateForGoalContribution,
+  revalidateForRecurringPayment,
   revalidateForTransactionChange,
   revalidateForTransferCreation,
 } from '@/lib/server/cache/revalidate';
@@ -38,6 +46,12 @@ import {
   type ActionResult,
 } from '@/lib/server/result';
 import { createServerSupabaseClient } from '@/lib/server/supabase/server';
+import { formatCalendarDate } from '@/lib/utils/format-date';
+import { formatMoney } from '@/lib/utils/format-money';
+import {
+  RECURRING_MESSAGES,
+  recordPaymentSchema,
+} from '@/lib/validation/recurring';
 import {
   TRANSACTION_MESSAGES,
   createTransactionSchema,
@@ -45,6 +59,7 @@ import {
   restoreTransactionSchema,
   transactionIdSchema,
   updateTransactionSchema,
+  type CreateTransaction,
 } from '@/lib/validation/transactions';
 
 type ServerClient = Awaited<ReturnType<typeof createServerSupabaseClient>>;
@@ -53,7 +68,8 @@ type TransactionAction =
   | 'updateTransaction'
   | 'deleteTransaction'
   | 'createTransfer'
-  | 'restoreTransaction';
+  | 'restoreTransaction'
+  | 'recordRecurringPayment';
 
 /** What every transaction action returns: the transaction it acted on. */
 export interface TransactionRef {
@@ -78,6 +94,7 @@ const TRANSACTION_NOT_FOUND = fail({
   kind: 'not_found',
   entity: 'transaction',
 });
+const RULE_NOT_FOUND = fail({ kind: 'not_found', entity: 'recurring' });
 const ACCOUNT_ARCHIVED = fail({
   kind: 'conflict',
   reason: 'account_archived',
@@ -110,12 +127,21 @@ function unexpected(
   return fail({ kind: 'unexpected', correlationId: ctx.requestId });
 }
 
+/** Every view this action's write makes stale. */
+function refresh(ctx: Context): void {
+  if (ctx.action === 'recordRecurringPayment') {
+    revalidateForRecurringPayment(ctx.userId);
+  } else {
+    revalidateForTransactionChange(ctx.userId);
+  }
+}
+
 /**
  * A write whose answer was lost, or could not be read. It may well have
  * happened: the caller must hear that, not "nothing was saved".
  */
 function unconfirmed(ctx: Context, errorCode: string): ActionResult<never> {
-  revalidateForTransactionChange(ctx.userId);
+  refresh(ctx);
   logger.error('transaction.write_unconfirmed', {
     requestId: ctx.requestId,
     userId: ctx.userId,
@@ -269,11 +295,18 @@ async function writeFailure(
       TRANSACTION_MESSAGES.categoryWrongType(next.type),
     );
   }
+  // transactions_match_recurring_rule: a payment has its rule's type.
+  if (
+    error.code === '23514' &&
+    error.message.includes('cannot settle a recurring')
+  ) {
+    return fieldError('type', TRANSACTION_MESSAGES.recurringType(next.type));
+  }
   return unexpected(ctx, 'transaction.write_failed', error.code);
 }
 
 function succeeded(ctx: Context, event: string, id: string) {
-  revalidateForTransactionChange(ctx.userId);
+  refresh(ctx);
   logger.info(event, {
     requestId: ctx.requestId,
     userId: ctx.userId,
@@ -283,18 +316,20 @@ function succeeded(ctx: Context, event: string, id: string) {
   return ok({ id });
 }
 
-export async function createTransaction(
-  input: unknown,
+/** The occurrence of a recurring rule that a transaction settles. */
+interface RecurringLink {
+  ruleId: string;
+  occurrenceOn: string;
+}
+
+/** Checks and writes one income or expense, for each action that adds one. */
+async function insertTransaction(
+  ctx: Context,
+  t: CreateTransaction,
+  link: RecurringLink | null = null,
+  keptCategoryId: string | null = null,
 ): Promise<ActionResult<TransactionRef>> {
-  const started = await start('createTransaction');
-  if ('failure' in started) return started.failure;
-  const ctx = started.value;
-
-  const parsed = createTransactionSchema.safeParse(input);
-  if (!parsed.success) return validationError(parsed.error);
-  const t = parsed.data;
-
-  const refused = await checkPlacement(ctx, t);
+  const refused = await checkPlacement(ctx, t, keptCategoryId);
   if (refused) return refused;
 
   const { data, error, status } = await ctx.supabase
@@ -308,11 +343,160 @@ export async function createTransaction(
       currency: t.currency,
       occurred_on: t.occurredOn,
       description: t.description,
+      recurring_transaction_id: link?.ruleId ?? null,
+      recurring_occurrence_on: link?.occurrenceOn ?? null,
     })
     .select('id')
     .single();
-  if (error) return writeFailure(ctx, error, status, t);
+  if (error) {
+    // The rule went between its check and here: refused like any reference.
+    if (link !== null && (error.code === '42501' || error.code === '23503')) {
+      const rule = await ownedRule(ctx, link.ruleId);
+      if ('failure' in rule) return rule.failure;
+    }
+    return writeFailure(ctx, error, status, t, keptCategoryId);
+  }
   return succeeded(ctx, 'transaction.created', data.id);
+}
+
+export async function createTransaction(
+  input: unknown,
+): Promise<ActionResult<TransactionRef>> {
+  const started = await start('createTransaction');
+  if ('failure' in started) return started.failure;
+
+  const parsed = createTransactionSchema.safeParse(input);
+  if (!parsed.success) return validationError(parsed.error);
+  return insertTransaction(started.value, parsed.data);
+}
+
+interface OwnedRule {
+  type: 'income' | 'expense';
+  categoryId: string | null;
+  schedule: RecurrenceRule;
+}
+
+/** The recurring rule as this user can see it; another's is `not_found`. */
+async function ownedRule(ctx: Context, id: string): Promise<Step<OwnedRule>> {
+  const { data, error } = await ctx.supabase
+    .from('recurring_transactions')
+    .select('id, type, category_id, frequency, start_on, end_on')
+    .eq('id', id)
+    .eq('user_id', ctx.userId)
+    .maybeSingle();
+  if (error) {
+    return {
+      failure: unexpected(ctx, 'transaction.rule_read_failed', error.code),
+    };
+  }
+  // The table's check refuses a recurring transfer.
+  if (!data || data.type === 'transfer') return { failure: RULE_NOT_FOUND };
+  return {
+    value: {
+      type: data.type,
+      categoryId: data.category_id,
+      schedule: {
+        id: data.id,
+        frequency: data.frequency,
+        startOn: toCalendarDate(data.start_on),
+        endOn: data.end_on === null ? null : toCalendarDate(data.end_on),
+        // A bill of a rule paused since can still have been paid.
+        isActive: true,
+      },
+    },
+  };
+}
+
+function isOccurrence(rule: RecurrenceRule, date: string): boolean {
+  const on = toCalendarDate(date);
+  return expandOccurrences(rule, on, on).length === 1;
+}
+
+/**
+ * The refusal naming the payment that already settles this occurrence, or
+ * null with none. Asks the module the timeline drops paid bills with, so the
+ * two agree on what is paid.
+ */
+async function alreadyRecorded(
+  ctx: Context,
+  rule: RecurrenceRule,
+  occurrenceOn: string,
+): Promise<ActionResult<never> | null> {
+  const date = toCalendarDate(occurrenceOn);
+  const { data, error } = await ctx.supabase
+    .from('transactions')
+    .select('id, occurred_on, amount_minor, currency, recurring_occurrence_on')
+    .eq('recurring_transaction_id', rule.id)
+    .eq('user_id', ctx.userId)
+    // No period is longer than a year.
+    .gte('recurring_occurrence_on', addDays(date, -366))
+    .lte('recurring_occurrence_on', addDays(date, 366));
+  if (error) {
+    return unexpected(ctx, 'transaction.payments_read_failed', error.code);
+  }
+  const { suppressed } = dedupeMaterialized(
+    [{ ruleId: rule.id, date }],
+    data.map((row) => ({
+      id: row.id,
+      recurringTransactionId: rule.id,
+      occurrenceOn:
+        row.recurring_occurrence_on === null
+          ? null
+          : toCalendarDate(row.recurring_occurrence_on),
+      date: toCalendarDate(row.occurred_on),
+      amountMinor: row.amount_minor,
+    })),
+    [rule],
+  );
+  const earlier = data.find((row) => row.id === suppressed[0]?.byActualId);
+  if (!earlier) return null;
+  return fail({
+    kind: 'conflict',
+    reason: 'occurrence_recorded',
+    message: RECURRING_MESSAGES.alreadyRecorded(
+      formatMoney(earlier.amount_minor, earlier.currency),
+      formatCalendarDate(earlier.occurred_on),
+    ),
+  });
+}
+
+/**
+ * Records that one of a rule's bills was paid (or its income received): an
+ * ordinary transaction naming the rule and the occurrence, which is then no
+ * longer projected (docs/domain/recurrence.md#deduplication). The type and
+ * category are the rule's own; the rest is the user's to change.
+ *
+ * Two identical requests at the same instant can both save, as with any
+ * transaction: a second payment for one bill is allowed, so no constraint
+ * forbids it. Both rows show, and the bill is settled once.
+ */
+export async function recordRecurringPayment(
+  input: unknown,
+): Promise<ActionResult<TransactionRef>> {
+  const started = await start('recordRecurringPayment');
+  if ('failure' in started) return started.failure;
+  const ctx = started.value;
+
+  const parsed = recordPaymentSchema.safeParse(input);
+  if (!parsed.success) return validationError(parsed.error);
+  const { ruleId, occurrenceOn, confirmDuplicate, ...payment } = parsed.data;
+
+  const rule = await ownedRule(ctx, ruleId);
+  if ('failure' in rule) return rule.failure;
+  const { type, categoryId, schedule } = rule.value;
+  if (!isOccurrence(schedule, occurrenceOn)) {
+    return fieldError('occurrenceOn', RECURRING_MESSAGES.occurrenceUnknown);
+  }
+  if (!confirmDuplicate) {
+    const refused = await alreadyRecorded(ctx, schedule, occurrenceOn);
+    if (refused) return refused;
+  }
+  return insertTransaction(
+    ctx,
+    { ...payment, type, categoryId },
+    { ruleId, occurrenceOn },
+    categoryId,
+  );
 }
 
 /** The row being changed, as this user can see it. */
@@ -575,6 +759,42 @@ export async function createTransfer(
   return ok({ transferGroupId, outId, inId });
 }
 
+/** Recreates one income or expense, with the occurrence it settled. */
+async function restoreSingle(
+  input: unknown,
+  link: RecurringLink | undefined,
+): Promise<ActionResult<TransactionRef & { recurringLinked: boolean }>> {
+  const started = await start('restoreTransaction');
+  if ('failure' in started) return started.failure;
+  const ctx = started.value;
+
+  const parsed = createTransactionSchema.safeParse(input);
+  if (!parsed.success) return validationError(parsed.error);
+  const t = parsed.data;
+
+  let kept: RecurringLink | null = null;
+  let keptCategoryId: string | null = null;
+  if (link) {
+    const rule = await ownedRule(ctx, link.ruleId);
+    if ('failure' in rule) {
+      if (rule.failure !== RULE_NOT_FOUND) return rule.failure;
+    } else if (
+      rule.value.type === t.type &&
+      // The end date may have moved since; the bill was paid all the same.
+      isOccurrence({ ...rule.value.schedule, endOn: null }, link.occurrenceOn)
+    ) {
+      kept = link;
+      keptCategoryId = rule.value.categoryId;
+    }
+  }
+  const created = await insertTransaction(ctx, t, kept, keptCategoryId);
+  if (!created.ok) return created;
+  return ok({
+    id: created.data.id,
+    recurringLinked: link === undefined || kept !== null,
+  });
+}
+
 /**
  * Puts a deleted transaction back from its recreateInput snapshot (M3-F04's
  * undo), and links it to the goal contribution it carried. Deleting the row
@@ -584,28 +804,35 @@ export async function createTransfer(
  * The row is created by the same action, with the same checks, as any new
  * one. The link is a second write, so `goalLinked` says when it failed and
  * the user can be told, rather than left with a figure that is too low.
+ *
+ * A recurring occurrence it settled is linked in the same write as the row, so
+ * the bill is never counted beside its payment. If the rule is gone, or that
+ * date is no longer on its schedule, the row comes back alone and
+ * `recurringLinked` says so.
  */
 export async function restoreTransaction(
   input: unknown,
-): Promise<ActionResult<{ goalLinked: boolean }>> {
+): Promise<ActionResult<{ goalLinked: boolean; recurringLinked: boolean }>> {
   const parsed = restoreTransactionSchema.safeParse(input);
   if (!parsed.success) return validationError(parsed.error);
-  const { kind, goalLinks } = parsed.data;
+  const { kind, goalLinks, recurringLink } = parsed.data;
 
   let ids: Record<'out' | 'in', string>;
+  let recurringLinked = true;
   if (kind === 'transfer') {
     const created = await createTransfer(parsed.data.input);
     if (!created.ok) return created;
     ids = { out: created.data.outId, in: created.data.inId };
   } else {
-    const created = await createTransaction(parsed.data.input);
+    const created = await restoreSingle(parsed.data.input, recurringLink);
     if (!created.ok) return created;
+    recurringLinked = created.data.recurringLinked;
     ids = { out: created.data.id, in: created.data.id };
   }
-  if (goalLinks.length === 0) return ok({ goalLinked: true });
+  if (goalLinks.length === 0) return ok({ goalLinked: true, recurringLinked });
 
   const started = await start('restoreTransaction');
-  if ('failure' in started) return ok({ goalLinked: false });
+  if ('failure' in started) return ok({ goalLinked: false, recurringLinked });
   const ctx = started.value;
   let goalLinked = true;
   for (const { contributionId, leg } of goalLinks) {
@@ -622,5 +849,5 @@ export async function restoreTransaction(
     }
   }
   revalidateForGoalContribution(ctx.userId);
-  return ok({ goalLinked });
+  return ok({ goalLinked, recurringLinked });
 }

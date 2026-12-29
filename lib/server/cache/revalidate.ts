@@ -27,7 +27,8 @@ export const INVALIDATES: Readonly<
     | 'budgetChange'
     | 'goalChange'
     | 'goalContribution'
-    | 'recurringChange',
+    | 'recurringChange'
+    | 'recurringPayment',
     readonly TagName[]
   >
 > = {
@@ -105,6 +106,17 @@ export const INVALIDATES: Readonly<
   // "Create / update / pause / delete recurring": the rules list, and every
   // projection made from it. Not `accounts`: a rule moves no money itself.
   recurringChange: ['recurring', 'dashboard', 'sts', 'timeline'],
+  // "Record a payment against a rule": a transaction, which also settles one
+  // of the rule's occurrences.
+  recurringPayment: [
+    'accounts',
+    'transactions',
+    'budgets',
+    'recurring',
+    'dashboard',
+    'sts',
+    'timeline',
+  ],
 };
 
 function invalidate(row: keyof typeof INVALIDATES, userId: string): void {
@@ -159,4 +171,9 @@ export function revalidateForGoalContribution(userId: string): void {
 /** Create, update, pause, resume, and delete a recurring rule (M8-B07). */
 export function revalidateForRecurringChange(userId: string): void {
   invalidate('recurringChange', userId);
+}
+
+/** Record a payment against a recurring rule (M8-B09). */
+export function revalidateForRecurringPayment(userId: string): void {
+  invalidate('recurringPayment', userId);
 }

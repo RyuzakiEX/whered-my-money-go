@@ -206,6 +206,11 @@ export type TransactionRecreate = {
         readonly occurredOn: string;
         readonly description: string | null;
       };
+      /** The recurring occurrence it settled. Absent when there was none. */
+      readonly recurringLink?: {
+        readonly ruleId: string;
+        readonly occurrenceOn: string;
+      };
     }
   | {
       readonly kind: 'transfer';

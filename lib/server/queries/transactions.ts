@@ -216,7 +216,8 @@ async function goalLinksOf(
  * transfer, since a filtered list may show only one. Null for an id that is
  * malformed, missing, or another user's. The amount is written out from
  * the integer, never through a float. Goal contributions linked to the row
- * come too, since the delete clears their link.
+ * come too, since the delete clears their link, and so does the recurring
+ * occurrence it settled: without it the bill would be projected again.
  */
 export async function recreateInput(
   id: string,
@@ -227,7 +228,7 @@ export async function recreateInput(
   if (!userId) return null;
 
   const columns =
-    'account_id, type, category_id, amount_minor, currency, occurred_on, description, transfer_group_id, transfer_direction';
+    'account_id, type, category_id, amount_minor, currency, occurred_on, description, transfer_group_id, transfer_direction, recurring_transaction_id, recurring_occurrence_on';
   const { data: row, error } = await supabase
     .from('transactions')
     .select(columns)
@@ -252,6 +253,15 @@ export async function recreateInput(
         occurredOn: row.occurred_on,
         description: row.description,
       },
+      ...(row.recurring_transaction_id !== null &&
+      row.recurring_occurrence_on !== null
+        ? {
+            recurringLink: {
+              ruleId: row.recurring_transaction_id,
+              occurrenceOn: row.recurring_occurrence_on,
+            },
+          }
+        : {}),
     };
   }
   const { data: legs, error: legsError } = await supabase
