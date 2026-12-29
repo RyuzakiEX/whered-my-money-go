@@ -22,6 +22,7 @@
 
 import { z } from 'zod';
 
+import { FREQUENCIES } from '@/lib/core/recurrence';
 import {
   SUPPORTED_CURRENCIES,
   isSupportedCurrency,
@@ -294,6 +295,9 @@ export const restoreTransactionSchema = z
       .strictObject({
         ruleId: z.uuid(),
         occurrenceOn: calendarDate(TRANSACTION_MESSAGES.dateInvalid),
+        /** The rule's schedule then: a new one makes the date another bill. */
+        startOn: calendarDate(TRANSACTION_MESSAGES.dateInvalid),
+        frequency: z.enum(FREQUENCIES),
       })
       .optional(),
   })
@@ -307,6 +311,7 @@ export type CreateTransactionInput = z.input<typeof createTransactionSchema>;
 export type CreateTransaction = z.output<typeof createTransactionSchema>;
 export type UpdateTransactionInput = z.input<typeof updateTransactionSchema>;
 export type UpdateTransaction = z.output<typeof updateTransactionSchema>;
+export type RestoreTransaction = z.output<typeof restoreTransactionSchema>;
 export type TransactionIdInput = z.input<typeof transactionIdSchema>;
 export type CreateTransferInput = z.input<typeof createTransferSchema>;
 export type CreateTransfer = z.output<typeof createTransferSchema>;

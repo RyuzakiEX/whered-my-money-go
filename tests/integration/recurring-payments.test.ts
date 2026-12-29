@@ -413,7 +413,12 @@ describe('a recorded payment afterwards', () => {
     const id = await paid(rule);
     const undo = await recreateInput(id);
     expect(undo).toMatchObject({
-      recurringLink: { ruleId: rule, occurrenceOn: '2027-02-01' },
+      recurringLink: {
+        ruleId: rule,
+        occurrenceOn: '2027-02-01',
+        startOn: '2026-08-01',
+        frequency: 'monthly',
+      },
     });
     await actions.deleteTransaction({ id });
     expect(await projected(rule)).toEqual(['2027-02-01', '2027-03-01']);
@@ -462,6 +467,61 @@ describe('a recorded payment afterwards', () => {
     }
   });
 
+  it('does not settle a whole month with one week when undone late', async () => {
+    const rule = await rentRule(owner.id, bank, {
+      frequency: 'weekly',
+      start_on: '2027-02-01',
+    });
+    const id = await paid(rule);
+    const undo = await recreateInput(id);
+    await actions.deleteTransaction({ id });
+    await must(
+      admin
+        .from('recurring_transactions')
+        .update({ frequency: 'monthly' })
+        .eq('id', rule)
+        .select('id'),
+    );
+    expect(await actions.restoreTransaction(undo)).toEqual({
+      ok: true,
+      data: { goalLinked: true, recurringLinked: false },
+    });
+    expect(await projected(rule)).toEqual(['2027-02-01', '2027-03-01']);
+  });
+
+  it('comes back to its archived category once its rule is gone', async () => {
+    const old = (
+      await must(
+        admin
+          .from('categories')
+          .insert({
+            user_id: owner.id,
+            name: `Old ${randomUUID().slice(0, 8)}`,
+            type: 'expense',
+            icon: 'receipt',
+            archived_at: '2026-12-01T00:00:00Z',
+          })
+          .select('id')
+          .single(),
+      )
+    ).id;
+    const rule = await rentRule(owner.id, bank, { category_id: old });
+    const id = await paid(rule);
+    const undo = await recreateInput(id);
+    await actions.deleteTransaction({ id });
+    await must(
+      admin.from('recurring_transactions').delete().eq('id', rule).select('id'),
+    );
+    expect(await actions.restoreTransaction(undo)).toEqual({
+      ok: true,
+      data: { goalLinked: true, recurringLinked: false },
+    });
+    const back = await must(
+      admin.from('transactions').select('id').eq('category_id', old),
+    );
+    expect(back).toHaveLength(1);
+  });
+
   it("cannot be restored onto another user's rule", async () => {
     const theirs = await rentRule(other.id, await account(other.id));
     const undo = await recreateInput(
@@ -470,7 +530,12 @@ describe('a recorded payment afterwards', () => {
     expect(
       await actions.restoreTransaction({
         ...undo,
-        recurringLink: { ruleId: theirs, occurrenceOn: '2027-02-01' },
+        recurringLink: {
+          ruleId: theirs,
+          occurrenceOn: '2027-02-01',
+          startOn: '2026-08-01',
+          frequency: 'monthly',
+        },
       }),
     ).toEqual({ ok: true, data: { goalLinked: true, recurringLinked: false } });
     expect(await paymentsOf(theirs)).toBe(0);

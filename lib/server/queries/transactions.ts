@@ -228,7 +228,7 @@ export async function recreateInput(
   if (!userId) return null;
 
   const columns =
-    'account_id, type, category_id, amount_minor, currency, occurred_on, description, transfer_group_id, transfer_direction, recurring_transaction_id, recurring_occurrence_on';
+    'account_id, type, category_id, amount_minor, currency, occurred_on, description, transfer_group_id, transfer_direction, recurring_transaction_id, recurring_occurrence_on, rule:recurring_transactions(frequency, start_on)';
   const { data: row, error } = await supabase
     .from('transactions')
     .select(columns)
@@ -254,11 +254,14 @@ export async function recreateInput(
         description: row.description,
       },
       ...(row.recurring_transaction_id !== null &&
-      row.recurring_occurrence_on !== null
+      row.recurring_occurrence_on !== null &&
+      row.rule !== null
         ? {
             recurringLink: {
               ruleId: row.recurring_transaction_id,
               occurrenceOn: row.recurring_occurrence_on,
+              startOn: row.rule.start_on,
+              frequency: row.rule.frequency,
             },
           }
         : {}),

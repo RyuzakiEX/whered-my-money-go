@@ -61,6 +61,7 @@ import {
   transactionIdSchema,
   updateTransactionSchema,
   type CreateTransaction,
+  type RestoreTransaction,
 } from '@/lib/validation/transactions';
 
 type ServerClient = Awaited<ReturnType<typeof createServerSupabaseClient>>;
@@ -374,15 +375,17 @@ async function insertRow(ctx: Context, t: CreateTransaction) {
  * Through the database function, which holds the rule while it writes and
  * refuses one that is no longer as it was checked: the payment would settle a
  * different bill. It takes the user from the session itself.
+ *
+ * It can deadlock with the rule's account or category being deleted. Postgres
+ * then undoes the write, so sending it once more cannot save it twice.
  */
 async function insertPayment(
   ctx: Context,
   t: CreateTransaction,
   { schedule, occurrenceOn }: CheckedLink,
 ) {
-  const { data, error, status } = await ctx.supabase.rpc(
-    'record_recurring_payment',
-    {
+  const send = () =>
+    ctx.supabase.rpc('record_recurring_payment', {
       p_rule_id: schedule.id,
       p_occurrence_on: occurrenceOn,
       p_start_on: schedule.startOn,
@@ -394,8 +397,10 @@ async function insertPayment(
       p_occurred_on: t.occurredOn,
       ...(t.categoryId === null ? {} : { p_category_id: t.categoryId }),
       ...(t.description === null ? {} : { p_description: t.description }),
-    },
-  );
+    });
+  let answer = await send();
+  if (answer.error?.code === '40P01') answer = await send();
+  const { data, error, status } = answer;
   return error ? { error, status } : { id: data, error, status };
 }
 
@@ -807,7 +812,7 @@ const ruleLost = (error: ActionError): boolean =>
 /** Recreates one income or expense, with the occurrence it settled. */
 async function restoreSingle(
   input: unknown,
-  link: { ruleId: string; occurrenceOn: string } | undefined,
+  link: RestoreTransaction['recurringLink'],
 ): Promise<ActionResult<TransactionRef & { recurringLinked: boolean }>> {
   const started = await start('restoreTransaction');
   if ('failure' in started) return started.failure;
@@ -818,13 +823,16 @@ async function restoreSingle(
   const t = parsed.data;
 
   let kept: CheckedLink | null = null;
-  let keptCategoryId: string | null = null;
   if (link) {
     const rule = await ownedRule(ctx, link.ruleId);
     if ('failure' in rule) {
       if (rule.failure !== RULE_NOT_FOUND) return rule.failure;
     } else if (
+      // Deleting its only payment unlocked the rule, which may be another
+      // bill on that date by now.
       rule.value.type === t.type &&
+      rule.value.schedule.frequency === link.frequency &&
+      rule.value.schedule.startOn === link.startOn &&
       // The end date may have moved since; the bill was paid all the same.
       isOccurrence({ ...rule.value.schedule, endOn: null }, link.occurrenceOn)
     ) {
@@ -832,14 +840,14 @@ async function restoreSingle(
         schedule: rule.value.schedule,
         occurrenceOn: link.occurrenceOn,
       };
-      keptCategoryId = rule.value.categoryId;
     }
   }
-  let created = await insertTransaction(ctx, t, kept, keptCategoryId);
+  // The row had this category, so it keeps it even if archived.
+  let created = await insertTransaction(ctx, t, kept, t.categoryId);
   if (!created.ok && kept !== null && ruleLost(created.error)) {
     // The money moved whatever became of the rule, so the row comes back.
     kept = null;
-    created = await insertTransaction(ctx, t, null, keptCategoryId);
+    created = await insertTransaction(ctx, t, null, t.categoryId);
   }
   if (!created.ok) return created;
   return ok({

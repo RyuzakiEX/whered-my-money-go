@@ -396,7 +396,12 @@ describe('restoreTransaction', () => {
       {
         kind: 'transfer',
         input,
-        recurringLink: { ruleId: ID, occurrenceOn: '2026-12-01' },
+        recurringLink: {
+          ruleId: ID,
+          occurrenceOn: '2026-12-01',
+          startOn: '2026-12-01',
+          frequency: 'monthly',
+        },
       },
     ]) {
       const result = await actions.restoreTransaction(bad);

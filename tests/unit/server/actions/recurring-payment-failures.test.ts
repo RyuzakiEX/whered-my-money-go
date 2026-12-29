@@ -84,7 +84,12 @@ const undo = {
     occurredOn: '2027-01-30',
     description: null,
   },
-  recurringLink: { ruleId: RULE, occurrenceOn: '2027-02-01' },
+  recurringLink: {
+    ruleId: RULE,
+    occurrenceOn: '2027-02-01',
+    startOn: '2026-08-01',
+    frequency: 'monthly',
+  },
 };
 const ruleRow = {
   id: RULE,
@@ -189,6 +194,22 @@ describe('recordRecurringPayment', () => {
     expect(updateTag).toHaveBeenCalledWith(tags.recurring('user-1'));
   });
 
+  it('sends the payment once more after a deadlock, and only once', async () => {
+    const deadlock = refused('40P01');
+    results = [rule, none, account, category, deadlock, paid];
+    expect(await actions.recordRecurringPayment(payment)).toEqual({
+      ok: true,
+      data: { id: SAVED },
+    });
+    expect(written()).toHaveLength(2);
+    expect(written()[1]).toEqual(written()[0]);
+
+    queries = [];
+    results = [rule, none, account, category, deadlock, deadlock, paid];
+    expect(await actions.recordRecurringPayment(payment)).toEqual(UNEXPECTED);
+    expect(written()).toHaveLength(2);
+  });
+
   it('answers not_found for a rule deleted before the write', async () => {
     results = [rule, none, account, category, changed, gone];
     expect(await actions.recordRecurringPayment(payment)).toEqual({
@@ -232,6 +253,24 @@ describe('an undo that settled a bill', () => {
       ok: true,
       data: { goalLinked: true, recurringLinked: true },
     });
+  });
+
+  // 1 February is an occurrence of each, but not the same bill.
+  it.each([
+    ['frequency', { frequency: 'quarterly' }],
+    ['start date', { start_on: '2026-09-01' }],
+  ])('comes back unlinked when the %s changed since', async (_n, change) => {
+    results = [
+      { data: { ...ruleRow, ...change }, error: null },
+      account,
+      category,
+      saved,
+    ];
+    expect(await actions.restoreTransaction(undo)).toEqual({
+      ok: true,
+      data: { goalLinked: true, recurringLinked: false },
+    });
+    expect(written().map((q) => q.table)).toEqual(['transactions']);
   });
 
   it('comes back unlinked when the rule changed type since', async () => {

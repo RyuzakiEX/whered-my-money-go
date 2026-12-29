@@ -466,8 +466,8 @@ schedule up to its end: the bill may have been paid all the same. If the
 schedule changes while a payment is being saved, the payment is refused, since
 it would settle a different bill. Editing the payment
 keeps the link. Deleting it brings the occurrence back, and undoing the delete
-settles it again, unless the rule is gone or that date is no longer on its
-schedule; the payment then comes back as an ordinary transaction, and the user
+settles it again, unless the rule is gone or its type or schedule changed
+meanwhile; the payment then comes back as an ordinary transaction, and the user
 is told.
 
 Date-proximity matching (`|actual.date − occurrence| <= 3 days`) was considered

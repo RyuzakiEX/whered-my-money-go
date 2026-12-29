@@ -328,7 +328,12 @@ describe('delete', () => {
               occurredOn: '2026-11-20',
               description: 'Lunch',
             },
-            recurringLink: { ruleId: BANK, occurrenceOn: '2026-12-01' },
+            recurringLink: {
+              ruleId: BANK,
+              occurrenceOn: '2026-12-01',
+              startOn: '2026-12-01',
+              frequency: 'monthly',
+            },
           },
         }),
       ),
