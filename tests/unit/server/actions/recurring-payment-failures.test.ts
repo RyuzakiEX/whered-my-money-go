@@ -35,6 +35,10 @@ function query(table: string): unknown {
     sent.values = values;
     return chain;
   };
+  chain['delete'] = () => {
+    sent.method = 'delete';
+    return chain;
+  };
   chain['single'] = next;
   chain['maybeSingle'] = next;
   chain['then'] = (resolve: (value: unknown) => unknown) =>
@@ -50,6 +54,7 @@ const updateTag = vi.fn();
 vi.mock('next/cache', () => ({ updateTag }));
 
 const actions = await import('@/lib/server/actions/transactions');
+const { RECURRING_MESSAGES } = await import('@/lib/validation/recurring');
 const { tags } = await import('@/lib/server/cache/tags');
 
 const RULE = '0b6f3a4e-8f1c-4c2a-9d3e-5a7b8c9d0e1f';
@@ -96,6 +101,11 @@ const refused = (code: string, message = 'x') => ({
   error: { code, message },
   status: 400,
 });
+const moved = {
+  data: { ...ruleRow, frequency: 'yearly', start_on: '2026-08-05' },
+  error: null,
+};
+const removed = { data: [{ id: SAVED }], error: null, status: 200 };
 const gone = { data: null, error: null };
 const UNEXPECTED = {
   ok: false,
@@ -122,14 +132,25 @@ describe("every query is limited to the session's user", () => {
     [
       'recordRecurringPayment',
       () => actions.recordRecurringPayment(payment),
-      [rule, none, account, category, saved],
-      ['recurring_transactions', 'transactions', 'accounts', 'categories'],
+      [rule, none, account, category, saved, rule],
+      [
+        'recurring_transactions',
+        'transactions',
+        'accounts',
+        'categories',
+        'recurring_transactions',
+      ],
     ],
     [
       'restoreTransaction',
       () => actions.restoreTransaction(undo),
-      [rule, account, category, saved],
-      ['recurring_transactions', 'accounts', 'categories'],
+      [rule, account, category, saved, rule],
+      [
+        'recurring_transactions',
+        'accounts',
+        'categories',
+        'recurring_transactions',
+      ],
     ],
   ])('%s', async (_name, run, script, expected) => {
     results = script;
@@ -176,6 +197,46 @@ describe('recordRecurringPayment', () => {
     });
   });
 
+  // Saved, but the rule was made yearly from another day in between. From here
+  // on the database locks its schedule, so this answer is final.
+  it('takes the payment back when the schedule moved during the save', async () => {
+    results = [rule, none, account, category, saved, moved, removed];
+    expect(await actions.recordRecurringPayment(payment)).toEqual({
+      ok: false,
+      error: {
+        kind: 'validation',
+        fields: { occurrenceOn: [RECURRING_MESSAGES.occurrenceUnknown] },
+      },
+    });
+    expect(queries.at(-1)).toEqual({
+      table: 'transactions',
+      method: 'delete',
+      filters: [
+        ['id', SAVED],
+        ['user_id', 'user-1'],
+      ],
+    });
+  });
+
+  it('never says nothing was saved when it cannot be taken back', async () => {
+    results = [rule, none, account, category, saved, moved, refused('XX000')];
+    expect(await actions.recordRecurringPayment(payment)).toEqual({
+      ok: false,
+      error: { kind: 'unconfirmed' },
+    });
+  });
+
+  it.each([
+    ['its rule is deleted', gone],
+    ['its rule cannot be read', refused('XX000')],
+  ])('stands when %s just after the save', async (_name, after) => {
+    results = [rule, none, account, category, saved, after];
+    expect(await actions.recordRecurringPayment(payment)).toEqual({
+      ok: true,
+      data: { id: SAVED },
+    });
+  });
+
   it.each([
     ['the rule', [refused('XX000')]],
     ['the earlier payments', [rule, refused('XX000')]],
@@ -214,6 +275,24 @@ describe('an undo that settled a bill', () => {
     expect(written()).toMatchObject([
       { values: { recurring_transaction_id: null } },
     ]);
+  });
+
+  it.each([
+    ['deletes the rule', [refused('42501'), gone]],
+    [
+      'changes its type',
+      [refused('23514', 'a expense cannot settle a recurring income')],
+    ],
+    ['moves its schedule', [saved, moved, removed]],
+  ])('comes back unlinked when another tab %s meanwhile', async (_n, race) => {
+    results = [rule, account, category, ...race, account, category, saved];
+    expect(await actions.restoreTransaction(undo)).toEqual({
+      ok: true,
+      data: { goalLinked: true, recurringLinked: false },
+    });
+    expect(written().at(-1)).toMatchObject({
+      values: { recurring_transaction_id: null, recurring_occurrence_on: null },
+    });
   });
 
   it('writes nothing when the rule cannot be read', async () => {

@@ -461,8 +461,10 @@ The payment gets its occurrence from the row the user recorded it from
 guessed. An ordinary transaction names no rule and suppresses nothing, even if
 it looks like the bill.
 
-A payment can be recorded for a paused or ended rule, as long as the date is
-one it fired on: the bill may have been paid all the same. Editing the payment
+A payment can be recorded for a paused or ended rule, for any date on its
+schedule up to its end: the bill may have been paid all the same. If the
+schedule changes while a payment is being saved, the payment is taken back and
+refused, since it would settle a different bill. Editing the payment
 keeps the link. Deleting it brings the occurrence back, and undoing the delete
 settles it again, unless the rule is gone or that date is no longer on its
 schedule; the payment then comes back as an ordinary transaction, and the user

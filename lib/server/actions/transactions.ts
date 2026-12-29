@@ -43,6 +43,7 @@ import {
   ok,
   outcomeUnknown,
   validationError,
+  type ActionError,
   type ActionResult,
 } from '@/lib/server/result';
 import { createServerSupabaseClient } from '@/lib/server/supabase/server';
@@ -356,7 +357,37 @@ async function insertTransaction(
     }
     return writeFailure(ctx, error, status, t, keptCategoryId);
   }
+  if (link !== null) {
+    const undone = await undoIfMoved(ctx, data.id, link);
+    if (undone) return undone;
+  }
   return succeeded(ctx, 'transaction.created', data.id);
+}
+
+/**
+ * Takes a payment back when its rule's schedule changed between the check and
+ * the save, since it would settle a different bill. Asked after the save
+ * because only then is the answer final: a paid rule keeps its schedule
+ * (recurring_schedule_locked_when_paid). Null when the payment stands, as it
+ * does when the rule is gone, which clears the link and leaves no bill.
+ */
+async function undoIfMoved(
+  ctx: Context,
+  id: string,
+  link: RecurringLink,
+): Promise<ActionResult<never> | null> {
+  const rule = await ownedRule(ctx, link.ruleId);
+  if ('failure' in rule || onSchedule(rule.value.schedule, link)) return null;
+  const { data, error } = await ctx.supabase
+    .from('transactions')
+    .delete()
+    .eq('id', id)
+    .eq('user_id', ctx.userId)
+    .select('id');
+  if (error || data.length === 0) {
+    return unconfirmed(ctx, error?.code ?? 'not_taken_back');
+  }
+  return fieldError('occurrenceOn', RECURRING_MESSAGES.occurrenceUnknown);
 }
 
 export async function createTransaction(
@@ -411,6 +442,13 @@ function isOccurrence(rule: RecurrenceRule, date: string): boolean {
   const on = toCalendarDate(date);
   return expandOccurrences(rule, on, on).length === 1;
 }
+
+/**
+ * Whether a payment's occurrence is still on its rule's schedule. Ignores the
+ * end date, which can move after a payment: the bill was paid all the same.
+ */
+const onSchedule = (rule: RecurrenceRule, link: RecurringLink) =>
+  isOccurrence({ ...rule, endOn: null }, link.occurrenceOn);
 
 /**
  * The refusal naming the payment that already settles this occurrence, or
@@ -759,6 +797,15 @@ export async function createTransfer(
   return ok({ transferGroupId, outId, inId });
 }
 
+/** Whether a linked insert was refused, and not saved, because of its rule. */
+function ruleLost(error: ActionError): boolean {
+  if (error.kind === 'not_found') return error.entity === 'recurring';
+  return (
+    error.kind === 'validation' &&
+    ('type' in error.fields || 'occurrenceOn' in error.fields)
+  );
+}
+
 /** Recreates one income or expense, with the occurrence it settled. */
 async function restoreSingle(
   input: unknown,
@@ -780,14 +827,18 @@ async function restoreSingle(
       if (rule.failure !== RULE_NOT_FOUND) return rule.failure;
     } else if (
       rule.value.type === t.type &&
-      // The end date may have moved since; the bill was paid all the same.
-      isOccurrence({ ...rule.value.schedule, endOn: null }, link.occurrenceOn)
+      onSchedule(rule.value.schedule, link)
     ) {
       kept = link;
       keptCategoryId = rule.value.categoryId;
     }
   }
-  const created = await insertTransaction(ctx, t, kept, keptCategoryId);
+  let created = await insertTransaction(ctx, t, kept, keptCategoryId);
+  if (!created.ok && kept !== null && ruleLost(created.error)) {
+    // The money moved whatever became of the rule, so the row comes back.
+    kept = null;
+    created = await insertTransaction(ctx, t, null, keptCategoryId);
+  }
   if (!created.ok) return created;
   return ok({
     id: created.data.id,
