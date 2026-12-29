@@ -53,7 +53,8 @@ export type ConflictReason =
   | 'period_closed'
   | 'recurring_limit'
   | 'recurring_paid'
-  | 'occurrence_recorded';
+  | 'occurrence_recorded'
+  | 'recurring_changed';
 
 const CONNECTION_LOST = /^(08[0-9A-Z]{3}|40003|57P0[1-3]|PGRST00\d)$/;
 const REFUSED = /^([0-9A-Z]{5}|PGRST\d+)$/;

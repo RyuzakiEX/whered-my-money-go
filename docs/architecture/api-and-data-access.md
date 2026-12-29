@@ -415,7 +415,8 @@ is `unconfirmed`.
 `message` names the earlier one. Sending it again with `confirmDuplicate` saves
 it, since a split payment is legitimate. A date the rule does not fire on is a
 `validation` error on `occurrenceOn`. Changing a linked payment's type, which
-the database refuses, is a `validation` error on `type`.
+the database refuses, is a `validation` error on `type`. `recurring_changed`:
+the rule was edited between the check and the save, so nothing was recorded.
 `restoreTransaction` returns `{ goalLinked, recurringLinked }`: the row is back,
 and each says whether the link it had came back with it.
 **M3-B03** added `{ kind: 'blocked'; reason: 'account_has_transactions';

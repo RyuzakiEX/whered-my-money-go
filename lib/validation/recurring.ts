@@ -62,6 +62,8 @@ export const RECURRING_MESSAGES = {
   occurrenceUnknown: "That isn't one of this recurring transaction's dates.",
   alreadyRecorded: (amount: string, date: string) =>
     `You already recorded ${amount} for this one on ${date}. Record another payment for it?`,
+  changedMeanwhile:
+    'This recurring transaction changed while you were saving, so nothing was recorded. Check its dates and try again.',
   // The delete confirmation (M8-F04).
   deleteKeepsPayments:
     'Transactions you already recorded stay. Only future ones stop showing up.',
