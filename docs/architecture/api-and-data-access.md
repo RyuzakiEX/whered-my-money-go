@@ -403,7 +403,8 @@ check before retrying.
 **M8-B07** added `EntityName` `'recurring'` and the conflict reason
 `recurring_paid`: `updateRecurring` refuses a new type, start date or frequency
 once a payment names the rule, and `message` points to ending it and starting a
-new one. The trigger decides, matched by its message text as above. Creating,
+new one. The trigger decides, matched by its message text as above.
+`recurring_limit` answers the row limit (`53400`). Creating,
 editing or resuming a rule on an archived account answers `account_archived`;
 pausing and deleting are allowed. A rule's write locks its account and category,
 so it can deadlock (`40P01`) with either being deleted. Postgres undoes the

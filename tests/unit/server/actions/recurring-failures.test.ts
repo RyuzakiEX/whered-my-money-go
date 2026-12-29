@@ -48,6 +48,7 @@ let today = '2027-01-15';
 vi.mock('@/lib/utils/today', () => ({ todayIn: () => today }));
 
 const actions = await import('@/lib/server/actions/recurring');
+const { RECURRING_MESSAGES } = await import('@/lib/validation/recurring');
 const { TRANSACTION_MESSAGES } = await import('@/lib/validation/transactions');
 
 const ID = '0b6f3a4e-8f1c-4c2a-9d3e-5a7b8c9d0e1f';
@@ -244,6 +245,28 @@ describe('when something changes between the re-check and the write', () => {
     expect(await actions.resumeRecurring({ id: ID })).toEqual(RULE_NOT_FOUND);
     expect(updateTag).not.toHaveBeenCalled();
   });
+});
+
+it('names the way out at the rule limit, and logs no error', async () => {
+  results = [
+    account,
+    category,
+    profile,
+    refused(
+      '53400',
+      'too many rows in recurring_transactions: the limit is 20',
+    ),
+  ];
+  expect(await actions.createRecurring(input)).toEqual({
+    ok: false,
+    error: {
+      kind: 'conflict',
+      reason: 'recurring_limit',
+      message: RECURRING_MESSAGES.limitReached,
+    },
+  });
+  expect(stderr).not.toHaveBeenCalled();
+  expect(updateTag).not.toHaveBeenCalled();
 });
 
 describe('an outage', () => {

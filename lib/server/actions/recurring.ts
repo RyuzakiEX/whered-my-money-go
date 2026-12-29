@@ -270,6 +270,14 @@ async function writeFailure(
   keptCategoryId: string | null = null,
 ): Promise<ActionResult<never>> {
   if (outcomeUnknown(error, status)) return unconfirmed(ctx, error.code);
+  // limit_rows_per_user: 200 rules, or 20 for a demo.
+  if (error.code === '53400') {
+    return fail({
+      kind: 'conflict',
+      reason: 'recurring_limit',
+      message: RECURRING_MESSAGES.limitReached,
+    });
+  }
   if (error.code === '23514' && error.message.includes('a paid rule keeps')) {
     return fail({
       kind: 'conflict',

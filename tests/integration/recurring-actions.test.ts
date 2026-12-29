@@ -363,6 +363,43 @@ describe('createRecurring', () => {
   });
 });
 
+describe('the rule limit', () => {
+  it('is refused by the database with the way out', async () => {
+    const full = await createUser();
+    const theirs = await account(full.id);
+    await must(
+      admin
+        .from('recurring_transactions')
+        .insert(
+          Array.from({ length: 200 }, () => ({
+            user_id: full.id,
+            account_id: theirs,
+            type: 'expense' as const,
+            amount_minor: 100,
+            currency: 'PHP',
+            frequency: 'monthly' as const,
+            start_on: '2026-08-31',
+          })),
+        )
+        .select('id'),
+    );
+    await signInAs(full.email);
+    expect(
+      await actions.createRecurring(
+        rent({ accountId: theirs, categoryId: null }),
+      ),
+    ).toEqual({
+      ok: false,
+      error: {
+        kind: 'conflict',
+        reason: 'recurring_limit',
+        message: RECURRING_MESSAGES.limitReached,
+      },
+    });
+    expect(await rulesOf(full.id)).toBe(200);
+  });
+});
+
 describe('updateRecurring', () => {
   it('replaces every field and recomputes the next date', async () => {
     const id = await created();
@@ -420,6 +457,21 @@ describe('updateRecurring', () => {
     expect(
       await actions.updateRecurring(rent({ id, categoryId: theirBills })),
     ).toEqual(notFound('category'));
+    expect(await ruleRow(id)).toEqual(before);
+  });
+
+  it('refuses to move a rule onto an archived account', async () => {
+    const id = await created();
+    const before = await ruleRow(id);
+    const archived = await account(owner.id, {
+      archived_at: '2026-12-01T00:00:00Z',
+    });
+    expect(
+      await actions.updateRecurring(rent({ id, accountId: archived })),
+    ).toMatchObject({
+      ok: false,
+      error: { kind: 'conflict', reason: 'account_archived' },
+    });
     expect(await ruleRow(id)).toEqual(before);
   });
 

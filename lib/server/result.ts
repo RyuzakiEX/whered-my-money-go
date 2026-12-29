@@ -51,6 +51,7 @@ export type ConflictReason =
   | 'default_category'
   | 'category_in_use'
   | 'period_closed'
+  | 'recurring_limit'
   | 'recurring_paid';
 
 const CONNECTION_LOST = /^(08[0-9A-Z]{3}|40003|57P0[1-3]|PGRST00\d)$/;

@@ -53,6 +53,8 @@ export const RECURRING_MESSAGES = {
     'That account is archived. Restore it, or pick another account for this recurring transaction.',
   paidScheduleLocked:
     "You've already recorded a payment for this, so its type, start date and frequency can't change. Give it an end date and start a new one instead.",
+  limitReached:
+    "That's as many recurring transactions as you can have. Delete one you no longer need to add another.",
   // The delete confirmation (M8-F04).
   deleteKeepsPayments:
     'Transactions you already recorded stay. Only future ones stop showing up.',
