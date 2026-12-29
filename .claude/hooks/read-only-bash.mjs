@@ -8,9 +8,10 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
+// No `cd`, and no `git -C` below: git runs programs named in a repository's
+// config, so it must only ever see this one.
 const READERS = new Set([
   'cat',
-  'cd',
   'grep',
   'head',
   'ls',
@@ -50,11 +51,11 @@ function parse(command) {
       else word += c;
       continue;
     }
-    if (c === '`' || (c === '$' && /[\w({'"@*#?!-]/.test(text[i + 1] ?? ''))) {
-      // "foo$" at the end of a double-quoted pattern expands to nothing.
-      if (!(c === '$' && quote === '"' && text[i + 1] === '"')) {
-        throw new Error('no substitutions or variables');
-      }
+    // Any live $ is refused, not only the known expansions: bash also has old
+    // forms such as $[...]. The exception is "foo$", where $ ends the string.
+    const literal = quote === '"' && text[i + 1] === '"';
+    if (c === '`' || (c === '$' && !literal)) {
+      throw new Error('no substitutions or variables; use single quotes');
     }
     if (c === '\\') {
       i += 1;
@@ -111,13 +112,12 @@ export function refusal(command) {
       return "sed only as: sed -n '10,20p' file";
     }
     if (name === 'git') {
-      const rest = args[0] === '-C' ? args.slice(2) : args;
-      if (!GIT_READERS.has(rest[0])) {
-        return `git ${rest[0] ?? ''} is not a read-only command`;
+      if (!GIT_READERS.has(args[0])) {
+        return `git ${args[0] ?? ''} is not a read-only command`;
       }
       // --output writes a file; git grep -O runs a program. Git also accepts
       // shortened long options.
-      if (rest.some((arg) => /^--(ou|op)|^-[^-].*O|^-O/.test(arg))) {
+      if (args.some((arg) => /^--(ou|op)|^-[^-].*O|^-O/.test(arg))) {
         return 'no git option that writes a file or opens a program';
       }
       continue;
