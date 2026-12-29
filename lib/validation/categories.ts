@@ -44,6 +44,8 @@ export const CATEGORY_MESSAGES = {
     `This category already has transactions, so it has to stay ${type}. Create a new category for the other type instead.`,
   typeLockedByBudget: (type: CategoryType) =>
     `This category has a budget, so it has to stay ${type}. Delete its budgets first, or create a new category for the other type.`,
+  typeLockedByRule: (type: CategoryType) =>
+    `A recurring ${type} uses this category, so it has to stay ${type}. Create a new category for the other type instead.`,
 } as const;
 
 const categoryFields = {

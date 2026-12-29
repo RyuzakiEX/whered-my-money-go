@@ -434,7 +434,7 @@ like anyone else. `supabase/tests/rls/demo_accounts_test.sql` proves it.
 | `profiles` | own | — | own | — | none |
 | `accounts` | own | own | own | own | none |
 | `categories` | own | own | own | own | none |
-| `transactions` | own | own | own | own | `account_id`, `category_id?` |
+| `transactions` | own | own | own | own | `account_id`, `category_id?`, `recurring_transaction_id?` |
 | `budgets` | own | own | own | own | `category_id` |
 | `goals` | own | own | own | own | `account_id?` |
 | `goal_contributions` | own | own | own | own | `goal_id`, `transaction_id?` |

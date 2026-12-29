@@ -355,6 +355,36 @@ describe('updateCategory', () => {
     expect(updateTag).not.toHaveBeenCalled();
   });
 
+  it('refuses to change the type of a category a recurring rule uses, saying so', async () => {
+    const id = await category(owner.id, 'Rent rule');
+    const { error } = await admin.from('recurring_transactions').insert({
+      user_id: owner.id,
+      account_id: wallet,
+      category_id: id,
+      type: 'expense',
+      amount_minor: 1_500_000,
+      currency: 'PHP',
+      frequency: 'monthly',
+      start_on: '2026-12-01',
+    });
+    if (error) throw error;
+    const result = await actions.updateCategory({
+      id,
+      name: 'Rent rule',
+      type: 'income',
+      icon: 'tag',
+    });
+    expect(result).toEqual({
+      ok: false,
+      error: {
+        kind: 'conflict',
+        reason: 'category_in_use',
+        message: CATEGORY_MESSAGES.typeLockedByRule('expense'),
+      },
+    });
+    expect((await categoryRow(id))?.type).toBe('expense');
+  });
+
   it('still renames a category in use when the type stays', async () => {
     const id = await category(owner.id, 'Hobbies');
     await expenseUnder(owner.id, wallet, id);
