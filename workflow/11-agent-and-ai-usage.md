@@ -100,6 +100,43 @@ Look for:
 - **Docs describing intent rather than behaviour.** A doc confidently describing
   code that was never written is worse than no doc — it will be trusted.
 
+## Commands and agents
+
+One command runs the workflow. It finds the stage and does the next step:
+
+| You type | It does |
+|---|---|
+| `/milestone <requirements>` | Plans a milestone and writes its backlog, once you approve |
+| `/milestone M8` | Builds the next unfinished task, up to its PR |
+| `/milestone M8-B07` | Builds that task |
+| `/milestone M8`, with every task merged | Checks the milestone against its exit criteria |
+
+You approve each plan, approve the push, and review and merge the PR. Then run
+the same command again in a new session.
+
+Building a task follows [`/task`](../.claude/commands/task.md), which has the
+work checked before the PR:
+
+| Question | Checked by |
+|---|---|
+| Does it meet the spec? | `spec-checker` agent, read-only |
+| Is it correct? | `/code-review` |
+| Would the tests notice a bug? | `test-verifier` agent |
+
+Checkers report and the main session fixes, for at most two rounds before it
+comes to you. It cannot dismiss a finding on its own: disputed ones are yours to
+decide before the push.
+[The rules](../.claude/commands/task.md#when-a-check-finds-something).
+
+**Planning and building stay in one session; checking does not.** An agent knows
+only what its prompt says and returns only a summary. Handing a plan to a
+separate implementer loses the reasons behind it, while a checker is better
+without them: it reads the code and the requirement, not the author's argument.
+So there is no planner or implementer agent.
+
+Start each task in a fresh session. The backlog row and the docs are the
+handoff. If a new session cannot build the task from them, fix the row.
+
 ## Prompting that works here
 
 The docs are the leverage. `/docs` exists partly so AI has a specification to

@@ -71,3 +71,9 @@ Desktop.ini
 # Misc
 .cache/
 tmp/
+
+# Claude Code: personal and temporary files. Commands, agents and hooks are
+# committed.
+.claude/settings.local.json
+.claude/worktrees/
+CLAUDE.local.md
