@@ -19,14 +19,23 @@ const getClaims = vi.fn();
 let results: { data: unknown; error: unknown; status?: number }[] = [];
 /** Every write the action sent, in order, with its values. */
 let writes: { method: string; values: unknown }[] = [];
+/** Every query: its table, what it does, and what it is filtered by. */
+let queries: { table: string; method: string; filters: unknown[][] }[] = [];
 
-function query(): unknown {
+function query(table: string): unknown {
+  const sent = { table, method: 'read', filters: [] as unknown[][] };
+  queries.push(sent);
   const next = () =>
     Promise.resolve(results.shift() ?? { data: null, error: null });
   const chain: Record<string, unknown> = {};
-  for (const method of ['select', 'eq']) chain[method] = () => chain;
+  chain['select'] = () => chain;
+  chain['eq'] = (...filter: unknown[]) => {
+    sent.filters.push(filter);
+    return chain;
+  };
   for (const method of ['insert', 'update', 'delete']) {
     chain[method] = (values: unknown) => {
+      sent.method = method;
       writes.push({ method, values });
       return chain;
     };
@@ -40,7 +49,7 @@ function query(): unknown {
 
 vi.mock('@/lib/server/supabase/server', () => ({
   createServerSupabaseClient: () =>
-    Promise.resolve({ auth: { getClaims }, from: () => query() }),
+    Promise.resolve({ auth: { getClaims }, from: query }),
 }));
 const updateTag = vi.fn();
 vi.mock('next/cache', () => ({ updateTag }));
@@ -104,6 +113,7 @@ beforeEach(() => {
   });
   results = [];
   writes = [];
+  queries = [];
   today = '2027-01-15';
   updateTag.mockClear();
   stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -111,6 +121,71 @@ beforeEach(() => {
 });
 
 const logged = () => stderr.mock.calls.map(([line]) => String(line)).join('\n');
+
+/**
+ * The second layer: RLS hides another user's rows from the integration tests
+ * whether or not the action filters, so only this notices a missing filter.
+ */
+describe("every query is limited to the session's user", () => {
+  it.each([
+    [
+      'createRecurring',
+      () => actions.createRecurring(input),
+      [account, category, profile, saved],
+      ['accounts read', 'categories read', 'profiles read'],
+    ],
+    [
+      'updateRecurring',
+      () => actions.updateRecurring({ id: ID, ...input }),
+      [rule, account, category, profile, changed],
+      [
+        'recurring_transactions read',
+        'accounts read',
+        'categories read',
+        'profiles read',
+        'recurring_transactions update',
+      ],
+    ],
+    [
+      'pauseRecurring',
+      () => actions.pauseRecurring({ id: ID }),
+      [changed],
+      ['recurring_transactions update'],
+    ],
+    [
+      'resumeRecurring',
+      () => actions.resumeRecurring({ id: ID }),
+      [rule, account, profile, changed],
+      [
+        'recurring_transactions read',
+        'accounts read',
+        'profiles read',
+        'recurring_transactions update',
+      ],
+    ],
+    [
+      'deleteRecurring',
+      () => actions.deleteRecurring({ id: ID }),
+      [changed],
+      ['recurring_transactions delete'],
+    ],
+  ])('%s', async (_name, run, script, expected) => {
+    results = script;
+    expect(await run()).toMatchObject({ ok: true });
+    // An insert has no filter: it carries the user instead.
+    const filtered = queries.filter(({ method }) => method !== 'insert');
+    expect(filtered.map((q) => `${q.table} ${q.method}`)).toEqual(expected);
+    for (const { table, filters } of filtered) {
+      const owner = table === 'profiles' ? 'id' : 'user_id';
+      expect(filters).toContainEqual([owner, 'user-1']);
+    }
+    for (const { method, values } of writes) {
+      if (method === 'insert') {
+        expect(values).toMatchObject({ user_id: 'user-1' });
+      }
+    }
+  });
+});
 
 describe('a deadlock', () => {
   it.each([

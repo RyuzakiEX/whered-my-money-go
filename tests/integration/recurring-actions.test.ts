@@ -563,6 +563,13 @@ describe('pauseRecurring and resumeRecurring', () => {
     expect(await projected()).toEqual(['2027-01-20']);
   });
 
+  it('gives a rule that has ended no next date when it resumes', async () => {
+    const id = await created({ endOn: '2026-12-31' });
+    await actions.pauseRecurring({ id });
+    expect(await actions.resumeRecurring({ id })).toMatchObject({ ok: true });
+    expect(await ruleRow(id)).toMatchObject({ is_active: true, next_on: null });
+  });
+
   it('pauses, but does not resume, a rule on an archived account', async () => {
     const closing = await account(owner.id);
     const id = await created({ accountId: closing });
