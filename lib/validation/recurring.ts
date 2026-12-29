@@ -48,6 +48,14 @@ export const RECURRING_MESSAGES = {
     'Enter a real end date between 2000 and 2099, or leave it empty if it keeps going.',
   endBeforeStart: "The end date can't be before the start date.",
   idInvalid: "We couldn't find that recurring transaction.",
+  // Server-side checks (M8-B07): they need the account's or a payment's row.
+  accountArchived:
+    'That account is archived. Restore it, or pick another account for this recurring transaction.',
+  paidScheduleLocked:
+    "You've already recorded a payment for this, so its type, start date and frequency can't change. Give it an end date and start a new one instead.",
+  // The delete confirmation (M8-F04).
+  deleteKeepsPayments:
+    'Transactions you already recorded stay. Only future ones stop showing up.',
 } as const;
 
 /** How often a rule repeats, for the form and for the row mapper. */

@@ -400,6 +400,15 @@ decides it: no HTTP answer, or an error code that is neither a SQLSTATE nor a
 PostgREST code. The money writes (transactions, transfers, goal contributions)
 return it instead of claiming nothing was saved, and the form asks the user to
 check before retrying.
+**M8-B07** added `EntityName` `'recurring'` and the conflict reason
+`recurring_paid`: `updateRecurring` refuses a new type, start date or frequency
+once a payment names the rule, and `message` points to ending it and starting a
+new one. The trigger decides, matched by its message text as above. Creating,
+editing or resuming a rule on an archived account answers `account_archived`;
+pausing and deleting are allowed. A rule's write locks its account and category,
+so it can deadlock (`40P01`) with either being deleted. Postgres undoes the
+write, so the action sends it once more; a lost answer is never sent again and
+is `unconfirmed`.
 **M3-B03** added `{ kind: 'blocked'; reason: 'account_has_transactions';
 transactionCount; suggestion: 'archive' }`. `deleteAccount` returns it when the
 `on delete restrict` foreign key refuses the delete (`23503`). The refusal wrote

@@ -42,7 +42,7 @@ export type ActionError =
 
 /** What a `not_found` was looking for. Grows with each aggregate's actions. */
 export type EntityName =
-  'account' | 'budget' | 'category' | 'goal' | 'transaction';
+  'account' | 'budget' | 'category' | 'goal' | 'recurring' | 'transaction';
 
 /** Why a `conflict` refused a change. Grows with each aggregate's actions. */
 export type ConflictReason =
@@ -50,7 +50,8 @@ export type ConflictReason =
   | 'transfer_leg'
   | 'default_category'
   | 'category_in_use'
-  | 'period_closed';
+  | 'period_closed'
+  | 'recurring_paid';
 
 const CONNECTION_LOST = /^(08[0-9A-Z]{3}|40003|57P0[1-3]|PGRST00\d)$/;
 const REFUSED = /^([0-9A-Z]{5}|PGRST\d+)$/;
