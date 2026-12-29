@@ -11,6 +11,9 @@ trusted for ownership.
 
 ## The task workflow
 
+`/milestone` runs this workflow, from requirements to a checked milestone
+([how](workflow/11-agent-and-ai-usage.md#commands-and-agents)).
+
 Every task follows three phases. **Do not skip to phase 2.**
 
 ### Phase 1 — Plan
@@ -73,7 +76,10 @@ acceptance criteria in the same PR**, so the doc never contradicts the code.
    npm audit --audit-level=high --omit=dev
    ```
 
-6. **Check every acceptance criterion** and record PASS / FAIL / PARTIAL with a
+6. **Have the work checked by agents that did not write it** before the PR:
+   `spec-checker` and `/code-review`, then `test-verifier`. The order and the
+   exceptions are in [/task](.claude/commands/task.md).
+7. **Check every acceptance criterion** and record PASS / FAIL / PARTIAL with a
    reason. A criterion you chose not to meet is a PARTIAL with an explanation,
    not an omission.
 
