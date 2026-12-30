@@ -650,6 +650,29 @@ describe('getSafeToSpendInput', () => {
       expect(term('upcomingExpenses')).toBe(0);
       expect(term('expectedIncome')).toBe(70_000);
     });
+
+    // A refund onto a card. As a debt payment it would fail the whole figure.
+    it('counts recurring income on a card as income', async () => {
+      const user = await newUser();
+      const card = await user.account('Card', 0, { type: 'credit_card' });
+      await rule(user.id, card, { type: 'income', amount_minor: 5_000 });
+
+      const { term } = await read();
+      expect(term('expectedIncome')).toBe(5_000);
+      expect(term('debtPayments')).toBe(0);
+    });
+
+    it("never counts a second user's rule", async () => {
+      const owner = await newUser();
+      await rule(owner.id, await owner.account('Bank', 0));
+      expect((await read()).term('upcomingExpenses')).toBe(1_500_000);
+
+      const stranger = await newUser();
+      await stranger.account('Mine', 100);
+      const { input, result } = await read();
+      expect(input.scheduled).toEqual([]);
+      expect(result.totalMinor).toBe(100);
+    });
   });
 
   it('takes the same number of round trips however much the user owns', async () => {
