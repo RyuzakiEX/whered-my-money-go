@@ -11,6 +11,7 @@ const {
   revalidateForGoalContribution,
   revalidateForCategoryChange,
   revalidateForProfileChange,
+  revalidateForRecurringChange,
   revalidateForTransferCreation,
   revalidateForTransactionChange,
 } = await import('@/lib/server/cache/revalidate');
@@ -149,7 +150,20 @@ const GOAL_CONTRIBUTION_ROW = [
   'timeline',
 ] as const;
 
+/** "Create / update / pause / delete recurring" (M8-B07), written out. */
+const RECURRING_CHANGE_ROW = [
+  'recurring',
+  'dashboard',
+  'sts',
+  'timeline',
+] as const;
+
 describe.each([
+  [
+    'revalidateForRecurringChange',
+    revalidateForRecurringChange,
+    RECURRING_CHANGE_ROW,
+  ],
   ['revalidateForGoalChange', revalidateForGoalChange, GOAL_CHANGE_ROW],
   [
     'revalidateForGoalContribution',

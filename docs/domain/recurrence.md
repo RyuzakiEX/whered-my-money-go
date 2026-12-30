@@ -255,6 +255,9 @@ days?"), never as the sequence state:
   those two plus `k`.
 - `next_on` is recomputed as `firstOccurrenceOnOrAfter(rule, today)` whenever
   it is read for scheduling, and may be stale without causing wrong output.
+  Creating, editing and resuming a rule write it the same way, from the user's
+  own today; pausing clears it. Nothing the client sends can set it, and
+  resuming does not make up the occurrences missed while paused.
 - **Never advance `next_on` by mutating it.** That is the anchor-loss bug in
   database form, and it is worse there because it is *persisted* — the anchor
   is gone and cannot be recovered.
