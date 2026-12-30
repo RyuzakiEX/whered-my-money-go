@@ -2,6 +2,8 @@
 -- caller's own rule, and only while its schedule is the one given.
 begin;
 \ir helpers.psql
+-- Shows which lock a row holds. Rolled back with everything else here.
+create extension pgrowlocks with schema extensions;
 
 create function tests.pay_account_a() returns uuid language sql immutable
   as $$ select 'a0000000-0000-4000-8000-0000000009a1'::uuid $$;
@@ -34,7 +36,7 @@ values
   (tests.pay_rule_a(), tests.user_a(), tests.pay_account_a(),
    'expense', 100, 'PHP', 'weekly', '2026-09-07');
 
-select plan(13);
+select plan(14);
 
 select ok(
   not has_function_privilege('anon',
@@ -63,6 +65,16 @@ select is((select count(*) from public.transactions), 0::bigint,
   'payment: no refusal wrote anything');
 
 select lives_ok(tests.pay(), 'payment: recorded against the caller''s own rule');
+-- The payment's own trigger takes a share lock, which two payments can hold at
+-- once. Only this one makes a second payment, or a new schedule, wait.
+select tests.reset_role();
+select ok(
+  (select 'No Key Update' = any (l.modes) or 'For No Key Update' = any (l.modes)
+     from extensions.pgrowlocks('public.recurring_transactions') l
+     join public.recurring_transactions r on r.ctid = l.locked_row
+    where r.id = tests.pay_rule_a()),
+  'payment: holds the rule until it commits, alone');
+select tests.authenticate_as(tests.user_a());
 select results_eq(
   $$ select user_id, recurring_transaction_id, recurring_occurrence_on, occurred_on
        from public.transactions $$,
