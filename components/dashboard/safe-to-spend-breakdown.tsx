@@ -50,7 +50,7 @@ function hrefOf(item: SafeToSpendContribution): string {
       return item.date
         ? transactionHref(item.sourceId, item.date)
         : '/transactions';
-    // Recurring rules arrive with M8, on the timeline.
+    // The timeline until M8-F04 gives rules a page of their own.
     case 'recurring':
       return '/timeline';
   }
@@ -199,7 +199,8 @@ function TermRows({
       {hasItems ? (
         <tbody id={rowsId} hidden={!open}>
           {term.contributions.map((item) => (
-            <tr key={`${item.sourceKind}-${item.sourceId}`}>
+            // The date too: a weekly rule has several lines under one id.
+            <tr key={`${item.sourceKind}-${item.sourceId}-${item.date ?? ''}`}>
               <th scope="row" className="pl-4 text-left font-normal">
                 <Link
                   href={hrefOf(item)}

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SafeToSpendBreakdown } from '@/components/dashboard/safe-to-spend-breakdown';
 import type { SafeToSpendResult } from '@/lib/core/safe-to-spend';
@@ -161,5 +161,41 @@ describe('SafeToSpendBreakdown', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('table')).toBeNull();
     expect(document.activeElement?.textContent).toContain('worked out');
+  });
+
+  it('lists every occurrence of one rule, each with its date', async () => {
+    const errors = vi.spyOn(console, 'error').mockReturnValue(undefined);
+    const user = userEvent.setup();
+    const weekly = ['2026-09-14', '2026-09-21'].map((date) => ({
+      sourceKind: 'recurring' as const,
+      sourceId: 'gym',
+      label: 'Gym',
+      amountMinor: 50_000,
+      date,
+    }));
+    render(
+      <SafeToSpendBreakdown
+        convertedAt={null}
+        result={{
+          ...SPEC_S9,
+          terms: SPEC_S9.terms.map((term) =>
+            term.key === 'upcomingExpenses'
+              ? { ...term, contributions: weekly }
+              : term,
+          ),
+        }}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: /worked out/ }));
+    await user.click(screen.getByRole('button', { name: /Upcoming expenses/ }));
+    const links = screen.getAllByRole('link', { name: /Gym/ });
+    expect(links.map((link) => plain(link.textContent))).toEqual([
+      'GymSeptember 14',
+      'GymSeptember 21',
+    ]);
+    expect(links[0]?.getAttribute('href')).toBe('/timeline');
+    // React warns about two rows with one key.
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
   });
 });

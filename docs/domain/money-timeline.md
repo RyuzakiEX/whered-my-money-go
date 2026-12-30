@@ -331,7 +331,7 @@ math rather than in a component.
 | Two events, same date, same amount, opposite direction | Income sorts first | Balance rises then falls; no phantom dip |
 | Two events, same id | **Throws** `InvalidTimelineInputError` | See [ordering](#deterministic-ordering): dedupe upstream is broken, and the bill would count twice |
 | Amount of zero or less | **Throws** `InvalidTimelineInputError` | The sign lives in `direction`; a negative bill would add money |
-| Recurring occurrence due exactly `today`, no matching actual (V2) | Included | Horizon inclusive at both ends |
+| Recurring occurrence due exactly `today`, no matching actual | Included | Horizon inclusive at both ends |
 | Transaction dated exactly `today` | **Not** an event; already in the opening balance | It is actual (`occurred_on <= today`); as an event it would count twice |
 | Event dated exactly `today + horizonDays` | Included | Same |
 | Event outside the horizon | Excluded before the fold | — |

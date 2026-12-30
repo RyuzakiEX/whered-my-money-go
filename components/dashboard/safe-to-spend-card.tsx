@@ -161,28 +161,32 @@ function Body({ state }: { state: DashboardSafeToSpend }) {
 /**
  * Bad news always comes with something to do about it, said once and without
  * alarm. The link opens the scheduled rows themselves when there are some, or
- * the goals when savings are what is set aside; it moves to the timeline when M8-F01 builds that page.
+ * the goals when savings are what is set aside. A recurring bill is in neither
+ * place, so with one counted the card points to the breakdown, which has them
+ * all. The link moves to the timeline when M8-F01 builds that page.
  */
 function NextStep({ result }: { result: SafeToSpendResult }) {
   const { from, to } = result.horizon;
-  const hasUpcoming = result.terms.some(
-    (term) =>
-      (term.key === 'upcomingExpenses' || term.key === 'debtPayments') &&
-      term.contributions.length > 0,
-  );
-  const savesForGoals = result.terms.some(
-    (term) => term.key === 'plannedSavings' && term.contributions.length > 0,
-  );
+  const bills = result.terms
+    .filter(({ key }) => key === 'upcomingExpenses' || key === 'debtPayments')
+    .flatMap((term) => term.contributions);
+  const hasRecurring = bills.some((item) => item.sourceKind === 'recurring');
+  const hasScheduled = bills.length > 0 && !hasRecurring;
+  const savesForGoals =
+    !hasRecurring &&
+    result.terms.some(
+      (term) => term.key === 'plannedSavings' && term.contributions.length > 0,
+    );
   return (
     <div className="flex flex-col">
       <p>
-        {hasUpcoming
+        {hasScheduled
           ? 'Take a look at what’s scheduled, in case something can wait.'
           : savesForGoals
             ? 'Part of this is set aside for your goals. A goal’s amount or date can change.'
             : 'Open the breakdown to see what’s counted.'}
       </p>
-      {hasUpcoming ? (
+      {hasScheduled ? (
         <Link
           href={`/transactions${filtersToSearch({ range: 'custom', from: addDays(from, 1), to })}`}
           className={LINK}

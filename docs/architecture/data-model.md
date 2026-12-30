@@ -825,7 +825,10 @@ M7-B04. The same shape of function again, for Safe to Spend: it takes
   again, and does not count the rest as saved
   (`20261218090000_count_only_moved_contributions.sql`).
 
-**Future-dated transactions stand in for the V2 recurrence engine.**
+**Recurring rules are not in it.** Safe to Spend reads those from
+[`timeline_schedule`](#timeline_schedule--what-the-money-timeline-is-built-from)
+(M8-B10).
+
 `account_balances` counts `occurred_on <= today` and this counts
 `occurred_on > today`, so a row is on exactly one side
 ([safe-to-spend.md](../domain/safe-to-spend.md#the-mvp-degradation-path)).

@@ -507,23 +507,45 @@ describe('getTimeline', () => {
       exclude_from_safe_to_spend: true,
     });
     await user.transfer(bank, fund, 70_000);
+    // Every way a rule reaches, or must not reach, both figures.
+    const card = await user.account('Visa', 0, { type: 'credit_card' });
+    await user.rule(card, 'expense', 25_000, '2026-01-21');
+    await user.rule(bank, 'expense', 1_000, day(9), { frequency: 'weekly' });
+    await user.rule(fund, 'expense', 999_999, day(14));
+    await user.rule(bank, 'expense', 999_999, day(14), { is_active: false });
+    const gym = await user.rule(bank, 'expense', 200_000, '2026-01-18');
+    await user.transaction(bank, 'expense', 210_000, day(10), {
+      recurring_transaction_id: gym,
+      recurring_occurrence_on: day(18),
+    });
 
     const view = await getSafeToSpendInput();
     if (!view) throw new Error('no view');
     const sts = computeSafeToSpend(view.input);
     const term = (key: string) =>
       sts.terms.find((t) => t.key === key)?.totalMinor ?? NaN;
-    // Rules reach Safe to Spend in M8-B10; until then it knows only rows.
-    const { events, result } = await read(30, { kinds: ['scheduled'] });
+    const { events, result } = await read(30);
+    const inMonth = events.filter((e) => e.date <= endOfMonth(TODAY));
     const total = (direction: 'in' | 'out') =>
-      events
-        .filter((e) => e.direction === direction && e.date <= endOfMonth(TODAY))
+      inMonth
+        .filter((e) => e.direction === direction)
         .reduce((sum, e) => sum + e.amountMinor, 0);
 
     expect(result.openingBalanceMinor).toBe(term('currentBalance'));
     expect(total('in')).toBe(term('expectedIncome'));
     expect(total('out')).toBe(term('upcomingExpenses') + term('debtPayments'));
-    expect(total('out')).toBe(920_000);
+
+    // Salary by rule, and one freelance payment.
+    expect(total('in')).toBe(3_500_000 + 1_200_000);
+    // The scheduled card payment and the rule on a card.
+    expect(term('debtPayments')).toBe(850_000 + 25_000);
+    const weeks = Array.from({ length: 4 }, (_, k) => ahead(7 * k)).filter(
+      (date) => date <= endOfMonth(TODAY),
+    ).length;
+    // Rent, internet, the transfer to the fund, the gym as it was paid.
+    expect(term('upcomingExpenses')).toBe(
+      1_500_000 + 180_000 + 70_000 + 210_000 + weeks * 1_000,
+    );
   });
 
   it('takes the same number of round trips however much the user owns', async () => {

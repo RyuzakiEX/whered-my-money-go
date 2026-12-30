@@ -4,9 +4,9 @@
 //
 // Everything computeSafeToSpend needs, from a fixed set of round trips that
 // runs in parallel once today is known: the profile, the accounts with their
-// balances, the goals (readGoals' three), and one safe_to_spend_schedule call.
-// The count does not grow with accounts, goals or transactions, and the
-// profile and the goals are shared with the rest of the page through React's
+// balances, the goals (readGoals' three), one safe_to_spend_schedule call, and
+// one timeline_schedule call for the recurring rules (M8-B10). The count does
+// not grow with accounts, goals, rules or transactions, and the profile and the goals are shared with the rest of the page through React's
 // cache(). RLS scopes every read to the session's user.
 //
 // SQL selects; lib/core judges (ADR-0003). Amounts in a currency other than
@@ -19,10 +19,12 @@
 
 import { cache } from 'react';
 
+import { toCalendarDate } from '@/lib/core/dates/calendar-date';
 import { presetRange } from '@/lib/core/dates/date-range';
 import { computePlannedSavings } from '@/lib/core/goals';
 import { sumMinor } from '@/lib/core/money/arithmetic';
 import { convertItems } from '@/lib/core/money/convert';
+import { upcomingOccurrences } from '@/lib/core/recurrence';
 import {
   computeSafeToSpend,
   type SafeToSpendInput,
@@ -30,6 +32,7 @@ import {
 } from '@/lib/core/safe-to-spend';
 import type { Account } from '@/lib/core/types';
 import { toSafeToSpendSchedule } from '@/lib/server/mappers/safe-to-spend';
+import { toTimelineSchedule } from '@/lib/server/mappers/timeline';
 import { listAccounts } from '@/lib/server/queries/accounts';
 import { ratesFor } from '@/lib/server/queries/exchange-rates';
 import { readGoals } from '@/lib/server/queries/goals';
@@ -80,11 +83,11 @@ export async function getSafeToSpendInput(): Promise<SafeToSpendInputView | null
   const { currency } = profile;
 
   // The user's calendar, not UTC's: both ends of the horizon come from it.
-  const today = todayIn(profile.timezone);
+  const today = toCalendarDate(todayIn(profile.timezone), 'today');
   const period = presetRange('this-month', today);
 
   const supabase = await createServerSupabaseClient();
-  const [accounts, goalReads, schedule] = await Promise.all([
+  const [accounts, goalReads, schedule, recurring] = await Promise.all([
     listAccounts(),
     readGoals(),
     supabase.rpc('safe_to_spend_schedule', {
@@ -92,16 +95,48 @@ export async function getSafeToSpendInput(): Promise<SafeToSpendInputView | null
       p_period_start: period.from,
       p_period_end: period.to,
     }),
+    supabase.rpc('timeline_schedule', { p_today: today, p_until: period.to }),
   ]);
   if (schedule.error) {
     throw new Error(
       `safe to spend schedule read failed: ${schedule.error.code}`,
     );
   }
-  const { scheduled, receivedIncome, contributions } = toSafeToSpendSchedule(
+  if (recurring.error) {
+    throw new Error(
+      `safe to spend recurring read failed: ${recurring.error.code}`,
+    );
+  }
+  const { receivedIncome, contributions, ...schedules } = toSafeToSpendSchedule(
     schedule.data,
     today,
   );
+
+  // Only the rules and their payments: the scheduled rows of this read stop at
+  // 500, and the ones above do not.
+  const { rules, payments } = toTimelineSchedule(recurring.data);
+  const cards = new Set(
+    accounts.filter((a) => a.type === 'credit_card').map((a) => a.id),
+  );
+  const scheduled = [
+    ...schedules.scheduled,
+    ...upcomingOccurrences(
+      rules,
+      payments,
+      today,
+      toCalendarDate(period.to),
+    ).map(({ rule, date }) => ({
+      id: rule.id,
+      label: rule.label,
+      date,
+      amountMinor: rule.amountMinor,
+      currency: rule.currency,
+      direction: rule.direction,
+      // As scheduled_movements decides it for a scheduled expense.
+      isDebtPayment: rule.direction === 'out' && cards.has(rule.accountId),
+      sourceKind: 'recurring' as const,
+    })),
+  ];
 
   // Each goal is reserved in its own currency, then the line is converted.
   // Lines of zero go: an inactive goal must not cost a rate lookup.

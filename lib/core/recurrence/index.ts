@@ -19,3 +19,4 @@ export {
   type Frequency,
   type RecurrenceRule,
 } from './types';
+export { upcomingOccurrences, type UpcomingOccurrence } from './upcoming';
