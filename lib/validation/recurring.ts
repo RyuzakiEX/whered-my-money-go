@@ -21,7 +21,10 @@ import { toCalendarDate } from '@/lib/core/dates/calendar-date';
 import { FREQUENCIES, type Frequency } from '@/lib/core/recurrence';
 import type { Database } from '@/types/database';
 
-import { isCalendarDateInRange } from '@/lib/validation/calendar-date';
+import {
+  calendarDate,
+  isCalendarDateInRange,
+} from '@/lib/validation/calendar-date';
 import type { SameSet } from '@/lib/validation/same-set';
 import {
   incomeOrExpenseFields,
@@ -55,6 +58,12 @@ export const RECURRING_MESSAGES = {
     "You've already recorded a payment for this, so its type, start date and frequency can't change. Give it an end date and start a new one instead.",
   limitReached:
     "That's as many recurring transactions as you can have. Delete one you no longer need to add another.",
+  // Recording a payment (M8-B09).
+  occurrenceUnknown: "That isn't one of this recurring transaction's dates.",
+  alreadyRecorded: (amount: string, date: string) =>
+    `You already recorded ${amount} for this one on ${date}. Record another payment for it?`,
+  changedMeanwhile:
+    'This recurring transaction changed while you were saving, so nothing was recorded. Check its dates and try again.',
   // The delete confirmation (M8-F04).
   deleteKeepsPayments:
     'Transactions you already recorded stay. Only future ones stop showing up.',
@@ -126,8 +135,27 @@ export const updateRecurringSchema = withAmountMinor(
 /** Pause, resume and delete name a rule and nothing else. */
 export const recurringIdSchema = z.strictObject({ id: recurringId });
 
+/**
+ * A payment against one of a rule's occurrences (M8-B09). Its type and
+ * category are the rule's, so a submitted one is an error.
+ */
+export const recordPaymentSchema = withAmountMinor(
+  z.strictObject({
+    ruleId: recurringId,
+    /** The occurrence it settles; `occurredOn` is the day the money moved. */
+    occurrenceOn: calendarDate(RECURRING_MESSAGES.occurrenceUnknown).transform(
+      (date) => toCalendarDate(date),
+    ),
+    accountId: incomeOrExpenseFields.accountId,
+    ...movementFields,
+    /** Set once the user has been shown the earlier payment. */
+    confirmDuplicate: z.boolean().default(false),
+  }),
+);
+
 export type CreateRecurringInput = z.input<typeof createRecurringSchema>;
 export type CreateRecurring = z.output<typeof createRecurringSchema>;
 export type UpdateRecurringInput = z.input<typeof updateRecurringSchema>;
 export type UpdateRecurring = z.output<typeof updateRecurringSchema>;
 export type RecurringIdInput = z.input<typeof recurringIdSchema>;
+export type RecordPaymentInput = z.input<typeof recordPaymentSchema>;

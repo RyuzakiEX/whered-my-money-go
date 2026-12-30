@@ -381,7 +381,10 @@ describe('restoreTransaction', () => {
     ];
     expect(
       await actions.restoreTransaction({ kind: 'single', input, goalLinks }),
-    ).toEqual({ ok: true, data: { goalLinked: false } });
+    ).toEqual({
+      ok: true,
+      data: { goalLinked: false, recurringLinked: true },
+    });
     expect(writes).toEqual(['insert', 'update']);
   });
 
@@ -389,6 +392,17 @@ describe('restoreTransaction', () => {
     for (const bad of [
       { kind: 'single', input, goalLinks, user_id: 'x' },
       { kind: 'single', input, goalLinks: Array(3).fill(goalLinks[0]) },
+      // A transfer settles no bill.
+      {
+        kind: 'transfer',
+        input,
+        recurringLink: {
+          ruleId: ID,
+          occurrenceOn: '2026-12-01',
+          startOn: '2026-12-01',
+          frequency: 'monthly',
+        },
+      },
     ]) {
       const result = await actions.restoreTransaction(bad);
       expect(result).toMatchObject({ error: { kind: 'validation' } });

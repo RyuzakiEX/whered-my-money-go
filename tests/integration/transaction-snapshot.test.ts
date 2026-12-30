@@ -256,7 +256,7 @@ describe('restoreTransaction', () => {
 
       expect(await actions.restoreTransaction(snapshot)).toEqual({
         ok: true,
-        data: { goalLinked: true },
+        data: { goalLinked: true, recurringLinked: true },
       });
       expect(await movedNow(written.contribution_id)).toBe(1_000_000);
     },

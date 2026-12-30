@@ -67,7 +67,9 @@ function setup({
       addTransfer={addTransfer}
       editTransaction={() => Promise.resolve({ ok: true })}
       removeTransaction={() => Promise.resolve({ ok: true })}
-      restoreTransaction={() => Promise.resolve({ ok: true, goalLinked: true })}
+      restoreTransaction={() =>
+        Promise.resolve({ ok: true, goalLinked: true, recurringLinked: true })
+      }
     >
       <AddTransactionButton />
       <TransactionFeed

@@ -103,7 +103,7 @@ function setup({
   editTransaction = vi.fn<Save>(() => Promise.resolve({ ok: true })),
   removeTransaction = vi.fn<Remove>(() => Promise.resolve({ ok: true })),
   restoreTransaction = vi.fn<Restore>(() =>
-    Promise.resolve({ ok: true, goalLinked: true }),
+    Promise.resolve({ ok: true, goalLinked: true, recurringLinked: true }),
   ),
   accounts = ACCOUNTS,
 }: {
@@ -267,7 +267,10 @@ describe('delete', () => {
   });
 
   it.each([
-    ['the relink failed', { ok: true, goalLinked: false } as const],
+    [
+      'the relink failed',
+      { ok: true, goalLinked: false, recurringLinked: true } as const,
+    ],
     [
       'the undo was unconfirmed',
       { ok: false, message: RESTORE_UNCONFIRMED } as const,
@@ -304,6 +307,49 @@ describe('delete', () => {
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith(
         expect.stringContaining('Safe to Spend may be too low'),
+      );
+    });
+    expect(toast.success).not.toHaveBeenCalledWith('Restored.');
+  });
+
+  it('an undo says when the bill it paid is no longer settled', async () => {
+    const { user } = setup({
+      removeTransaction: vi.fn<Remove>(() =>
+        Promise.resolve({
+          ok: true,
+          undo: {
+            kind: 'single',
+            input: {
+              accountId: WALLET,
+              type: 'expense',
+              categoryId: FOOD,
+              amount: '250.50',
+              currency: 'PHP',
+              occurredOn: '2026-11-20',
+              description: 'Lunch',
+            },
+            recurringLink: {
+              ruleId: BANK,
+              occurrenceOn: '2026-12-01',
+              startOn: '2026-12-01',
+              frequency: 'monthly',
+            },
+          },
+        }),
+      ),
+      restoreTransaction: vi.fn<Restore>(() =>
+        Promise.resolve({ ok: true, goalLinked: true, recurringLinked: false }),
+      ),
+    });
+    await choose(user, 'Lunch', 'Delete');
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalled();
+    });
+    toast.success.mock.calls[0]?.[1]?.action?.onClick();
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining('no longer tied to its recurring transaction'),
       );
     });
     expect(toast.success).not.toHaveBeenCalledWith('Restored.');

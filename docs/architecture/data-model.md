@@ -895,6 +895,18 @@ Deleting the contribution leaves the transfer: the money really moved.
 Deleting the transfer leaves the contribution with `transaction_id` null, as
 any linked transaction does.
 
+### `record_recurring_payment(...)` — a payment that settles a bill
+
+M8-B09. Writes one transaction naming a rule and the occurrence it settles. The
+caller passes the type, `start_on` and `frequency` it validated the date
+against. The function holds the rule `for no key update`, refuses (`P0002`) when
+any of them differs or the rule is not the caller's, refuses (`23505`) an
+occurrence that already has a payment unless `p_allow_duplicate`, and inserts. A
+change to the rule therefore either comes first and is refused here, or waits
+and is refused by `recurring_schedule_locked_when_paid`, and the second of a
+double tap sees the first. Separate requests could not promise either.
+Security invoker: the policies and triggers on `transactions` decide the insert.
+
 ### `goal_progress` — a goal's saved amount (M6)
 
 *As built (M6-B06):* the sums are cast to `bigint` and the count to `integer`
@@ -1137,6 +1149,8 @@ each holding a share lock would deadlock waiting to update it.
 `add_goal_contribution_with_transfer(...)` and replaces
 `goal_contributions_transaction_idx` with the unique
 `goal_contributions_transaction_unique`.
+`20261230090000_record_recurring_payment.sql` (M8-B09) adds
+`record_recurring_payment(...)`.
 
 Three ordering rules that are non-obvious and cost real time when broken:
 

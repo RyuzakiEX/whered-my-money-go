@@ -22,6 +22,7 @@
 
 import { z } from 'zod';
 
+import { FREQUENCIES } from '@/lib/core/recurrence';
 import {
   SUPPORTED_CURRENCIES,
   isSupportedCurrency,
@@ -82,6 +83,11 @@ export const TRANSACTION_MESSAGES = {
     'That account is archived. Restore it to add or change its transactions.',
   transferLeg:
     'This is one side of a transfer. Delete the transfer and record it again to change it.',
+  /** `type` is the refused one (M8-B09). */
+  recurringType: (type: 'income' | 'expense') =>
+    type === 'income'
+      ? 'This pays a recurring expense, so it has to stay an expense.'
+      : 'This records recurring income, so it has to stay income.',
   // createTransfer (M3-B09): there is no exchange rate in the MVP.
   transferCurrencyMismatch: (from: string, to: string) =>
     `That account records ${to}, and the money is leaving in ${from}. Transfers need both accounts in the same currency.`,
@@ -271,21 +277,41 @@ export const createTransferSchema = withAmountMinor(
  * An undo's snapshot. `input` is unknown here because the create action it
  * goes to parses it with its own strict schema.
  */
-export const restoreTransactionSchema = z.strictObject({
-  kind: z.enum(['single', 'transfer']),
-  input: z.unknown(),
-  goalLinks: z
-    .array(
-      z.strictObject({ contributionId: z.uuid(), leg: z.enum(['out', 'in']) }),
-    )
-    .max(2)
-    .default([]),
-});
+export const restoreTransactionSchema = z
+  .strictObject({
+    kind: z.enum(['single', 'transfer']),
+    input: z.unknown(),
+    goalLinks: z
+      .array(
+        z.strictObject({
+          contributionId: z.uuid(),
+          leg: z.enum(['out', 'in']),
+        }),
+      )
+      .max(2)
+      .default([]),
+    /** The bill it settled (M8-B09). A transfer settles none. */
+    recurringLink: z
+      .strictObject({
+        ruleId: z.uuid(),
+        occurrenceOn: calendarDate(TRANSACTION_MESSAGES.dateInvalid),
+        /** The rule's schedule then: a new one makes the date another bill. */
+        startOn: calendarDate(TRANSACTION_MESSAGES.dateInvalid),
+        frequency: z.enum(FREQUENCIES),
+      })
+      .optional(),
+  })
+  .refine(
+    ({ kind, recurringLink }) =>
+      kind === 'single' || recurringLink === undefined,
+    { path: ['recurringLink'] },
+  );
 
 export type CreateTransactionInput = z.input<typeof createTransactionSchema>;
 export type CreateTransaction = z.output<typeof createTransactionSchema>;
 export type UpdateTransactionInput = z.input<typeof updateTransactionSchema>;
 export type UpdateTransaction = z.output<typeof updateTransactionSchema>;
+export type RestoreTransaction = z.output<typeof restoreTransactionSchema>;
 export type TransactionIdInput = z.input<typeof transactionIdSchema>;
 export type CreateTransferInput = z.input<typeof createTransferSchema>;
 export type CreateTransfer = z.output<typeof createTransferSchema>;

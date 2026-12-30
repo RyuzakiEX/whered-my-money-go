@@ -12,7 +12,7 @@ import type { CalendarDate } from './dates/calendar-date';
 import type { GoalProjectionResult } from './goals/projection';
 import type { SupportedCurrency } from './money/currency';
 import type { Minor } from './money/parse';
-import type { RecurrenceRule } from './recurrence/types';
+import type { Frequency, RecurrenceRule } from './recurrence/types';
 
 /**
  * Spec §5's account kinds. GCash and Maya are both `ewallet`: the provider is
@@ -205,6 +205,14 @@ export type TransactionRecreate = {
         readonly currency: string;
         readonly occurredOn: string;
         readonly description: string | null;
+      };
+      /** The recurring occurrence it settled. Absent when there was none. */
+      readonly recurringLink?: {
+        readonly ruleId: string;
+        readonly occurrenceOn: string;
+        /** The rule's schedule when the snapshot was taken. */
+        readonly startOn: string;
+        readonly frequency: Frequency;
       };
     }
   | {

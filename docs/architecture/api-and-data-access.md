@@ -410,6 +410,15 @@ pausing and deleting are allowed. A rule's write locks its account and category,
 so it can deadlock (`40P01`) with either being deleted. Postgres undoes the
 write, so the action sends it once more; a lost answer is never sent again and
 is `unconfirmed`.
+**M8-B09** added the conflict reason `occurrence_recorded`:
+`recordRecurringPayment` refuses a second payment for one occurrence, and
+`message` names the earlier one. Sending it again with `confirmDuplicate` saves
+it, since a split payment is legitimate. A date the rule does not fire on is a
+`validation` error on `occurrenceOn`. Changing a linked payment's type, which
+the database refuses, is a `validation` error on `type`. `recurring_changed`:
+the rule was edited between the check and the save, so nothing was recorded.
+`restoreTransaction` returns `{ goalLinked, recurringLinked }`: the row is back,
+and each says whether the link it had came back with it.
 **M3-B03** added `{ kind: 'blocked'; reason: 'account_has_transactions';
 transactionCount; suggestion: 'archive' }`. `deleteAccount` returns it when the
 `on delete restrict` foreign key refuses the delete (`23503`). The refusal wrote

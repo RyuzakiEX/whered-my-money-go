@@ -307,11 +307,18 @@ export function AddTransactionProvider({
         return;
       }
       router.refresh();
-      if (result.goalLinked) toast.success('Restored.');
-      else {
+      if (!result.recurringLinked) {
+        toast.error(
+          "Restored, but it's no longer tied to its recurring transaction, which may show up again as still to come.",
+        );
+      }
+      if (!result.goalLinked) {
         toast.error(
           "Restored, but it's no longer tied to its goal, so Safe to Spend may be too low this month.",
         );
+      }
+      if (result.goalLinked && result.recurringLinked) {
+        toast.success('Restored.');
       }
     })();
   }

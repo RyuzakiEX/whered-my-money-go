@@ -13,9 +13,12 @@ export type TransactionRemoveResult =
   | { ok: true; undo?: TransactionRecreate }
   | { ok: false; fields?: Record<string, string[]>; message?: string };
 
-/** An undo's answer: `goalLinked` false when only the row came back. */
+/**
+ * An undo's answer: the row is back. A link is false when the transaction had
+ * one that could not be put back with it.
+ */
 export type TransactionRestoreResult =
-  | { ok: true; goalLinked: boolean }
+  | { ok: true; goalLinked: boolean; recurringLinked: boolean }
   | { ok: false; fields?: Record<string, string[]>; message?: string };
 
 /**
