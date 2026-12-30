@@ -327,6 +327,8 @@ function succeeded(ctx: Context, event: string, id: string) {
 interface CheckedLink {
   schedule: RecurrenceRule;
   occurrenceOn: string;
+  /** Save it even if the occurrence has a payment already. */
+  allowDuplicate: boolean;
 }
 
 const isMissingOrChanged = (error: { code: string }) => error.code === 'P0002';
@@ -347,6 +349,12 @@ async function insertTransaction(
     if (link !== null && isMissingOrChanged(error)) {
       const rule = await ownedRule(ctx, link.schedule.id);
       return 'failure' in rule ? rule.failure : RULE_CHANGED;
+    }
+    // The other half of a double tap got there first.
+    if (link !== null && error.code === '23505') {
+      const { schedule, occurrenceOn } = link;
+      const earlier = await alreadyRecorded(ctx, schedule, occurrenceOn);
+      return earlier ?? RULE_CHANGED;
     }
     return writeFailure(ctx, error, status, t, keptCategoryId);
   }
@@ -382,7 +390,7 @@ async function insertRow(ctx: Context, t: CreateTransaction) {
 async function insertPayment(
   ctx: Context,
   t: CreateTransaction,
-  { schedule, occurrenceOn }: CheckedLink,
+  { schedule, occurrenceOn, allowDuplicate }: CheckedLink,
 ) {
   const send = () =>
     ctx.supabase.rpc('record_recurring_payment', {
@@ -395,6 +403,7 @@ async function insertPayment(
       p_amount_minor: t.amountMinor,
       p_currency: t.currency,
       p_occurred_on: t.occurredOn,
+      p_allow_duplicate: allowDuplicate,
       ...(t.categoryId === null ? {} : { p_category_id: t.categoryId }),
       ...(t.description === null ? {} : { p_description: t.description }),
     });
@@ -510,10 +519,6 @@ async function alreadyRecorded(
  * ordinary transaction naming the rule and the occurrence, which is then no
  * longer projected (docs/domain/recurrence.md#deduplication). The type and
  * category are the rule's own; the rest is the user's to change.
- *
- * Two identical requests at the same instant can both save, as with any
- * transaction: a second payment for one bill is allowed, so no constraint
- * forbids it. Both rows show, and the bill is settled once.
  */
 export async function recordRecurringPayment(
   input: unknown,
@@ -539,7 +544,7 @@ export async function recordRecurringPayment(
   return insertTransaction(
     ctx,
     { ...payment, type, categoryId },
-    { schedule, occurrenceOn },
+    { schedule, occurrenceOn, allowDuplicate: confirmDuplicate },
     categoryId,
   );
 }
@@ -839,6 +844,8 @@ async function restoreSingle(
       kept = {
         schedule: rule.value.schedule,
         occurrenceOn: link.occurrenceOn,
+        // It was accepted once, and the money moved.
+        allowDuplicate: true,
       };
     }
   }

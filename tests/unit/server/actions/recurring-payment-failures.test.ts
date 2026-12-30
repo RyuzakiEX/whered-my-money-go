@@ -140,14 +140,17 @@ describe("every query is limited to the session's user", () => {
       () => actions.recordRecurringPayment(payment),
       [rule, none, account, category, paid],
       ['recurring_transactions', 'transactions', 'accounts', 'categories'],
+      false,
     ],
     [
       'restoreTransaction',
       () => actions.restoreTransaction(undo),
       [rule, account, category, paid],
       ['recurring_transactions', 'accounts', 'categories'],
+      // An undo puts back a payment that was already accepted once.
+      true,
     ],
-  ])('%s', async (_name, run, script, expected) => {
+  ])('%s', async (_name, run, script, expected, allowDuplicate) => {
     results = script;
     expect(await run()).toMatchObject({ ok: true });
     const reads = queries.filter((q) => q.method === 'read');
@@ -172,6 +175,7 @@ describe("every query is limited to the session's user", () => {
           p_amount_minor: 1_500_000,
           p_currency: 'PHP',
           p_occurred_on: '2027-01-30',
+          p_allow_duplicate: allowDuplicate,
         },
       },
     ]);
@@ -192,6 +196,36 @@ describe('recordRecurringPayment', () => {
       error: { kind: 'unconfirmed' },
     });
     expect(updateTag).toHaveBeenCalledWith(tags.recurring('user-1'));
+  });
+
+  it('names the payment that won when a double tap loses the race', async () => {
+    const first = {
+      id: SAVED,
+      occurred_on: '2027-01-30',
+      amount_minor: 1_500_000,
+      currency: 'PHP',
+      recurring_occurrence_on: '2027-02-01',
+    };
+    results = [
+      rule,
+      none,
+      account,
+      category,
+      refused('23505'),
+      { data: [first], error: null },
+    ];
+    expect(await actions.recordRecurringPayment(payment)).toEqual({
+      ok: false,
+      error: {
+        kind: 'conflict',
+        reason: 'occurrence_recorded',
+        message: RECURRING_MESSAGES.alreadyRecorded(
+          '₱15,000.00',
+          'Sat, Jan 30, 2027',
+        ),
+      },
+    });
+    expect(updateTag).not.toHaveBeenCalled();
   });
 
   it('sends the payment once more after a deadlock, and only once', async () => {

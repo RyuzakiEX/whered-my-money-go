@@ -899,10 +899,12 @@ any linked transaction does.
 
 M8-B09. Writes one transaction naming a rule and the occurrence it settles. The
 caller passes the type, `start_on` and `frequency` it validated the date
-against. The function holds the rule `for share`, refuses (`P0002`) when any of
-them differs or the rule is not the caller's, and inserts. A change to the rule
-therefore either comes first and is refused here, or waits and is refused by
-`recurring_schedule_locked_when_paid`. Two requests could not promise that.
+against. The function holds the rule `for no key update`, refuses (`P0002`) when
+any of them differs or the rule is not the caller's, refuses (`23505`) an
+occurrence that already has a payment unless `p_allow_duplicate`, and inserts. A
+change to the rule therefore either comes first and is refused here, or waits
+and is refused by `recurring_schedule_locked_when_paid`, and the second of a
+double tap sees the first. Separate requests could not promise either.
 Security invoker: the policies and triggers on `transactions` decide the insert.
 
 ### `goal_progress` — a goal's saved amount (M6)

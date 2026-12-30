@@ -44,6 +44,7 @@ const { createAdminClient } = await import('@/lib/server/supabase/admin');
 const { createServerSupabaseClient } =
   await import('@/lib/server/supabase/server');
 const actions = await import('@/lib/server/actions/transactions');
+const app = await import('@/app/(app)/transaction-actions');
 const { recreateInput } = await import('@/lib/server/queries/transactions');
 const { getTimeline } = await import('@/lib/server/queries/timeline');
 const { tags } = await import('@/lib/server/cache/tags');
@@ -362,6 +363,32 @@ describe('recordRecurringPayment', () => {
   });
 });
 
+describe('two requests at the same moment', () => {
+  // Every pair races: the lock on the rule makes one of each see the other.
+  it('record one payment, and refuse the other', async () => {
+    const rules = await Promise.all(
+      Array.from({ length: 8 }, () => rentRule(owner.id, bank)),
+    );
+    const pairs = await Promise.all(
+      rules.map((rule) =>
+        Promise.all([
+          actions.recordRecurringPayment(payment(rule)),
+          actions.recordRecurringPayment(payment(rule)),
+        ]),
+      ),
+    );
+    for (const pair of pairs) {
+      expect(pair.filter((result) => result.ok)).toHaveLength(1);
+      expect(pair.find((result) => !result.ok)).toMatchObject({
+        error: { kind: 'conflict', reason: 'occurrence_recorded' },
+      });
+    }
+    expect(await Promise.all(rules.map(paymentsOf))).toEqual(
+      rules.map(() => 1),
+    );
+  });
+});
+
 describe('a recorded payment afterwards', () => {
   it('keeps its link when edited', async () => {
     const rule = await rentRule(owner.id, bank);
@@ -465,6 +492,33 @@ describe('a recorded payment afterwards', () => {
         recurring_transaction_id: null,
       });
     }
+  });
+
+  // The toast's own path, which names each field it passes on.
+  it('is settled again by the undo the app offers', async () => {
+    const rule = await rentRule(owner.id, bank);
+    const removed = await app.removeTransaction(await paid(rule));
+    if (!removed.ok || !removed.undo) throw new Error('no undo');
+    expect(await projected(rule)).toEqual(['2027-02-01', '2027-03-01']);
+    expect(await app.restoreTransaction(removed.undo)).toEqual({
+      ok: true,
+      goalLinked: true,
+      recurringLinked: true,
+    });
+    expect(await projected(rule)).toEqual(['2027-03-01']);
+  });
+
+  it('comes back even if the bill was paid again meanwhile', async () => {
+    const rule = await rentRule(owner.id, bank);
+    const id = await paid(rule);
+    const undo = await recreateInput(id);
+    await actions.deleteTransaction({ id });
+    await paid(rule, { amount: '9,000' });
+    expect(await actions.restoreTransaction(undo)).toEqual({
+      ok: true,
+      data: { goalLinked: true, recurringLinked: true },
+    });
+    expect(await paymentsOf(rule)).toBe(2);
   });
 
   it('does not settle a whole month with one week when undone late', async () => {

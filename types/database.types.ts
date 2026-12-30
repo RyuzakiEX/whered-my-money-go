@@ -320,7 +320,7 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
 "record_recurring_payment":
-{ Args: { "p_account_id": string,"p_amount_minor": number,"p_category_id"?: string,"p_currency": string,"p_description"?: string,"p_frequency": Database["public"]['Enums']["recurrence_frequency"],"p_occurred_on": string,"p_occurrence_on": string,"p_rule_id": string,"p_start_on": string,"p_type": Database["public"]['Enums']["transaction_type"] }; Returns: string
+{ Args: { "p_account_id": string,"p_allow_duplicate": boolean,"p_amount_minor": number,"p_category_id"?: string,"p_currency": string,"p_description"?: string,"p_frequency": Database["public"]['Enums']["recurrence_frequency"],"p_occurred_on": string,"p_occurrence_on": string,"p_rule_id": string,"p_start_on": string,"p_type": Database["public"]['Enums']["transaction_type"] }; Returns: string
                            },
 "refresh_exchange_rates":
 { Args: Record<PropertyKey, never>; Returns: undefined

@@ -15,11 +15,12 @@ create function tests.pay(
   start_on date default '2026-09-07',
   type text default 'expense',
   account uuid default tests.pay_account_a(),
-  rule uuid default tests.pay_rule_a()
+  rule uuid default tests.pay_rule_a(),
+  duplicate boolean default false
 ) returns text language sql immutable as $$
   select pg_catalog.format(
-    'select public.record_recurring_payment(%L, %L, %L, %L, %L, %L, 100, %L, %L)',
-    rule, '2026-09-07', start_on, frequency, type, account, 'PHP', '2026-09-06')
+    'select public.record_recurring_payment(%L, %L, %L, %L, %L, %L, 100, %L, %L, %L)',
+    rule, '2026-09-07', start_on, frequency, type, account, 'PHP', '2026-09-06', duplicate)
 $$;
 grant execute on all functions in schema tests to anon, authenticated;
 
@@ -33,11 +34,11 @@ values
   (tests.pay_rule_a(), tests.user_a(), tests.pay_account_a(),
    'expense', 100, 'PHP', 'weekly', '2026-09-07');
 
-select plan(11);
+select plan(13);
 
 select ok(
   not has_function_privilege('anon',
-    'public.record_recurring_payment(uuid, date, date, public.recurrence_frequency, public.transaction_type, uuid, bigint, text, date, uuid, text)',
+    'public.record_recurring_payment(uuid, date, date, public.recurrence_frequency, public.transaction_type, uuid, bigint, text, date, boolean, uuid, text)',
     'execute'),
   'payment: anon cannot call it'
 );
@@ -71,6 +72,11 @@ select results_eq(
 select throws_ok(
   $$ update public.recurring_transactions set frequency = 'monthly' where id = tests.pay_rule_a() $$,
   '23514', null, 'payment: and from then on the schedule is locked');
+
+select throws_ok(tests.pay(), '23505', null,
+  'payment: a second one for the occurrence is refused');
+select lives_ok(tests.pay(duplicate => true),
+  'payment: unless a duplicate is allowed');
 
 select * from finish();
 rollback;
