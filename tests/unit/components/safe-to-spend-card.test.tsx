@@ -185,6 +185,36 @@ describe('SafeToSpendCard', () => {
     expect(card.textContent).toContain('Open the breakdown');
   });
 
+  // A recurring bill is not a transaction yet, so that list would not have it.
+  it('points to the breakdown when only recurring bills are coming', () => {
+    const recurring = {
+      sourceKind: 'recurring' as const,
+      sourceId: 'rent',
+      label: 'Rent',
+      amountMinor: 1_500_000,
+      date: '2026-09-12',
+    };
+    const card = show({
+      ...result(-500_000),
+      terms: [
+        {
+          key: 'upcomingExpenses',
+          sign: -1,
+          totalMinor: 1_500_000,
+          contributions: [recurring],
+        },
+        {
+          key: 'debtPayments',
+          sign: -1,
+          totalMinor: 1_500_000,
+          contributions: [{ ...recurring, sourceId: 'card' }],
+        },
+      ],
+    });
+    expect(within(card).queryByRole('link', { name: /coming up/ })).toBeNull();
+    expect(card.textContent).toContain('Open the breakdown');
+  });
+
   it('leads to the goals when savings are what is set aside', () => {
     const card = show({
       ...result(-500_000),
