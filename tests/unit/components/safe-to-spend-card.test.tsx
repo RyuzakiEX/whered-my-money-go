@@ -185,34 +185,80 @@ describe('SafeToSpendCard', () => {
     expect(card.textContent).toContain('Open the breakdown');
   });
 
-  // A recurring bill is not a transaction yet, so that list would not have it.
-  it('points to the breakdown when only recurring bills are coming', () => {
-    const recurring = {
-      sourceKind: 'recurring' as const,
-      sourceId: 'rent',
-      label: 'Rent',
-      amountMinor: 1_500_000,
-      date: '2026-09-12',
-    };
+  // A recurring bill is not a transaction yet, so that list would not have
+  // it, and the goals would not mention it. Only the breakdown shows it all.
+  it.each([
+    ['alone', []],
+    ['with a scheduled bill', [expense]],
+    [
+      'with savings',
+      [
+        {
+          key: 'plannedSavings',
+          sign: -1,
+          totalMinor: 10_000,
+          contributions: [
+            {
+              sourceKind: 'goal',
+              sourceId: 'trip',
+              label: 'Trip',
+              amountMinor: 10_000,
+            },
+          ],
+        },
+      ],
+    ],
+  ] as const)('a recurring bill %s points to the breakdown', (_, others) => {
+    for (const key of ['upcomingExpenses', 'debtPayments'] as const) {
+      const card = show({
+        ...result(-500_000),
+        terms: [
+          ...others,
+          {
+            key,
+            sign: -1,
+            totalMinor: 1_500_000,
+            contributions: [
+              {
+                sourceKind: 'recurring',
+                sourceId: 'rent',
+                label: 'Rent',
+                amountMinor: 1_500_000,
+                date: '2026-09-12',
+              },
+            ],
+          },
+        ],
+      });
+      expect(within(card).queryByRole('link')).toBeNull();
+      expect(card.textContent).toContain('Open the breakdown');
+      cleanup();
+    }
+  });
+
+  // Income that is still to come is not something to put off.
+  it('recurring income does not hide the scheduled bills', () => {
     const card = show({
       ...result(-500_000),
       terms: [
         {
-          key: 'upcomingExpenses',
-          sign: -1,
-          totalMinor: 1_500_000,
-          contributions: [recurring],
+          key: 'expectedIncome',
+          sign: 1,
+          totalMinor: 1,
+          contributions: [
+            {
+              sourceKind: 'recurring',
+              sourceId: 'pay',
+              label: 'Pay',
+              amountMinor: 1,
+              date: '2026-09-12',
+            },
+          ],
         },
-        {
-          key: 'debtPayments',
-          sign: -1,
-          totalMinor: 1_500_000,
-          contributions: [{ ...recurring, sourceId: 'card' }],
-        },
+        expense,
       ],
     });
-    expect(within(card).queryByRole('link', { name: /coming up/ })).toBeNull();
-    expect(card.textContent).toContain('Open the breakdown');
+    expect(within(card).getByRole('link', { name: /coming up/ })).toBeTruthy();
   });
 
   it('leads to the goals when savings are what is set aside', () => {
