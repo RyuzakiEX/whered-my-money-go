@@ -161,7 +161,7 @@ one on reload. Each later milestone adds its helper and its matrix row to
 `revalidateForAccountRemoval` (archive, delete, and restore — which undoes an
 archive, so it takes the same row). M8-B07 added `revalidateForRecurringChange`
 (create, update, pause, resume, and delete a rule), and M8-B09
-`revalidateForRecurringPayment`.
+`revalidateForRecurringPayment`, which an undone delete takes too.
 
 ## revalidateTag vs revalidatePath
 

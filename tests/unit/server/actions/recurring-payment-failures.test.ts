@@ -153,6 +153,7 @@ describe("every query is limited to the session's user", () => {
   ])('%s', async (_name, run, script, expected, allowDuplicate) => {
     results = script;
     expect(await run()).toMatchObject({ ok: true });
+    expect(updateTag).toHaveBeenCalledWith(tags.recurring('user-1'));
     const reads = queries.filter((q) => q.method === 'read');
     expect(reads.map((q) => q.table)).toEqual(expected);
     for (const { filters } of reads) {

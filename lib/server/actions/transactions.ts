@@ -136,7 +136,11 @@ function unexpected(
 
 /** Every view this action's write makes stale. */
 function refresh(ctx: Context): void {
-  if (ctx.action === 'recordRecurringPayment') {
+  // An undo may put back a payment, and with it the bill it settled.
+  if (
+    ctx.action === 'recordRecurringPayment' ||
+    ctx.action === 'restoreTransaction'
+  ) {
     revalidateForRecurringPayment(ctx.userId);
   } else {
     revalidateForTransactionChange(ctx.userId);
