@@ -55,6 +55,7 @@ const users: string[] = [];
  */
 const realToday = todayIn('Asia/Manila');
 const TODAY = `${addDays(endOfMonth(realToday), 1).slice(0, 8)}09`;
+const ahead = (days: number) => addDays(TODAY, days);
 const day = (n: number) => `${TODAY.slice(0, 8)}${String(n).padStart(2, '0')}`;
 const PERIOD_END = endOfMonth(TODAY);
 
@@ -555,6 +556,102 @@ describe('getSafeToSpendInput', () => {
     });
   });
 
+  describe('recurring rules (M8-B10)', () => {
+    const rule = async (
+      userId: string,
+      accountId: string,
+      extra: Partial<TablesInsert<'recurring_transactions'>> = {},
+    ) =>
+      (
+        await must(
+          admin
+            .from('recurring_transactions')
+            .insert({
+              user_id: userId,
+              account_id: accountId,
+              type: 'expense',
+              amount_minor: 1_500_000,
+              currency: 'PHP',
+              description: 'Rent',
+              frequency: 'monthly',
+              start_on: '2026-01-12',
+              ...extra,
+            })
+            .select('id')
+            .single(),
+        )
+      ).id;
+
+    it('counts what is still due this month, today and the last day included', async () => {
+      const user = await newUser();
+      const bank = await user.account('Bank', 10_000_000);
+      const today = await rule(user.id, bank, {
+        start_on: '2026-01-09',
+        description: 'Today',
+      });
+      const last = await rule(user.id, bank, {
+        start_on: '2026-01-31',
+        description: 'Last',
+      });
+      await rule(user.id, bank, { start_on: '2026-01-08' });
+      await rule(user.id, bank, { start_on: ahead(40) });
+
+      const { input, term } = await read();
+      expect(input.scheduled).toHaveLength(2);
+      expect(input.scheduled).toEqual(
+        expect.arrayContaining([
+          {
+            id: today,
+            label: 'Today',
+            date: TODAY,
+            amountMinor: 1_500_000,
+            currency: 'PHP',
+            direction: 'out',
+            isDebtPayment: false,
+            sourceKind: 'recurring',
+          },
+          expect.objectContaining({ id: last, date: endOfMonth(TODAY) }),
+        ]),
+      );
+      expect(term('upcomingExpenses')).toBe(3_000_000);
+    });
+
+    it('does not count a bill twice once it is paid early', async () => {
+      const user = await newUser();
+      const bank = await user.account('Bank', 10_000_000);
+      const rent = await rule(user.id, bank);
+      const before = await read();
+      expect(before.term('upcomingExpenses')).toBe(1_500_000);
+
+      await user.transaction(bank, 'expense', 1_500_000, realToday, {
+        recurring_transaction_id: rent,
+        recurring_occurrence_on: day(12),
+      });
+      const after = await read();
+      expect(after.term('upcomingExpenses')).toBe(0);
+      expect(after.term('currentBalance')).toBe(8_500_000);
+      expect(after.result.totalMinor).toBe(before.result.totalMinor);
+    });
+
+    it('sends a rule on a card to debt payments, and skips what does not count', async () => {
+      const user = await newUser();
+      const bank = await user.account('Bank', 10_000_000);
+      const card = await user.account('Card', 0, { type: 'credit_card' });
+      const fund = await user.account('Fund', 0, {
+        exclude_from_safe_to_spend: true,
+      });
+      await rule(user.id, card, { amount_minor: 850_000 });
+      await rule(user.id, fund);
+      await rule(user.id, bank, { is_active: false });
+      await rule(user.id, bank, { type: 'income', amount_minor: 70_000 });
+
+      const { term } = await read();
+      expect(term('debtPayments')).toBe(850_000);
+      expect(term('upcomingExpenses')).toBe(0);
+      expect(term('expectedIncome')).toBe(70_000);
+    });
+  });
+
   it('takes the same number of round trips however much the user owns', async () => {
     const user = await newUser();
     const { bpi } = await specS9(user);
@@ -564,6 +661,20 @@ describe('getSafeToSpendInput', () => {
       await user.goal(`Goal ${String(i)}`, 1_000_000, {
         monthly_target_minor: 100,
       });
+      await must(
+        admin
+          .from('recurring_transactions')
+          .insert({
+            user_id: user.id,
+            account_id: bpi,
+            type: 'expense',
+            amount_minor: 1,
+            currency: 'PHP',
+            frequency: 'monthly',
+            start_on: '2026-01-25',
+          })
+          .select('id'),
+      );
     }
     const { error } = await admin.from('transactions').insert(
       Array.from({ length: 1_200 }, () => ({
@@ -584,8 +695,8 @@ describe('getSafeToSpendInput', () => {
       }),
     ).toBe(before);
     // Past PostgREST's 1,000-row cap, every bill is still counted.
-    expect(after?.term('upcomingExpenses')).toBe(1_850_000 + 1_200);
-    expect(after?.result.totalMinor).toBe(2_350_000 + 3_000 - 1_200 - 300);
+    expect(after?.term('upcomingExpenses')).toBe(1_850_000 + 1_200 + 3);
+    expect(after?.result.totalMinor).toBe(2_350_000 + 3_000 - 1_200 - 300 - 3);
   });
 
   it("never includes a second user's data", async () => {

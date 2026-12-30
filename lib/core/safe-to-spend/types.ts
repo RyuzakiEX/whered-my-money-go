@@ -56,8 +56,8 @@ export type SafeToSpendAccount = Pick<
 >;
 
 /**
- * A future-dated transaction (the MVP) or a deduplicated recurring occurrence
- * (V2). Own-account transfers never appear here: the query excludes them.
+ * A future-dated transaction, or a recurring occurrence not yet paid.
+ * Own-account transfers never appear here: the query excludes them.
  */
 export interface ScheduledItem {
   /** The transaction's id, or the recurring rule's. */

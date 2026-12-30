@@ -2,8 +2,8 @@
 //
 // MAY BE IMPORTED BY: app/ Server Components.
 //
-// Built from the same accounts and the same scheduled_movements rows as Safe
-// to Spend, so the two cannot disagree about what is coming. Three reads after
+// Built from the same accounts, scheduled_movements rows and unpaid rule
+// occurrences (upcomingOccurrences) as Safe to Spend, so the two cannot disagree about what is coming. Three reads after
 // the auth check, plus the exchange rates when a currency differs. The count
 // does not grow with accounts, rules or transactions. RLS scopes every read.
 //
@@ -19,7 +19,7 @@ import { cache } from 'react';
 import { spendableBalanceMinor } from '@/lib/core/accounts/spendable-balance';
 import { addDays, toCalendarDate } from '@/lib/core/dates/calendar-date';
 import { convertItems } from '@/lib/core/money/convert';
-import { dedupeMaterialized, expandOccurrences } from '@/lib/core/recurrence';
+import { upcomingOccurrences } from '@/lib/core/recurrence';
 import {
   assertTimelineHorizon,
   buildMoneyTimeline,
@@ -85,39 +85,23 @@ export const getTimelineInput = cache(async function getTimelineInput(
   // Converted one by one, unlike Safe to Spend's lines, which share one
   // rounding per term: an event must not change by a centavo when the horizon
   // does. The two can differ by that much on a foreign-currency bill.
-  const convertedRules = new Map(
-    convertItems(rules, 'amountMinor', currency, rates, context).map((rule) => [
-      rule.id,
-      rule,
-    ]),
-  );
-  const occurrences = rules.flatMap((rule) =>
-    expandOccurrences(rule, today, until).map((date) => ({
-      ruleId: rule.id,
-      date,
-    })),
-  );
-  const { remaining } = dedupeMaterialized(occurrences, payments, rules);
-  const recurring = remaining.flatMap(
-    ({ ruleId, date }): TimelineInputEvent[] => {
-      const rule = convertedRules.get(ruleId);
-      if (!rule) return [];
-      return [
-        {
-          sourceId: `${ruleId}:${date}`,
-          sourceKind: 'recurring',
-          date,
-          label: rule.label,
-          amountMinor: rule.amountMinor,
-          direction: rule.direction,
-          currency: rule.currency,
-          accountId: rule.accountId,
-          categoryId: rule.categoryId,
-          recurringTransactionId: ruleId,
-        },
-      ];
-    },
-  );
+  const recurring = upcomingOccurrences(
+    convertItems(rules, 'amountMinor', currency, rates, context),
+    payments,
+    today,
+    until,
+  ).map(({ rule, date }): TimelineInputEvent => ({
+    sourceId: `${rule.id}:${date}`,
+    sourceKind: 'recurring',
+    date,
+    label: rule.label,
+    amountMinor: rule.amountMinor,
+    direction: rule.direction,
+    currency: rule.currency,
+    accountId: rule.accountId,
+    categoryId: rule.categoryId,
+    recurringTransactionId: rule.id,
+  }));
 
   return {
     input: {

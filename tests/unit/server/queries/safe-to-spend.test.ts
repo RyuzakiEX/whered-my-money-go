@@ -32,7 +32,15 @@ const RATES: ExchangeRates = {
   rateDate: '2026-09-08',
   perEur: { PHP: '60', USD: '1.2', JPY: '160' },
 };
-const EMPTY = { scheduled: [], received_income: [], contributions: [] };
+/** What both schedule functions return, in one: each reads its own part. */
+const EMPTY = {
+  scheduled: [],
+  received_income: [],
+  contributions: [],
+  complete_through: null,
+  rules: [],
+  payments: [],
+};
 
 const account = (over: Record<string, unknown>) => ({
   id: 'a',
@@ -54,6 +62,9 @@ const item = (over: Record<string, unknown>) => ({
   to_account_name: null,
   direction: 'out',
   is_debt_payment: false,
+  account_id: `${ID}7`,
+  category_id: null,
+  recurring_transaction_id: null,
   ...over,
 });
 
@@ -94,6 +105,10 @@ describe('the horizon follows the user’s calendar, not UTC’s', () => {
     const view = await getSafeToSpendInput();
     expect(view?.input.today).toBe(today);
     expect(view?.input.horizon).toEqual({ from: today, to: end });
+    expect(rpc).toHaveBeenCalledWith('timeline_schedule', {
+      p_today: today,
+      p_until: end,
+    });
     expect(rpc).toHaveBeenCalledWith('safe_to_spend_schedule', {
       p_today: today,
       p_period_start: start,
@@ -162,6 +177,41 @@ describe('amounts in another currency (ADR-0008)', () => {
     expect(view.convertedAt).toBe('2026-09-08');
   });
 
+  it('converts a recurring bill with the rest of its term', async () => {
+    ratesFor.mockResolvedValue(RATES);
+    const rule = {
+      id: `${ID}2`,
+      account_id: `${ID}8`,
+      category_id: null,
+      type: 'expense',
+      amount_minor: 2_000,
+      currency: 'USD',
+      description: null,
+      frequency: 'monthly',
+      start_on: '2026-01-15',
+      end_on: null,
+      category_name: null,
+    };
+    rpc.mockResolvedValue({
+      data: { ...EMPTY, rules: [rule] },
+      error: null,
+    });
+    const view = await getSafeToSpendInput();
+    // $20 is ₱1,000.
+    expect(view?.input.scheduled).toEqual([
+      {
+        id: `${ID}2`,
+        label: 'Recurring expense',
+        date: '2026-09-15',
+        amountMinor: 100_000,
+        currency: 'PHP',
+        direction: 'out',
+        isDebtPayment: false,
+        sourceKind: 'recurring',
+      },
+    ]);
+  });
+
   // ₱0.20 is a third of a US cent: nothing to show, and no reason to fail.
   it('drops a line that converts to nothing', async () => {
     getProfile.mockResolvedValue({ currency: 'USD', timezone: 'Asia/Manila' });
@@ -205,6 +255,18 @@ describe('failure', () => {
 
   it('throws on a failed read', async () => {
     rpc.mockResolvedValue({ data: null, error: { code: '57014' } });
+    await expect(getSafeToSpendInput()).rejects.toThrow(/57014/);
+  });
+
+  // Without its rules the figure would be too high, and look like an answer.
+  it('throws when only the recurring rules cannot be read', async () => {
+    rpc.mockImplementation((name: string) =>
+      Promise.resolve(
+        name === 'timeline_schedule'
+          ? { data: null, error: { code: '57014' } }
+          : { data: EMPTY, error: null },
+      ),
+    );
     await expect(getSafeToSpendInput()).rejects.toThrow(/57014/);
   });
 

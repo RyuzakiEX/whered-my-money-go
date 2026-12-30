@@ -117,7 +117,7 @@ the contract states it rather than leaving it to the implementation.
 
 **"Due today" means scheduled, not recorded.** The inclusive start applies to
 items that have not happened yet: a recurring occurrence due today with no
-matching actual (V2). A *transaction* dated today is actual —
+matching actual. A *transaction* dated today is actual —
 `account_balances` counts `occurred_on <= today` — so it is already in
 `CurrentBalance`. Future-dated transactions therefore enter `ExpectedIncome`
 and `UpcomingExpenses` only when `occurred_on > today`; counting one dated
@@ -210,7 +210,7 @@ Same rule as `UpcomingExpenses`, same shared module —
 Only income dated **strictly after `today`** and **on or before `periodEnd`**
 counts. A transaction dated `today` is actual: `account_balances` already counts
 it (`occurred_on <= today`), so it is sitting in `CurrentBalance`, and counting
-it twice is the single most likely way to overstate this number. (V2's recurring
+it twice is the single most likely way to overstate this number. (Recurring
 occurrences due `today` with no matching actual are still expected — the dedupe
 above settles those.)
 
@@ -501,8 +501,8 @@ differences (types in `lib/core/safe-to-spend/types.ts`):
   ([money-and-rounding.md](money-and-rounding.md#single-currency-per-user)).
 - **`sourceKind` decides the start of the horizon.** A `transaction` counts
   only when dated after `today` (one dated today is actual); a `recurring`
-  occurrence counts from `today`. Dedupe against actuals is the caller's: no
-  recurrence engine exists yet, and the input is already deduplicated.
+  occurrence counts from `today`. Dedupe against actuals is the caller's: the
+  query runs it, and the input is already deduplicated.
 - **`Contribution` is named `SafeToSpendContribution`**, since
   [the glossary](../product/glossary.md) already uses *contribution* for goals.
 - **The horizon must start on `today`** and end on or after it; otherwise
@@ -556,6 +556,20 @@ It settles what this document left open:
   the view says so (`convertedAt`). Without a stored rate it throws
   `MixedCurrencyError`.
 
+### As built (M8-B10): recurring rules
+
+- **The rules and their payments come from
+  [`timeline_schedule`](../architecture/data-model.md#timeline_schedule--what-the-money-timeline-is-built-from)**,
+  read next to `safe_to_spend_schedule`. `upcomingOccurrences` in
+  `lib/core/recurrence` expands and dedupes them, for this figure and for the
+  Money Timeline.
+- **Only `rules` and `payments` are used from that read.** Its scheduled rows
+  stop at 500; `safe_to_spend_schedule`'s do not.
+- **A recurring expense on a credit card is a debt payment**, as a scheduled
+  one is.
+- **One rule can give several items**, all with the rule's id. The id and the
+  date together identify one.
+
 ### Why the result is a breakdown, not a number
 
 Spec §9's whole premise is that a bare balance is unhelpful. Replacing it with a
@@ -590,7 +604,7 @@ forbids for exactly this reason.
 | Goal target date in the past | Contributes `0`; goal surfaces as needing attention elsewhere | Dividing by zero or negative months is meaningless |
 | Income transaction dated exactly `today` | In `CurrentBalance`; **not** in `ExpectedIncome` | It is actual (`occurred_on <= today`); counting it again overstates the number |
 | Expense transaction dated exactly `today` | In `CurrentBalance`; **not** in `UpcomingExpenses` | Same rule; counting it again understates the number |
-| Recurring occurrence due `today`, no matching actual (V2) | Counted | Horizon is inclusive at both ends; dedupe drops it once paid |
+| Recurring occurrence due `today`, no matching actual | Counted | Horizon is inclusive at both ends; dedupe drops it once paid |
 | Expense dated exactly `periodEnd` | Counted | Horizon inclusive |
 | Recurring occurrence already paid | Dropped by dedupe | The rent-paid-early bug |
 | Two actuals in one period for one rule | One occurrence dropped, both actuals stand in the balance | The second payment is real money that really left |
