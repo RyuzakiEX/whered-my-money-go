@@ -12,9 +12,9 @@ demo" for a private copy filled with sample data. No sign-up; it is deleted
 after 24 hours.
 
 > [!NOTE]
-> **Status: in development.** Accounts, transactions, budgets, goals and Safe to
-> Spend work today; the timeline and reports come next. Progress is in
-> [tasks/milestones.md](tasks/milestones.md).
+> **Status: in development.** Accounts, transactions, budgets, goals, Safe to
+> Spend and a 30-day timeline work today; recurring bills and reports come next.
+> Progress is in [tasks/milestones.md](tasks/milestones.md).
 
 ## The idea
 

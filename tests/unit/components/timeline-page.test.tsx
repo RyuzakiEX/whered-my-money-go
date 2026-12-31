@@ -92,6 +92,13 @@ describe('the forecast', () => {
     ]);
   });
 
+  it('colours money in and money out differently', async () => {
+    await show();
+    const [salary, rent] = screen.getAllByTestId('event-amount');
+    expect(salary?.className).toContain('text-income');
+    expect(rent?.className).toContain('text-expense');
+  });
+
   it('groups a day’s events under its date and closing balance', async () => {
     const [first, second, ...rest] = TIMELINE_FIXTURE_SPEC_S10.events;
     if (!first || !second) throw new Error('fixture');
