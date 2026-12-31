@@ -191,9 +191,11 @@ test('being short is said plainly, with what is coming up', async ({
   await expect(card(page).getByRole('note')).toHaveCount(0);
 
   await card(page).getByRole('link', { name: 'See what’s coming up' }).click();
-  const rows = page.getByRole('main').locator('section ul > li');
-  await expect(rows).toHaveCount(1);
-  await expect(rows).toContainText('Rent');
+  await expect(page).toHaveURL(/\/timeline$/);
+  const events = page.getByTestId('timeline-event');
+  await expect(events).toHaveCount(1);
+  await expect(events).toContainText('Rent');
+  await expect(events.getByTestId('event-balance')).toContainText('-₱2,000.00');
 });
 
 test('leaving an account out lowers the figure by its balance', async ({

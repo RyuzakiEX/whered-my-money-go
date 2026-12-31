@@ -397,7 +397,7 @@ export function formatMoney(
   opts?: {
     /** Drop `.00` when the amount is whole. Default false. */
     compactZeroFraction?: boolean;
-    /** Always show `+` for positives — used by the timeline. Default false. */
+    /** Always show `+` for positives. Default 'auto'. */
     signDisplay?: 'auto' | 'always';
     /** BCP-47 locale. Defaults to 'en-PH'; profiles has no locale column yet. */
     locale?: string;

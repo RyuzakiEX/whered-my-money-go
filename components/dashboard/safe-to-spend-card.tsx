@@ -16,7 +16,6 @@ import { ConvertedNote } from '@/components/money/converted-note';
 import { SafeToSpendExplainer } from '@/components/dashboard/safe-to-spend-explainer';
 import { cn } from '@/components/ui/cn';
 import { Skeleton } from '@/components/ui/skeleton';
-import { addDays } from '@/lib/core/dates/calendar-date';
 import type {
   DashboardSafeToSpend,
   SafeToSpendResult,
@@ -24,7 +23,6 @@ import type {
 } from '@/lib/core/safe-to-spend';
 import { formatMonthDay } from '@/lib/utils/format-date';
 import { formatMoney } from '@/lib/utils/format-money';
-import { filtersToSearch } from '@/lib/validation/transaction-filters';
 
 const SECTION =
   'flex min-h-64 flex-col gap-2 rounded-xl bg-card p-6 ring-1 ring-foreground/10 sm:min-h-48';
@@ -160,37 +158,30 @@ function Body({ state }: { state: DashboardSafeToSpend }) {
 
 /**
  * Bad news always comes with something to do about it, said once and without
- * alarm. The link opens the scheduled rows themselves when there are some, or
- * the goals when savings are what is set aside. A recurring bill is in neither
- * place, so with one counted the card points to the breakdown, which has them
- * all. The link moves to the timeline when M8-F01 builds that page.
+ * alarm. With bills counted the link opens the timeline, which lists them all,
+ * recurring ones included: 30 days always reach the month's end. Otherwise it
+ * opens the goals when savings are what is set aside.
  */
 function NextStep({ result }: { result: SafeToSpendResult }) {
-  const { from, to } = result.horizon;
-  const bills = result.terms
-    .filter(({ key }) => key === 'upcomingExpenses' || key === 'debtPayments')
-    .flatMap((term) => term.contributions);
-  const hasRecurring = bills.some((item) => item.sourceKind === 'recurring');
-  const hasScheduled = bills.length > 0 && !hasRecurring;
-  const savesForGoals =
-    !hasRecurring &&
-    result.terms.some(
-      (term) => term.key === 'plannedSavings' && term.contributions.length > 0,
-    );
+  const hasBills = result.terms.some(
+    (term) =>
+      (term.key === 'upcomingExpenses' || term.key === 'debtPayments') &&
+      term.contributions.length > 0,
+  );
+  const savesForGoals = result.terms.some(
+    (term) => term.key === 'plannedSavings' && term.contributions.length > 0,
+  );
   return (
     <div className="flex flex-col">
       <p>
-        {hasScheduled
+        {hasBills
           ? 'Take a look at what’s scheduled, in case something can wait.'
           : savesForGoals
             ? 'Part of this is set aside for your goals. A goal’s amount or date can change.'
             : 'Open the breakdown to see what’s counted.'}
       </p>
-      {hasScheduled ? (
-        <Link
-          href={`/transactions${filtersToSearch({ range: 'custom', from: addDays(from, 1), to })}`}
-          className={LINK}
-        >
+      {hasBills ? (
+        <Link href="/timeline" className={LINK}>
           See what’s coming up
         </Link>
       ) : savesForGoals ? (

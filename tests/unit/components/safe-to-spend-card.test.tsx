@@ -168,25 +168,27 @@ describe('SafeToSpendCard', () => {
     ],
   } as const;
 
-  it('at zero or below, offers the scheduled rows as a next step', () => {
+  it('at zero or below, offers the timeline as a next step', () => {
     const card = show({ ...result(-200_000), terms: [expense] });
     expect(
       within(card)
         .getByRole('link', { name: 'See what’s coming up' })
         .getAttribute('href'),
-      // From tomorrow: today's rows are already in the balance.
-    ).toBe('/transactions?range=custom&from=2026-09-10&to=2026-09-30');
+    ).toBe('/timeline');
     expect(card.textContent).not.toMatch(/overspen|warning|!|should/i);
   });
 
   it('does not offer an empty list when nothing is scheduled', () => {
-    const card = show(result(-200_000));
+    // As lib/core returns it: every term is present, the bills empty.
+    const none = (['upcomingExpenses', 'debtPayments'] as const).map(
+      (key) => ({ key, sign: -1, totalMinor: 0, contributions: [] }) as const,
+    );
+    const card = show({ ...result(-200_000), terms: none });
     expect(within(card).queryByRole('link')).toBeNull();
     expect(card.textContent).toContain('Open the breakdown');
   });
 
-  // A recurring bill is not a transaction yet, so that list would not have
-  // it, and the goals would not mention it. Only the breakdown shows it all.
+  // The timeline lists recurring bills too, so savings never hide them.
   it.each([
     ['alone', []],
     ['with a scheduled bill', [expense]],
@@ -208,7 +210,7 @@ describe('SafeToSpendCard', () => {
         },
       ],
     ],
-  ] as const)('a recurring bill %s points to the breakdown', (_, others) => {
+  ] as const)('a recurring bill %s leads to the timeline', (_, others) => {
     for (const key of ['upcomingExpenses', 'debtPayments'] as const) {
       const card = show({
         ...result(-500_000),
@@ -230,14 +232,17 @@ describe('SafeToSpendCard', () => {
           },
         ],
       });
-      expect(within(card).queryByRole('link')).toBeNull();
-      expect(card.textContent).toContain('Open the breakdown');
+      expect(
+        within(card)
+          .getAllByRole('link')
+          .map((link) => link.getAttribute('href')),
+      ).toEqual(['/timeline']);
       cleanup();
     }
   });
 
   // Income that is still to come is not something to put off.
-  it('recurring income does not hide the scheduled bills', () => {
+  it('does not call income a bill', () => {
     const card = show({
       ...result(-500_000),
       terms: [
@@ -255,10 +260,9 @@ describe('SafeToSpendCard', () => {
             },
           ],
         },
-        expense,
       ],
     });
-    expect(within(card).getByRole('link', { name: /coming up/ })).toBeTruthy();
+    expect(within(card).queryByRole('link')).toBeNull();
   });
 
   it('leads to the goals when savings are what is set aside', () => {
