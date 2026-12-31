@@ -92,6 +92,27 @@ describe('the forecast', () => {
     ]);
   });
 
+  it('shows every amount in the profile’s currency', async () => {
+    const [salary] = TIMELINE_FIXTURE_SPEC_S10.events;
+    if (!salary) throw new Error('fixture');
+    getTimeline.mockResolvedValue(
+      view({
+        ...TIMELINE_FIXTURE_SPEC_S10,
+        currency: 'USD',
+        events: [{ ...salary, currency: 'USD' }],
+      }),
+    );
+    const { container } = await show();
+    const text = plain(container);
+    expect(text).not.toContain('₱');
+    expect(text.match(/\$[\d,.]+\d/g)).toEqual([
+      '$42,000.00', // now
+      '$77,000.00', // end of day
+      '$35,000.00', // the event
+      '$77,000.00', // after it
+    ]);
+  });
+
   it('colours money in and money out differently', async () => {
     await show();
     const [salary, rent] = screen.getAllByTestId('event-amount');
@@ -113,7 +134,12 @@ describe('the forecast', () => {
     expect(days()).toHaveLength(4);
     const day = days()[0];
     if (!day) throw new Error('no day');
-    expect(within(day).getAllByTestId('timeline-event')).toHaveLength(2);
+    // In order, so the last balance is the one the day closes on.
+    expect(
+      within(day)
+        .getAllByTestId('event-balance')
+        .map((el) => plain(el)),
+    ).toEqual(['Balance ₱77,000.00', 'Balance ₱62,000.00']);
     expect(within(day).getByRole('heading').textContent).toBe(
       'Thu, Sep 10, 2026',
     );

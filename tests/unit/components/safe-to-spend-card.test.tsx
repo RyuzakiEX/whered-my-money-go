@@ -179,7 +179,11 @@ describe('SafeToSpendCard', () => {
   });
 
   it('does not offer an empty list when nothing is scheduled', () => {
-    const card = show(result(-200_000));
+    // As lib/core returns it: every term is present, the bills empty.
+    const none = (['upcomingExpenses', 'debtPayments'] as const).map(
+      (key) => ({ key, sign: -1, totalMinor: 0, contributions: [] }) as const,
+    );
+    const card = show({ ...result(-200_000), terms: none });
     expect(within(card).queryByRole('link')).toBeNull();
     expect(card.textContent).toContain('Open the breakdown');
   });
