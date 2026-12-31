@@ -1,0 +1,107 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+
+import { signInWithClient } from './session';
+
+/**
+ * M8-F01: the timeline page through the real database, axe-clean and legible
+ * at 360px in both themes. Spec §10's own scenario is M8-B08's timeline.spec.
+ */
+
+async function expectNoAxeViolations(page: Page) {
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+}
+
+/** A new profile is in Manila, and so are its dates. */
+const inDays = (days: number) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(
+    Date.now() + days * 86_400_000,
+  );
+
+const LONG = 'W'.repeat(60);
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`shows what is coming and the balance after it, ${colorScheme} at 360px`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.emulateMedia({ colorScheme });
+    const { client, userId } = await signInWithClient(
+      context,
+      baseURL ?? 'http://localhost:3000',
+    );
+
+    // No account yet: an explanation, not a zero.
+    await page.goto('/timeline');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+      'Timeline',
+    );
+    await expect(page.getByRole('main')).toContainText('Add an account');
+    await expectNoAxeViolations(page);
+
+    const add = async (table: string, row: object): Promise<string> => {
+      const { data, error } = await client
+        .from(table)
+        .insert({ user_id: userId, currency: 'PHP', ...row })
+        .select('id')
+        .single<{ id: string }>();
+      if (error) throw new Error(`${table}: ${error.message}`);
+      return data.id;
+    };
+    const account_id = await add('accounts', {
+      name: 'Wallet',
+      type: 'cash',
+      opening_balance_minor: 1_000_000,
+    });
+
+    // An account and no plans: the balance, and nothing after it.
+    await page.reload();
+    await expect(page.getByTestId('timeline-today')).toContainText(
+      '₱10,000.00',
+    );
+    await expect(page.getByText('Nothing coming up')).toBeVisible();
+    await expectNoAxeViolations(page);
+
+    const pay = await add('transactions', {
+      account_id,
+      type: 'income',
+      amount_minor: 12_345_678_900,
+      description: LONG,
+      occurred_on: inDays(5),
+    });
+    await add('recurring_transactions', {
+      account_id,
+      type: 'expense',
+      amount_minor: 1_500_000,
+      description: 'Rent',
+      frequency: 'yearly',
+      start_on: inDays(8),
+    });
+
+    await page.reload();
+    const events = page.getByTestId('timeline-event');
+    await expect(events).toHaveCount(2);
+    await expect(events.nth(0)).toContainText('+₱123,456,789.00');
+    await expect(events.nth(0).getByTestId('event-balance')).toContainText(
+      '₱123,466,789.00',
+    );
+    await expect(events.nth(1)).toContainText('Repeats');
+    await expect(events.nth(1)).toContainText('−₱15,000.00');
+    await expect(events.nth(1).getByTestId('event-balance')).toContainText(
+      '₱123,451,789.00',
+    );
+    await expectNoAxeViolations(page);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+
+    // A one-off event opens its own row, by keyboard.
+    await events.nth(0).getByRole('link').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator(`#transaction-${pay}`)).toBeVisible();
+  });
+}
