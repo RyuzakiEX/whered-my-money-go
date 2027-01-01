@@ -217,6 +217,11 @@ projected-balance fold:
 
 An absent or empty choice is no filter, never "match nothing".
 
+The opening balance is never filtered, by account included: it is what the user
+has now, and the fold starts from it. The page says so beside the label. It
+offers account, category and direction, one value each; the function also takes
+several, and a kind.
+
 Filter state lives in URL search params, so a filtered view is shareable and
 the back button works. See
 [../architecture/state-and-caching.md](../architecture/state-and-caching.md).

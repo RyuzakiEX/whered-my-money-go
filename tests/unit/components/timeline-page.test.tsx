@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TimelineLoading from '@/app/(app)/timeline/loading';
@@ -21,6 +22,8 @@ import {
  */
 
 vi.mock('next/navigation', () => ({
+  usePathname: () => '/timeline',
+  useRouter: () => ({ push: vi.fn() }),
   redirect: (to: string) => {
     throw new Error(`redirect ${to}`);
   },
@@ -29,6 +32,13 @@ const getProfile = vi.hoisted(() => vi.fn());
 const getTimeline = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/server/queries/profile', () => ({ getProfile }));
 vi.mock('@/lib/server/queries/timeline', () => ({ getTimeline }));
+const listAccounts = vi.hoisted(() => vi.fn());
+const listCategories = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/server/queries/accounts', () => ({ listAccounts }));
+vi.mock('@/lib/server/queries/categories', () => ({ listCategories }));
+
+const WALLET = '1c7a4b5f-9a2d-4d3b-8e4f-6b8c9d0e1f2a';
+const FOOD = '3e9c6d7b-1c4f-4f5d-8a6b-8d0e1f2a3b4c';
 
 const view = (
   input: TimelineInput,
@@ -43,6 +53,18 @@ const view = (
 beforeEach(() => {
   getProfile.mockResolvedValue({ currency: 'PHP', timezone: 'Asia/Manila' });
   getTimeline.mockResolvedValue(view(TIMELINE_FIXTURE_SPEC_S10));
+  listAccounts.mockResolvedValue([
+    { id: WALLET, name: 'Wallet', archivedAt: null },
+    {
+      id: 'savings',
+      name: 'Locked savings',
+      archivedAt: null,
+      excludeFromSafeToSpend: true,
+    },
+  ]);
+  listCategories.mockResolvedValue([
+    { id: FOOD, name: 'Food', type: 'expense' },
+  ]);
 });
 afterEach(() => {
   cleanup();
@@ -51,8 +73,12 @@ afterEach(() => {
 
 const plain = (el: Element) => el.textContent.replace(/[\u00a0\u202f]/g, ' ');
 
-async function show() {
-  return render(await TimelinePage());
+type Params = Record<string, string | string[] | undefined>;
+const page = (params: Params = {}) =>
+  TimelinePage({ searchParams: Promise.resolve(params) });
+
+async function show(params?: Params) {
+  return render(await page(params));
 }
 
 const days = () => screen.getAllByTestId('timeline-day');
@@ -64,7 +90,7 @@ describe('the forecast', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
       'Timeline',
     );
-    expect(getTimeline).toHaveBeenCalledWith(30);
+    expect(getTimeline).toHaveBeenCalledWith(30, {});
   });
 
   it('starts from today and the balance now', async () => {
@@ -187,6 +213,95 @@ describe('the forecast', () => {
   });
 });
 
+describe('the view in the URL', () => {
+  it('asks the server for the horizon and filters it names', async () => {
+    const { container } = await show({
+      horizon: '60',
+      account: WALLET,
+      category: FOOD,
+      direction: 'out',
+    });
+    expect(getTimeline).toHaveBeenCalledWith(60, {
+      accountIds: [WALLET],
+      categoryIds: [FOOD],
+      directions: ['out'],
+    });
+    expect(container.textContent).toContain('over the next 60 days');
+  });
+
+  it('a hand-edited one is the default view, not an error', async () => {
+    await show({ horizon: '999', account: 'x', direction: ['in', 'out'] });
+    expect(getTimeline).toHaveBeenCalledWith(30, {});
+  });
+
+  it('offers only the accounts the forecast counts', async () => {
+    const user = userEvent.setup();
+    await show();
+    await user.click(screen.getByRole('button', { name: 'Filters' }));
+    expect(
+      within(screen.getByLabelText('Account'))
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['All accounts', 'Wallet']);
+  });
+});
+
+describe('a filtered projection', () => {
+  const filtered = (over: Partial<TimelineInput> = {}) =>
+    view({
+      ...TIMELINE_FIXTURE_SPEC_S10,
+      filters: { directions: ['out'] },
+      ...over,
+    });
+
+  it('is labelled, above the list and on every balance in it', async () => {
+    getTimeline.mockResolvedValue(filtered());
+    await show({ direction: 'out' });
+    expect(screen.getByRole('note').textContent).toMatch(
+      /Filtered view.*isn’t your full forecast/,
+    );
+    const balances = [
+      ...screen.getAllByTestId('event-balance'),
+      ...screen.getAllByTestId('day-balance'),
+    ];
+    expect(balances).toHaveLength(6);
+    for (const balance of balances) {
+      expect(balance.textContent).toMatch(/^Filtered /);
+    }
+    // Today's is real: a filter never changes what is there now.
+    expect(plain(screen.getByTestId('timeline-today'))).toContain(
+      'Balance now ₱42,000.00',
+    );
+  });
+
+  it('an unfiltered one is not, at any horizon', async () => {
+    const { container } = await show({ horizon: '90' });
+    expect(container.textContent).not.toMatch(/filtered/i);
+  });
+
+  it('with no match says so, and offers the way back at this horizon', async () => {
+    getTimeline.mockResolvedValue(filtered({ events: [] }));
+    await show({ horizon: '60', direction: 'out' });
+    expect(screen.getByRole('heading', { name: 'No matches' })).toBeTruthy();
+    expect(
+      screen.queryByRole('heading', { name: 'Nothing coming up' }),
+    ).toBeNull();
+    expect(
+      screen.getByRole('link', { name: 'clear them all' }).getAttribute('href'),
+    ).toBe('/timeline?horizon=60');
+  });
+
+  it('with no match in a cut list does not claim there is none', async () => {
+    const empty = filtered({ events: [] });
+    getTimeline.mockResolvedValue({
+      ...empty,
+      result: { ...empty.result, truncated: true },
+    });
+    const { container } = await show({ direction: 'out' });
+    expect(container.textContent).toMatch(/too much coming up to check/);
+  });
+});
+
 describe('what the list does not show is said', () => {
   it('names the day a cut list stops at', async () => {
     getTimeline.mockResolvedValue(
@@ -237,6 +352,7 @@ describe('when there is no forecast to show', () => {
       const { container } = await show();
       expect(container.textContent).toMatch(words);
       expect(container.textContent).not.toContain('₱');
+      expect(screen.queryByRole('button', { name: 'Filters' })).toBeNull();
       expect(
         screen
           .getByRole('link', { name: 'Go to accounts' })
@@ -258,7 +374,7 @@ describe('when there is no forecast to show', () => {
 
   it('any other failure is not dressed up as one', async () => {
     getTimeline.mockRejectedValue(new Error('read failed'));
-    await expect(TimelinePage()).rejects.toThrow('read failed');
+    await expect(page()).rejects.toThrow('read failed');
   });
 
   it.each(['profile', 'timeline'])(
@@ -267,7 +383,7 @@ describe('when there is no forecast to show', () => {
       (missing === 'profile' ? getProfile : getTimeline).mockResolvedValue(
         null,
       );
-      await expect(TimelinePage()).rejects.toThrow('redirect /auth/signout');
+      await expect(page()).rejects.toThrow('redirect /auth/signout');
     },
   );
 

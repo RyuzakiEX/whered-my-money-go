@@ -2,8 +2,9 @@
 // coming up?" A Server Component. Every figure comes from getTimeline (lib/core
 // on the server) and arrives computed; components only format and lay out.
 //
-// Always 30 days ahead: M8-F02 adds the horizon selector and the filters, and
-// M8-F03 the shortfall warning.
+// The horizon and filters live in the URL (M8-F02): this page reads them,
+// validates them, and asks the server for that view. M8-F03 adds the shortfall
+// warning.
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -11,22 +12,40 @@ import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 
 import { ConvertedNote } from '@/components/money/converted-note';
+import { TimelineControls } from '@/components/timeline/timeline-controls';
 import { TimelineList } from '@/components/timeline/timeline-list';
 import { MixedCurrencyError } from '@/lib/core/money/arithmetic';
-import type { TimelineHorizonDays } from '@/lib/core/timeline';
+import { listAccounts } from '@/lib/server/queries/accounts';
+import { listCategories } from '@/lib/server/queries/categories';
 import { getProfile } from '@/lib/server/queries/profile';
+import { countedAccounts } from '@/lib/server/queries/safe-to-spend';
 import { getTimeline, type TimelineView } from '@/lib/server/queries/timeline';
+import type { SearchParams } from '@/lib/validation/search-params';
+import {
+  parseTimelineParams,
+  timelineParamsToSearch,
+  toTimelineFilters,
+  type TimelineParams,
+} from '@/lib/validation/timeline-params';
 
 export const metadata: Metadata = { title: 'Timeline' };
 
-const HORIZON_DAYS: TimelineHorizonDays = 30;
 const LINK =
   'inline-flex min-h-11 items-center self-start underline underline-offset-4';
 
-export default async function TimelinePage() {
+export default async function TimelinePage({
+  searchParams,
+}: {
+  searchParams: Promise<SearchParams>;
+}) {
+  const params = parseTimelineParams(await searchParams);
   const profile = await getProfile();
   if (!profile) redirect('/auth/signout');
-  const view = await viewOrUnavailable();
+  const [view, accounts, categories] = await Promise.all([
+    viewOrUnavailable(params),
+    listAccounts(),
+    listCategories(),
+  ]);
   if (view === null) redirect('/auth/signout');
 
   return (
@@ -36,8 +55,8 @@ export default async function TimelinePage() {
           Timeline
         </h1>
         <p className="text-muted-foreground">
-          What’s coming in and going out over the next {HORIZON_DAYS} days, and
-          what each one leaves you with.
+          What’s coming in and going out over the next {params.horizon} days,
+          and what each one leaves you with.
         </p>
       </div>
       {view === 'unavailable' ? (
@@ -52,13 +71,38 @@ export default async function TimelinePage() {
           </Link>
         </Message>
       ) : (
-        <Forecast view={view} />
+        <Forecast
+          view={view}
+          params={params}
+          controls={
+            <TimelineControls
+              params={params}
+              // Only these can have anything on the timeline.
+              accounts={countedAccounts(accounts).counted.map(
+                ({ id, name }) => ({ id, name }),
+              )}
+              categories={categories.map(({ id, name, type }) => ({
+                id,
+                name,
+                type,
+              }))}
+            />
+          }
+        />
       )}
     </div>
   );
 }
 
-function Forecast({ view }: { view: TimelineView }) {
+function Forecast({
+  view,
+  params,
+  controls,
+}: {
+  view: TimelineView;
+  params: TimelineParams;
+  controls: ReactNode;
+}) {
   const { result, accounts, convertedAt } = view;
   if (accounts !== 'counted') {
     return (
@@ -78,19 +122,43 @@ function Forecast({ view }: { view: TimelineView }) {
   }
   return (
     <>
+      {controls}
+      {result.isFiltered ? (
+        <p role="note" className="rounded-lg bg-muted px-3 py-2 text-sm">
+          <strong className="font-medium">Filtered view.</strong> Only some of
+          what’s coming is counted, so this isn’t your full forecast. It still
+          starts from the total of all the accounts you count.
+        </p>
+      ) : null}
       {convertedAt ? (
         <ConvertedNote rateDate={convertedAt} currency={result.currency} />
       ) : null}
       <TimelineList result={result} />
-      {result.days.length === 0 ? (
-        <Message title="Nothing coming up">
+      {result.days.length > 0 ? null : result.isFiltered ? (
+        <Message title="No matches">
           <p className="text-muted-foreground">
-            Your next {HORIZON_DAYS} days are wide open. Add a transaction with
-            a future date, like a bill or your next payday, and it’ll show up
-            here.
+            {result.truncated
+              ? 'There’s too much coming up to check all of it, and nothing in the part we could check fits these filters.'
+              : `Nothing in your next ${String(params.horizon)} days fits these filters.`}{' '}
+            Loosen one, or{' '}
+            <Link
+              href={`/timeline${timelineParamsToSearch({ horizon: params.horizon })}`}
+              className="font-medium text-foreground underline underline-offset-4"
+            >
+              clear them all
+            </Link>
+            .
           </p>
         </Message>
-      ) : null}
+      ) : (
+        <Message title="Nothing coming up">
+          <p className="text-muted-foreground">
+            Your next {params.horizon} days are wide open. Add a transaction
+            with a future date, like a bill or your next payday, and it’ll show
+            up here.
+          </p>
+        </Message>
+      )}
     </>
   );
 }
@@ -114,11 +182,11 @@ function Message({ title, children }: { title: string; children: ReactNode }) {
  * needs an exchange rate and none is stored: no forecast rather than a wrong
  * one. Anything else still throws.
  */
-async function viewOrUnavailable(): Promise<
-  TimelineView | 'unavailable' | null
-> {
+async function viewOrUnavailable(
+  params: TimelineParams,
+): Promise<TimelineView | 'unavailable' | null> {
   try {
-    return await getTimeline(HORIZON_DAYS);
+    return await getTimeline(params.horizon, toTimelineFilters(params));
   } catch (error) {
     if (!(error instanceof MixedCurrencyError)) throw error;
     return 'unavailable';

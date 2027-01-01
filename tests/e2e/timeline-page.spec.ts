@@ -5,7 +5,7 @@ import { signInWithClient } from './session';
 
 /**
  * M8-F01: the timeline page through the real database, axe-clean and legible
- * at 360px in both themes. Spec §10's own scenario is M8-B08's timeline.spec.
+ * at 360px in both themes; M8-F02: its horizon and filters, in the URL. Spec §10's own scenario is M8-B08's timeline.spec.
  */
 
 async function expectNoAxeViolations(page: Page) {
@@ -18,6 +18,10 @@ const inDays = (days: number) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(
     Date.now() + days * 86_400_000,
   );
+
+/** How far the page scrolls sideways, in pixels. */
+const sideways = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
 const LONG = 'W'.repeat(60);
 
@@ -94,10 +98,33 @@ for (const colorScheme of ['light', 'dark'] as const) {
       '₱123,451,789.00',
     );
     await expectNoAxeViolations(page);
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+
+    // A shorter horizon drops what is past it, and Back brings it back.
+    await page.getByRole('link', { name: '7 days' }).click();
+    await expect(page).toHaveURL(/\/timeline\?horizon=7$/);
+    await expect(events).toHaveCount(1);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/timeline$/);
+    await expect(events).toHaveCount(2);
+
+    // Money out only: the rent alone, from the real balance, and said to be
+    // a filtered figure. A reload keeps the view.
+    await page.getByRole('button', { name: 'Filters' }).click();
+    await page.getByLabel('Direction').selectOption('out');
+    await expect(page).toHaveURL(/\/timeline\?direction=out$/);
+    await expectNoAxeViolations(page);
+    await page.reload();
+    await expect(events).toHaveCount(1);
+    await expect(events.getByTestId('event-balance')).toHaveText(
+      /^Filtered balance -₱5,000\.00$/,
     );
-    expect(overflow).toBeLessThanOrEqual(0);
+    await expect(page.getByRole('note')).toContainText('Filtered view.');
+    await expectNoAxeViolations(page);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await page.getByRole('button', { name: 'Clear all' }).click();
+    await expect(page).toHaveURL(/\/timeline$/);
+    await expect(events).toHaveCount(2);
 
     // A one-off event opens its own row, by keyboard.
     await events.nth(0).getByRole('link').focus();

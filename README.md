@@ -13,7 +13,7 @@ after 24 hours.
 
 > [!NOTE]
 > **Status: in development.** Accounts, transactions, budgets, goals, Safe to
-> Spend and a 30-day timeline work today; recurring bills and reports come next.
+> Spend and a timeline of up to 90 days work today; recurring bills and reports come next.
 > Progress is in [tasks/milestones.md](tasks/milestones.md).
 
 ## The idea
