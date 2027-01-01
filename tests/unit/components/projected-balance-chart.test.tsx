@@ -3,6 +3,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { cloneElement } from 'react';
+import type { LineProps } from 'recharts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ProjectedBalanceChart } from '@/components/charts/projected-balance-chart';
@@ -20,16 +21,27 @@ import {
 /** M8-F03: the balance line. lib/core computed the points; this draws them. */
 
 // jsdom has no layout, so the real container would measure 0 and draw nothing.
-vi.mock('recharts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('recharts')>()),
-  ResponsiveContainer: ({
-    children,
-  }: {
-    children: ReactElement<{ width: number; height: number }>;
-  }) => cloneElement(children, { width: 320, height: 200 }),
-}));
+const animated = vi.hoisted(() => vi.fn());
+vi.mock('recharts', async (importOriginal) => {
+  const real = await importOriginal<typeof import('recharts')>();
+  return {
+    ...real,
+    Line: (props: LineProps) => {
+      animated(props.isAnimationActive);
+      return <real.Line {...props} />;
+    },
+    ResponsiveContainer: ({
+      children,
+    }: {
+      children: ReactElement<{ width: number; height: number }>;
+    }) => cloneElement(children, { width: 320, height: 200 }),
+  };
+});
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const plain = (text: string | null) =>
   (text ?? '').replace(/[\u00a0\u202f]/g, ' ');
@@ -108,6 +120,19 @@ describe('ProjectedBalanceChart', () => {
       screen.getByRole('button', { name: 'View as table' }),
     );
     expect(screen.getByRole('region').contains(table)).toBe(true);
+  });
+
+  it.each([
+    [true, false],
+    [false, true],
+  ])('asked for less motion: %s, so animated: %s', (reduce, expected) => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: reduce,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    show(TIMELINE_FIXTURE_SPEC_S10);
+    expect(animated).toHaveBeenLastCalledWith(expected);
   });
 
   it('is labelled when it leaves something out', () => {

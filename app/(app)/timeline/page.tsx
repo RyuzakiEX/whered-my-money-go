@@ -139,6 +139,7 @@ function Forecast({
       <TimelineOutlook
         forecast={whole}
         filtered={result.isFiltered}
+        horizonDays={params.horizon}
         unfilteredHref={unfilteredHref}
       />
       {controls}

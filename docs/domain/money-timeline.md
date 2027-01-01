@@ -204,7 +204,9 @@ The chart follows the filter, and is labelled as filtered.
 
 "Good news" is said only when it is true. A lowest balance of exactly zero is
 "covered, with nothing to spare"; a truncated timeline vouches only for the days
-it has; and with nothing coming up there is no verdict.
+it has; and with nothing coming up there is no verdict, because there is nothing
+it could be about and the page says so itself. Every verdict names the span it
+covers: the next 7 days can be fine when the next 30 are not.
 
 ## Day grouping
 

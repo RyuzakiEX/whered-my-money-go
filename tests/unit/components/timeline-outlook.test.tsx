@@ -29,6 +29,7 @@ function show(i: TimelineInput, filtered = false) {
     <TimelineOutlook
       forecast={buildMoneyTimeline(i)}
       filtered={filtered}
+      horizonDays={30}
       unfilteredHref="/timeline?horizon=60"
     />,
   );
@@ -69,6 +70,10 @@ describe('a shortfall', () => {
     expect(text).toContain(
       'At the lowest point, Tue, Sep 22, 2026, it would be ₱11,000.00 short.',
     );
+    // Tuition is bigger and due by then, so the sentence names its own day.
+    expect(text).toContain(
+      'The biggest payment up to Sat, Sep 12, 2026 is Rent',
+    );
   });
 
   it('a recurring payment leads to its row, in the unfiltered view', () => {
@@ -93,7 +98,7 @@ describe('a shortfall', () => {
       screen.getByRole('region', { name: 'Your balance is below zero today' }),
     ).toBeTruthy();
     expect(text).toContain('It’s ₱2,000.00 short now.');
-    expect(text).toContain('The biggest payment coming up is Rent');
+    expect(text).toContain('The biggest payment in the next 30 days is Rent');
   });
 
   it('already below zero and getting lower: both figures', () => {
@@ -114,7 +119,7 @@ describe('a shortfall', () => {
         openingBalanceMinor: -200_000,
       }),
     );
-    expect(text).toContain('No payments are coming up');
+    expect(text).toContain('No payments are coming up in the next 30 days.');
     expect(link().getAttribute('href')).toBe('/accounts');
   });
 
@@ -151,7 +156,7 @@ describe('no shortfall', () => {
   it('is one quiet line, with the lowest point', () => {
     const text = show(TIMELINE_FIXTURE_SPEC_S10);
     expect(text).toBe(
-      'Good news: future-you still has money. The lowest your balance gets is ₱42,000.00, today.',
+      'Good news: future-you still has money. In the next 30 days, the lowest your balance gets is ₱42,000.00, today.',
     );
     expect(screen.queryByRole('region')).toBeNull();
   });
@@ -159,13 +164,15 @@ describe('no shortfall', () => {
   it('at exactly zero does not claim there is money left', () => {
     const text = show(TIMELINE_FIXTURE_EXACT_ZERO);
     expect(text).toBe(
-      'Everything coming up is covered, with nothing to spare on Sat, Sep 12, 2026.',
+      'Everything in the next 30 days is covered, with nothing to spare on Sat, Sep 12, 2026.',
     );
   });
 
   it('a cut list vouches only for the days it shows', () => {
     const text = show({ ...TIMELINE_FIXTURE_SPEC_S10, maxEvents: 2 });
-    expect(text).toMatch(/^Up to Sat, Sep 12, 2026, good news:/);
+    expect(text).toContain(
+      'Up to Sat, Sep 12, 2026, the lowest your balance gets is',
+    );
     cleanup();
     expect(
       show(
@@ -189,10 +196,10 @@ describe('beside a filtered list', () => {
   it('says it is about everything, whichever the verdict', () => {
     for (const i of [TIMELINE_FIXTURE_SHORTFALL, TIMELINE_FIXTURE_SPEC_S10]) {
       expect(show(i, true)).toContain(
-        'This counts everything coming up, not only what the filter shows.',
+        'This is about your full forecast, not only what the filter shows.',
       );
       cleanup();
-      expect(show(i)).not.toContain('This counts everything');
+      expect(show(i)).not.toContain('full forecast');
       cleanup();
     }
   });
@@ -204,5 +211,14 @@ it('a shortfall in a cut list says the lowest point may be later', () => {
     maxEvents: 1,
   });
   expect(text).toContain('Only the days up to Sat, Sep 12, 2026 are counted.');
+  cleanup();
+  const overdrawn = show({
+    ...TIMELINE_FIXTURE_MULTI_CROSSING,
+    openingBalanceMinor: -200_000,
+    maxEvents: 1,
+  });
+  expect(overdrawn).toContain(
+    'The biggest payment up to Sat, Sep 12, 2026 is Rent',
+  );
   expect(within(document.body).getAllByRole('link')).toHaveLength(1);
 });

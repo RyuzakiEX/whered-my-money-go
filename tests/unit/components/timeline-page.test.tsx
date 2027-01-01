@@ -359,7 +359,8 @@ describe('the verdict and the chart', () => {
     const { container } = await show({ horizon: '60', direction: 'out' });
     expect(getTimeline).toHaveBeenCalledWith(60, {});
     expect(plain(container)).toContain('Good news');
-    expect(plain(container)).toContain('This counts everything coming up');
+    expect(plain(container)).toContain('In the next 60 days, the lowest');
+    expect(plain(container)).toContain('This is about your full forecast');
     expect(chart()).toMatch(/^Filtered balance: .*first goes below zero on/);
   });
 

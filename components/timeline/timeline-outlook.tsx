@@ -22,25 +22,33 @@ const LINK = 'font-medium break-words underline underline-offset-4';
 export function TimelineOutlook({
   forecast,
   filtered,
+  horizonDays,
   unfilteredHref,
 }: {
   /** Unfiltered. */
   forecast: TimelineResult;
   /** Whether the list beside it is filtered. */
   filtered: boolean;
+  horizonDays: number;
   /** This horizon without a filter: where every event has a row. */
   unfilteredHref: string;
 }) {
+  // What the forecast can vouch for: a longer horizon may say otherwise, and a
+  // cut list has only the days it shows.
+  const last = forecast.truncated ? forecast.days.at(-1) : undefined;
+  const span = last
+    ? `up to ${formatCalendarDate(last.date)}`
+    : `in the next ${String(horizonDays)} days`;
   const scope = filtered ? (
     <p className="text-sm text-muted-foreground">
-      This counts everything coming up, not only what the filter shows.
+      This is about your full forecast, not only what the filter shows.
     </p>
   ) : null;
   if (forecast.shortfallDate === null) {
     return forecast.days.length === 0 ? null : (
       <div className="flex flex-col gap-1">
         <p>
-          <Covered forecast={forecast} />
+          <Covered forecast={forecast} span={span} />
         </p>
         {scope}
       </div>
@@ -54,6 +62,7 @@ export function TimelineOutlook({
       <Shortfall
         forecast={forecast}
         date={forecast.shortfallDate}
+        span={span}
         unfilteredHref={unfilteredHref}
       />
       {scope}
@@ -64,17 +73,25 @@ export function TimelineOutlook({
 function Shortfall({
   forecast,
   date,
+  span,
   unfilteredHref,
 }: {
   forecast: TimelineResult;
   date: string;
+  span: string;
   unfilteredHref: string;
 }) {
   const { currency, horizon, minProjectedBalanceMinor } = forecast;
   const already = forecast.openingBalanceMinor < 0;
   const lowestOn = forecast.minProjectedBalanceDate;
   const payment = paymentToReconsider(forecast);
-  const last = forecast.days.at(-1);
+  // "By then" follows the day just named; when that is a later low point, the
+  // sentence has to name the day it means.
+  const by = already
+    ? span
+    : lowestOn === date
+      ? 'by then'
+      : `up to ${formatCalendarDate(date)}`;
   // The sentence says "short", so the figure carries no minus sign.
   const short = (minor: number) => formatMoney(Math.abs(minor), currency);
   return (
@@ -95,13 +112,11 @@ function Shortfall({
           : !already && lowestOn === date
             ? `It would be ${short(minProjectedBalanceMinor)} short that day.`
             : `At the lowest point, ${formatCalendarDate(lowestOn)}, it would be ${short(minProjectedBalanceMinor)} short.`}
-        {forecast.truncated && last
-          ? ` Only the days up to ${formatCalendarDate(last.date)} are counted.`
-          : null}
+        {forecast.truncated ? ` Only the days ${span} are counted.` : null}
       </p>
       {payment ? (
         <p>
-          The biggest payment {already ? 'coming up' : 'by then'} is{' '}
+          The biggest payment {by} is{' '}
           <Link href={paymentHref(payment, unfilteredHref)} className={LINK}>
             {payment.label}
           </Link>
@@ -110,10 +125,11 @@ function Shortfall({
         </p>
       ) : (
         <p>
-          No payments are coming up, so a balance may need updating.{' '}
+          No payments are coming up {span}.{' '}
           <Link href="/accounts" className={LINK}>
             Check your accounts
           </Link>
+          , in case a balance needs updating.
         </p>
       )}
     </>
@@ -127,17 +143,20 @@ function paymentHref(payment: TimelineEvent, unfilteredHref: string): string {
     : `${unfilteredHref}#${timelineEventAnchor(payment.sourceId)}`;
 }
 
-function Covered({ forecast }: { forecast: TimelineResult }) {
+function Covered({
+  forecast,
+  span,
+}: {
+  forecast: TimelineResult;
+  span: string;
+}) {
   const { minProjectedBalanceMinor: lowest, currency, horizon } = forecast;
   const on =
     forecast.minProjectedBalanceDate === horizon.from
       ? 'today'
       : `on ${formatCalendarDate(forecast.minProjectedBalanceDate)}`;
-  // A cut list vouches only for the days it has.
-  const last = forecast.truncated ? forecast.days.at(-1) : undefined;
-  const until = last ? formatCalendarDate(last.date) : null;
   if (lowest === 0) {
-    return `Everything ${until ? `up to ${until}` : 'coming up'} is covered, with nothing to spare ${on}.`;
+    return `Everything ${span} is covered, with nothing to spare ${on}.`;
   }
-  return `${until ? `Up to ${until}, good` : 'Good'} news: future-you still has money. The lowest your balance gets is ${formatMoney(lowest, currency)}, ${on}.`;
+  return `Good news: future-you still has money. ${span.replace(/^./, (c) => c.toUpperCase())}, the lowest your balance gets is ${formatMoney(lowest, currency)}, ${on}.`;
 }
