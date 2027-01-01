@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { cloneElement } from 'react';
@@ -14,6 +20,9 @@ import {
 } from '@/lib/core/timeline';
 
 import {
+  event,
+  input,
+  TIMELINE_FIXTURE_OPENING_NEGATIVE,
   TIMELINE_FIXTURE_SHORTFALL,
   TIMELINE_FIXTURE_SPEC_S10,
 } from '../core/timeline/fixtures';
@@ -74,6 +83,59 @@ describe('ProjectedBalanceChart', () => {
     );
   });
 
+  it('already below zero: says so instead of naming today', () => {
+    show(TIMELINE_FIXTURE_OPENING_NEGATIVE);
+    expect(screen.getByRole('img').getAttribute('aria-label')).toMatch(
+      /It is below zero now\.$/,
+    );
+  });
+
+  it('marks the point in amber, not red', () => {
+    const container = show(TIMELINE_FIXTURE_SHORTFALL);
+    expect(
+      container
+        .querySelector('.recharts-reference-dot [fill]')
+        ?.getAttribute('fill'),
+    ).toBe('var(--color-status-amber)');
+  });
+
+  it('spaces days by time, and labels them with their own date', () => {
+    const container = show(TIMELINE_FIXTURE_SPEC_S10);
+    const numbers = (
+      container.querySelector('.recharts-line-curve')?.getAttribute('d') ?? ''
+    )
+      .split(/[MLHV,\s]+/)
+      .filter(Boolean)
+      .map(Number);
+    const xs = [...new Set(numbers.filter((_, i) => i % 2 === 0))];
+    // Sep 9 to 10 is a day; Sep 25 to Oct 9 is fourteen.
+    const [now = NaN, first = NaN] = xs;
+    const [late = NaN, end = NaN] = xs.slice(-2);
+    expect((end - late) / (first - now)).toBeCloseTo(14, 1);
+    expect(
+      container.querySelector(
+        '.recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value',
+      )?.textContent,
+    ).toBe('September 9');
+  });
+
+  it('shows a point’s date and full amount on hover', async () => {
+    const container = show(TIMELINE_FIXTURE_SHORTFALL);
+    const wrapper = container.querySelector('.recharts-wrapper');
+    if (!wrapper) throw new Error('no chart');
+    // Far right: the end of the horizon.
+    fireEvent.mouseMove(wrapper, { clientX: 300, clientY: 80 });
+    const tip = await vi.waitFor(() => {
+      const text = plain(
+        container.querySelector('.recharts-tooltip-wrapper')?.textContent ?? '',
+      );
+      expect(text).not.toBe('');
+      return text;
+    });
+    expect(tip).toContain('Fri, Oct 9, 2026');
+    expect(tip).toContain('₱30,000.00');
+  });
+
   it('marks no point without a shortfall', () => {
     const container = show(TIMELINE_FIXTURE_SPEC_S10);
     expect(container.querySelector('.recharts-reference-dot')).toBeNull();
@@ -122,7 +184,15 @@ describe('ProjectedBalanceChart', () => {
   });
 
   it('labels the axis in round figures, zero among them', () => {
-    for (const i of [TIMELINE_FIXTURE_SPEC_S10, TIMELINE_FIXTURE_SHORTFALL]) {
+    // ₱12,300 is where the library's default would step by ₱3,500.
+    const uneven = input([event('2026-09-12', 'Food', 'out', 100)], {
+      openingBalanceMinor: 1_230_000,
+    });
+    for (const i of [
+      TIMELINE_FIXTURE_SPEC_S10,
+      TIMELINE_FIXTURE_SHORTFALL,
+      uneven,
+    ]) {
       const labels = [
         ...show(i).querySelectorAll(
           '.recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value',
