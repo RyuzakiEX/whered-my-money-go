@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  hasTimelineFilters,
   parseTimelineParams,
   timelineParamsToSearch,
   toTimelineFilters,
@@ -89,7 +88,6 @@ describe('timelineParamsToSearch', () => {
 
 describe('the filters', () => {
   it('a horizon is not one: the forecast is still whole', () => {
-    expect(hasTimelineFilters({ horizon: 7 })).toBe(false);
     expect(toTimelineFilters({ horizon: 7 })).toEqual({});
   });
 
@@ -98,7 +96,6 @@ describe('the filters', () => {
     [{ category: FOOD }, { categoryIds: [FOOD] }],
     [{ direction: 'out' }, { directions: ['out'] }],
   ] as const)('%o reaches lib/core as %o', (params, filters) => {
-    expect(hasTimelineFilters({ horizon: 30, ...params })).toBe(true);
     expect(toTimelineFilters({ horizon: 30, ...params })).toEqual(filters);
   });
 });

@@ -68,6 +68,22 @@ export function toTimelineFilters(params: TimelineParams): TimelineFilters {
   };
 }
 
-export function hasTimelineFilters(params: TimelineParams): boolean {
-  return Object.keys(toTimelineFilters(params)).length > 0;
+/**
+ * `params` without an account or category that is not offered. A saved link
+ * can name one since archived, left out or deleted; it falls back like any
+ * other value that means nothing, rather than match nothing unexplained.
+ */
+export function keepOffered(
+  params: TimelineParams,
+  accounts: readonly { readonly id: string }[],
+  categories: readonly { readonly id: string }[],
+): TimelineParams {
+  const { account, category, ...rest } = params;
+  const offered = (list: readonly { readonly id: string }[], id: string) =>
+    list.some((item) => item.id === id);
+  return {
+    ...rest,
+    ...(account && offered(accounts, account) ? { account } : {}),
+    ...(category && offered(categories, category) ? { category } : {}),
+  };
 }

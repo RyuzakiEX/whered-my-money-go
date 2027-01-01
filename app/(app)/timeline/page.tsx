@@ -22,6 +22,7 @@ import { countedAccounts } from '@/lib/server/queries/safe-to-spend';
 import { getTimeline, type TimelineView } from '@/lib/server/queries/timeline';
 import type { SearchParams } from '@/lib/validation/search-params';
 import {
+  keepOffered,
   parseTimelineParams,
   timelineParamsToSearch,
   toTimelineFilters,
@@ -38,14 +39,17 @@ export default async function TimelinePage({
 }: {
   searchParams: Promise<SearchParams>;
 }) {
-  const params = parseTimelineParams(await searchParams);
   const profile = await getProfile();
   if (!profile) redirect('/auth/signout');
-  const [view, accounts, categories] = await Promise.all([
-    viewOrUnavailable(params),
+  const [asked, accounts, categories] = await Promise.all([
+    searchParams.then(parseTimelineParams),
     listAccounts(),
     listCategories(),
   ]);
+  // Only these can have anything on the timeline.
+  const { counted } = countedAccounts(accounts);
+  const params = keepOffered(asked, counted, categories);
+  const view = await viewOrUnavailable(params);
   if (view === null) redirect('/auth/signout');
 
   return (
@@ -77,10 +81,7 @@ export default async function TimelinePage({
           controls={
             <TimelineControls
               params={params}
-              // Only these can have anything on the timeline.
-              accounts={countedAccounts(accounts).counted.map(
-                ({ id, name }) => ({ id, name }),
-              )}
+              accounts={counted.map(({ id, name }) => ({ id, name }))}
               categories={categories.map(({ id, name, type }) => ({
                 id,
                 name,

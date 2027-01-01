@@ -38,6 +38,7 @@ vi.mock('@/lib/server/queries/accounts', () => ({ listAccounts }));
 vi.mock('@/lib/server/queries/categories', () => ({ listCategories }));
 
 const WALLET = '1c7a4b5f-9a2d-4d3b-8e4f-6b8c9d0e1f2a';
+const LOCKED = '2d8b5c6a-0b3e-4e4c-9f5a-7c9d0e1f2a3b';
 const FOOD = '3e9c6d7b-1c4f-4f5d-8a6b-8d0e1f2a3b4c';
 
 const view = (
@@ -56,7 +57,7 @@ beforeEach(() => {
   listAccounts.mockResolvedValue([
     { id: WALLET, name: 'Wallet', archivedAt: null },
     {
-      id: 'savings',
+      id: LOCKED,
       name: 'Locked savings',
       archivedAt: null,
       excludeFromSafeToSpend: true,
@@ -234,6 +235,24 @@ describe('the view in the URL', () => {
     expect(getTimeline).toHaveBeenCalledWith(30, {});
   });
 
+  // A saved link outlives what it names: an archived or left-out account, a
+  // deleted category. Filtering by it would match nothing, with no option
+  // selected to say why.
+  it.each([
+    ['account', '9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f'],
+    ['account', LOCKED],
+    ['category', '9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f'],
+  ])(
+    'ignores an %s it cannot offer (%s), keeping the rest',
+    async (key, id) => {
+      await show({ horizon: '7', direction: 'in', [key]: id });
+      expect(getTimeline).toHaveBeenCalledWith(7, { directions: ['in'] });
+      expect(
+        screen.getAllByRole('button', { name: /^Remove filter/ }),
+      ).toHaveLength(1);
+    },
+  );
+
   it('offers only the accounts the forecast counts', async () => {
     const user = userEvent.setup();
     await show();
@@ -258,7 +277,7 @@ describe('a filtered projection', () => {
     getTimeline.mockResolvedValue(filtered());
     await show({ direction: 'out' });
     expect(screen.getByRole('note').textContent).toMatch(
-      /Filtered view.*isn’t your full forecast/,
+      /Filtered view.*isn’t your full forecast.*starts from the total of all the accounts you count/,
     );
     const balances = [
       ...screen.getAllByTestId('event-balance'),

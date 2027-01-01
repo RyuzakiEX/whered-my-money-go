@@ -72,26 +72,23 @@ export function TimelineControls({
     navigate(value === '' ? base : { ...base, [key]: value });
   }
 
-  const names: Record<FilterKey, readonly FilterOption[]> = {
+  const options = {
     direction: DIRECTIONS,
     account: accounts,
     category: categories,
   };
-  const fallback = {
-    direction: 'Direction',
-    account: 'Account',
-    category: 'Category',
-  };
-  const chips = (['direction', 'account', 'category'] as const)
-    .filter((key) => params[key] !== undefined)
-    .map((key) => ({
-      key,
-      label:
-        names[key].find((o) => o.id === params[key])?.name ?? fallback[key],
-      onRemove: () => {
-        change(key, '');
-      },
-    }));
+  // The page keeps only choices that are offered, so each one has a name.
+  const chips = (['direction', 'account', 'category'] as const).flatMap((key) =>
+    options[key]
+      .filter((option) => option.id === params[key])
+      .map(({ name }) => ({
+        key,
+        label: name,
+        onRemove: () => {
+          change(key, '');
+        },
+      })),
+  );
 
   return (
     <div className="flex flex-col gap-3" aria-busy={pending || undefined}>
