@@ -86,6 +86,8 @@ test.describe('goal dialog (M6-F02)', () => {
     ).toBeVisible();
     await expect(again.getByLabel('Name')).toBeFocused();
     await page.keyboard.press('Escape');
+    // While it closes, the dialog's own "Add goal" button matches `add` too.
+    await expect(again).toBeHidden();
     await expect(add).toBeFocused();
 
     // Edit: a later date asks for less each month.

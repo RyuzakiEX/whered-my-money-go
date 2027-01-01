@@ -514,7 +514,7 @@ describe('invariants', () => {
     const base = computePlannedSavings(input({ goals }));
     for (const id of ['a', 'b', 'c']) {
       for (const amount of [1, 50_000, 250_000, 5_000_000]) {
-        const c: ProjectionContribution = contribution('2026-09-05', amount);
+        const c = contribution('2026-09-05', amount);
         const after = computePlannedSavings(
           input({
             goals: goals.map((g) =>
