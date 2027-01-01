@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { addDays } from '@/lib/core/dates/calendar-date';
@@ -129,8 +129,8 @@ const counted = (account: SafeToSpendAccount) =>
   !account.excludeFromSafeToSpend && account.archivedAt === null;
 
 describe('1. the breakdown sums to the total', () => {
-  it('Σ term × sign is the headline, and Σ contributions is each term', () => {
-    fc.assert(
+  it('Σ term × sign is the headline, and Σ contributions is each term', async () => {
+    await fc.assert(
       fc.property(caseArb, ({ input }) => {
         const result = computeSafeToSpend(input);
         expect(result.terms.map((t) => t.key)).toEqual(SAFE_TO_SPEND_TERM_KEYS);
@@ -149,8 +149,8 @@ describe('1. the breakdown sums to the total', () => {
 });
 
 describe('2 and 3. a scheduled item moves the total its own way', () => {
-  it('an expense in the horizon lowers it by its amount, never raises it', () => {
-    fc.assert(
+  it('an expense in the horizon lowers it by its amount, never raises it', async () => {
+    await fc.assert(
       fc.property(caseWithUpcomingItem, fc.boolean(), (c, isDebtPayment) => {
         const expense = { ...c.item, direction: 'out' as const, isDebtPayment };
         expect(total(withItem(c.input, expense))).toBe(
@@ -161,8 +161,8 @@ describe('2 and 3. a scheduled item moves the total its own way', () => {
     );
   });
 
-  it('income in the horizon raises it by its amount, never lowers it', () => {
-    fc.assert(
+  it('income in the horizon raises it by its amount, never lowers it', async () => {
+    await fc.assert(
       fc.property(caseWithUpcomingItem, ({ input, item }) => {
         const income = {
           ...item,
@@ -179,8 +179,8 @@ describe('2 and 3. a scheduled item moves the total its own way', () => {
 });
 
 describe('4 and 5. account balances', () => {
-  it('raising a counted balance by δ raises the total by exactly δ', () => {
-    fc.assert(
+  it('raising a counted balance by δ raises the total by exactly δ', async () => {
+    await fc.assert(
       fc.property(caseArb, accountArb, amount, ({ input }, extra, delta) => {
         const included = {
           ...extra,
@@ -200,8 +200,8 @@ describe('4 and 5. account balances', () => {
     );
   });
 
-  it('an excluded or archived balance has no effect at all', () => {
-    fc.assert(
+  it('an excluded or archived balance has no effect at all', async () => {
+    await fc.assert(
       fc.property(caseArb, balance, ({ input }, other) => {
         const accounts = input.accounts.map((a) =>
           counted(a) ? a : { ...a, balanceMinor: other },
@@ -219,8 +219,8 @@ describe('4 and 5. account balances', () => {
 });
 
 describe('6. determinism', () => {
-  it('the same input gives the same output, and is not mutated', () => {
-    fc.assert(
+  it('the same input gives the same output, and is not mutated', async () => {
+    await fc.assert(
       fc.property(caseArb, ({ input }) => {
         const before = structuredClone(input);
         const first = computeSafeToSpend(input);
@@ -233,8 +233,8 @@ describe('6. determinism', () => {
 });
 
 describe('7. integrality', () => {
-  it('every returned amount is a safe integer', () => {
-    fc.assert(
+  it('every returned amount is a safe integer', async () => {
+    await fc.assert(
       fc.property(caseArb, ({ input }) => {
         const result = computeSafeToSpend(input);
         const amounts = [
@@ -252,7 +252,7 @@ describe('7. integrality', () => {
 });
 
 describe('8. horizon boundedness', () => {
-  it('an item outside [from, to] changes nothing, the band included', () => {
+  it('an item outside [from, to] changes nothing, the band included', async () => {
     const outside = caseArb.chain(({ input, span }) =>
       itemArb(
         input.today,
@@ -262,7 +262,7 @@ describe('8. horizon boundedness', () => {
         ),
       ).map((item) => ({ input, item })),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(outside, ({ input, item }) => {
         expect(computeSafeToSpend(withItem(input, item))).toEqual(
           computeSafeToSpend(input),
@@ -272,8 +272,8 @@ describe('8. horizon boundedness', () => {
     );
   });
 
-  it('the last day is inside; today is inside for an occurrence only', () => {
-    fc.assert(
+  it('the last day is inside; today is inside for an occurrence only', async () => {
+    await fc.assert(
       fc.property(caseWithUpcomingItem, ({ input, item }) => {
         const expense = {
           ...item,
@@ -303,14 +303,14 @@ describe('8. horizon boundedness', () => {
  * the settled rows removed, or removed twice, gives the same answer.
  */
 describe('9. dedupe idempotence', () => {
-  it('dropping what is already actual changes nothing', () => {
+  it('dropping what is already actual changes nothing', async () => {
     const unsettled = (input: SafeToSpendInput): SafeToSpendInput => ({
       ...input,
       scheduled: input.scheduled.filter(
         (s) => s.sourceKind === 'recurring' || s.date > input.today,
       ),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(caseArb, ({ input }) => {
         const once = unsettled(input);
         expect(computeSafeToSpend(once)).toEqual(computeSafeToSpend(input));
@@ -322,8 +322,8 @@ describe('9. dedupe idempotence', () => {
     );
   });
 
-  it('paying a bill early leaves the total where it was', () => {
-    fc.assert(
+  it('paying a bill early leaves the total where it was', async () => {
+    await fc.assert(
       fc.property(
         caseWithUpcomingItem,
         accountArb,
@@ -365,8 +365,8 @@ describe('9. dedupe idempotence', () => {
 });
 
 describe('10. band consistency', () => {
-  it('red ⟺ total <= 0, and green needs known income', () => {
-    fc.assert(
+  it('red ⟺ total <= 0, and green needs known income', async () => {
+    await fc.assert(
       fc.property(caseArb, fc.boolean(), ({ input }, noIncome) => {
         const value = noIncome
           ? {
@@ -384,10 +384,12 @@ describe('10. band consistency', () => {
   });
 
   // A property that never meets a band proves nothing about it.
-  it('the generator reaches all three bands', () => {
-    const bands = fc
-      .sample(caseArb, { numRuns: 500, seed: 20_261_215 })
-      .map(({ input }) => computeSafeToSpend(input).status);
+  it('the generator reaches all three bands', async () => {
+    const samples = await fc.sample(caseArb, {
+      numRuns: 500,
+      seed: 20_261_215,
+    });
+    const bands = samples.map(({ input }) => computeSafeToSpend(input).status);
     expect(new Set(bands)).toEqual(new Set(['green', 'amber', 'red']));
   });
 });

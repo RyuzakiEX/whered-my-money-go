@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -249,7 +249,7 @@ describe('categoryBreakdown', () => {
     ).toThrow(MixedCurrencyError);
   });
 
-  it('property: shares sum to exactly 10,000 bps and amounts to the total', () => {
+  it('property: shares sum to exactly 10,000 bps and amounts to the total', async () => {
     const pool = Array.from({ length: 8 }, (_, i) =>
       cat(`c-${String(i)}`, `Cat ${String(i)}`),
     );
@@ -260,7 +260,7 @@ describe('categoryBreakdown', () => {
       }),
       { minLength: 1, maxLength: 40 },
     );
-    fc.assert(
+    await fc.assert(
       fc.property(rows, (generated) => {
         const txs = generated.map((g) =>
           expense(

@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { addDays, toCalendarDate } from '@/lib/core/dates/calendar-date';
@@ -53,8 +53,8 @@ const inputArb: fc.Arbitrary<TimelineInput> = fc.record({
 });
 
 describe('timeline invariants', () => {
-  it('1, 2, 6, 10: the balance is an exact running sum', () => {
-    fc.assert(
+  it('1, 2, 6, 10: the balance is an exact running sum', async () => {
+    await fc.assert(
       fc.property(inputArb, (input) => {
         const r = buildMoneyTimeline(input);
         const events = flatten(r);
@@ -78,28 +78,34 @@ describe('timeline invariants', () => {
     );
   });
 
-  it('3, 4, 8, 9: total order, inside the horizon, no empty days', () => {
-    fc.assert(
-      fc.property(inputArb, fc.infiniteStream(fc.nat()), (input, seeds) => {
-        const r = buildMoneyTimeline(input);
-        const shuffled = input.events
-          .map((e) => [seeds.next().value as number, e] as const)
-          .sort((a, b) => a[0] - b[0])
-          .map(([, e]) => e);
-        expect(buildMoneyTimeline({ ...input, events: shuffled })).toEqual(r);
-        r.days.forEach((d, i) => {
-          expect(d.events.length).toBeGreaterThan(0);
-          expect(d.events.every((e) => e.date === d.date)).toBe(true);
-          if (i > 0) expect(d.date > r.days[i - 1]!.date).toBe(true);
-          expect(d.date >= r.horizon.from && d.date <= r.horizon.to).toBe(true);
-        });
-      }),
+  it('3, 4, 8, 9: total order, inside the horizon, no empty days', async () => {
+    await fc.assert(
+      fc.property(
+        inputArb,
+        fc.iterator(fc.nat(), { minLength: Number.POSITIVE_INFINITY }),
+        (input, seeds) => {
+          const r = buildMoneyTimeline(input);
+          const shuffled = input.events
+            .map((e) => [seeds.next().value!, e] as const)
+            .sort((a, b) => a[0] - b[0])
+            .map(([, e]) => e);
+          expect(buildMoneyTimeline({ ...input, events: shuffled })).toEqual(r);
+          r.days.forEach((d, i) => {
+            expect(d.events.length).toBeGreaterThan(0);
+            expect(d.events.every((e) => e.date === d.date)).toBe(true);
+            if (i > 0) expect(d.date > r.days[i - 1]!.date).toBe(true);
+            expect(d.date >= r.horizon.from && d.date <= r.horizon.to).toBe(
+              true,
+            );
+          });
+        },
+      ),
       RUNS,
     );
   });
 
-  it('5: a shortfall is the first day below zero, today included', () => {
-    fc.assert(
+  it('5: a shortfall is the first day below zero, today included', async () => {
+    await fc.assert(
       fc.property(inputArb, (input) => {
         const r = buildMoneyTimeline(input);
         const events = flatten(r);
@@ -115,8 +121,8 @@ describe('timeline invariants', () => {
     );
   });
 
-  it('7: a filter only ever removes events', () => {
-    fc.assert(
+  it('7: a filter only ever removes events', async () => {
+    await fc.assert(
       fc.property(inputArb, (input) => {
         const all = new Set(
           flatten(buildMoneyTimeline(input)).map((e) => e.sourceId),
@@ -136,8 +142,8 @@ describe('timeline invariants', () => {
     );
   });
 
-  it('11: agrees with Safe to Spend over the same month', () => {
-    fc.assert(
+  it('11: agrees with Safe to Spend over the same month', async () => {
+    await fc.assert(
       fc.property(eventsArb, (events) => {
         const timeline = buildMoneyTimeline({
           today: TODAY,

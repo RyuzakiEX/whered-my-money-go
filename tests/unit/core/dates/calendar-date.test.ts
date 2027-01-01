@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -55,8 +55,8 @@ describe('calendar-date', () => {
     }
   });
 
-  it('round-trips every day number across four centuries', () => {
-    fc.assert(
+  it('round-trips every day number across four centuries', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: -200_000, max: 200_000 }), (n) => {
         expect(toDayNumber(fromDayNumber(n))).toBe(n);
         expect(addDays(fromDayNumber(n), 1) > fromDayNumber(n)).toBe(true);

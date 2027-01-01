@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -250,8 +250,8 @@ describe('dedupe invariants', () => {
       return { rules, occurrences, actuals };
     });
 
-  it('R17, R18: splits the list in two, keeping its order', () => {
-    fc.assert(
+  it('R17, R18: splits the list in two, keeping its order', async () => {
+    await fc.assert(
       fc.property(caseArb, ({ rules, occurrences, actuals }) => {
         const { remaining, suppressed } = dedupeMaterialized(
           occurrences,
@@ -266,8 +266,8 @@ describe('dedupe invariants', () => {
     );
   });
 
-  it('drops exactly the occurrences a payment names', () => {
-    fc.assert(
+  it('drops exactly the occurrences a payment names', async () => {
+    await fc.assert(
       fc.property(caseArb, ({ rules, occurrences, actuals }) => {
         const { remaining } = dedupeMaterialized(occurrences, actuals, rules);
         const named = (o: ProjectedOccurrence) =>
@@ -282,8 +282,8 @@ describe('dedupe invariants', () => {
     );
   });
 
-  it('R19, R20, R21: idempotent, unordered, and only links count', () => {
-    fc.assert(
+  it('R19, R20, R21: idempotent, unordered, and only links count', async () => {
+    await fc.assert(
       fc.property(caseArb, ({ rules, occurrences, actuals }) => {
         const once = dedupeMaterialized(occurrences, actuals, rules);
         expect(
@@ -304,8 +304,8 @@ describe('dedupe invariants', () => {
     );
   });
 
-  it('R22: no two occurrences of a rule share a period', () => {
-    fc.assert(
+  it('R22: no two occurrences of a rule share a period', async () => {
+    await fc.assert(
       fc.property(ruleArb('a'), (r) => {
         const keys = Array.from({ length: 80 }, (_, k) =>
           periodKeyFor(r, occurrenceAt(r, k)),
