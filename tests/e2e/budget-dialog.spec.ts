@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
+import { animationsDone } from './animations';
 import { signInWithClient } from './session';
 
 /**
@@ -36,6 +37,7 @@ async function categoryId(client: Client, userId: string, name: string) {
 }
 
 async function expectNoAxeViolations(page: Page) {
+  await animationsDone(page);
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
 }

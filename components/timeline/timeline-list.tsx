@@ -23,6 +23,7 @@ type Currency = TimelineResult['currency'];
 
 export function TimelineList({ result }: { result: TimelineResult }) {
   const { currency, days, horizon, openingBalanceMinor, truncated } = result;
+  const filtered = result.isFiltered;
   const last = days.at(-1);
   return (
     <div className="flex flex-col gap-4">
@@ -41,7 +42,12 @@ export function TimelineList({ result }: { result: TimelineResult }) {
           />
         </Node>
         {days.map((day) => (
-          <Day key={day.date} day={day} currency={currency} />
+          <Day
+            key={day.date}
+            day={day}
+            currency={currency}
+            filtered={filtered}
+          />
         ))}
       </ol>
       {truncated && last ? (
@@ -54,21 +60,35 @@ export function TimelineList({ result }: { result: TimelineResult }) {
   );
 }
 
-function Day({ day, currency }: { day: TimelineDay; currency: Currency }) {
+function Day({
+  day,
+  currency,
+  filtered,
+}: {
+  day: TimelineDay;
+  currency: Currency;
+  /** Each balance leaves something out, and has to say so. */
+  filtered: boolean;
+}) {
   return (
     <Node testId="timeline-day">
       <NodeHeader
         title={formatCalendarDate(day.date)}
         balance={
           <span data-testid="day-balance">
-            End of day{' '}
+            {filtered ? 'Filtered end of day' : 'End of day'}{' '}
             <Money minor={day.endOfDayBalanceMinor} currency={currency} />
           </span>
         }
       />
       <ul className="flex flex-col divide-y">
         {day.events.map((event) => (
-          <Event key={event.sourceId} event={event} currency={currency} />
+          <Event
+            key={event.sourceId}
+            event={event}
+            currency={currency}
+            filtered={filtered}
+          />
         ))}
       </ul>
     </Node>
@@ -78,9 +98,11 @@ function Day({ day, currency }: { day: TimelineDay; currency: Currency }) {
 function Event({
   event,
   currency,
+  filtered,
 }: {
   event: TimelineEvent;
   currency: Currency;
+  filtered: boolean;
 }) {
   const income = event.direction === 'in';
   return (
@@ -130,7 +152,7 @@ function Event({
           data-testid="event-balance"
           className="text-sm text-muted-foreground"
         >
-          Balance{' '}
+          {filtered ? 'Filtered balance' : 'Balance'}{' '}
           <Money minor={event.projectedBalanceAfterMinor} currency={currency} />
         </span>
       </div>

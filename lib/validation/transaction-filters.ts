@@ -19,6 +19,7 @@ import {
 import { TRANSACTION_TYPES, type TransactionType } from '@/lib/core/types';
 
 import { isCalendarDateInRange } from './calendar-date';
+import { single, type SearchParams } from './search-params';
 
 /** The description search's limit; listTransactions enforces the same. */
 export const FILTER_SEARCH_MAX = 200;
@@ -34,20 +35,16 @@ export interface TransactionFilters {
   readonly to?: string;
 }
 
-type Params = Readonly<Record<string, string | readonly string[] | undefined>>;
-
 const uuid = z.uuid();
 const type = z.enum(TRANSACTION_TYPES);
 const preset = z.enum(DATE_RANGE_PRESETS);
 
-/** A param given exactly once; a repeated one is ambiguous, so dropped. */
-const single = (value: Params[string]) =>
-  typeof value === 'string' ? value : undefined;
-
 const date = (value: string | undefined) =>
   value !== undefined && isCalendarDateInRange(value) ? value : undefined;
 
-export function parseTransactionFilters(params: Params): TransactionFilters {
+export function parseTransactionFilters(
+  params: SearchParams,
+): TransactionFilters {
   const filters: {
     -readonly [K in keyof TransactionFilters]: TransactionFilters[K];
   } = {};

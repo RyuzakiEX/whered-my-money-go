@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
+import { animationsDone } from './animations';
 import { signInWithClient } from './session';
 
 /**
@@ -124,6 +125,7 @@ test.describe('edit and delete a transaction', () => {
       name: 'Delete “Lunch”, ₱250.00?',
     });
     await expect(confirm).toBeVisible();
+    await animationsDone(page);
     const { violations } = await new AxeBuilder({ page }).analyze();
     expect(
       violations.map(

@@ -65,6 +65,32 @@ describe('TransactionFilterBar', () => {
     expect(urls()).toEqual(['/transactions?q=rent&type=expense']);
   });
 
+  it('names the search apart from the filters it counts', async () => {
+    const user = userEvent.setup();
+    render(bar({ q: 'rent', type: 'expense' }));
+    expect(
+      screen.getByRole('button', { name: /^Filters,\s*1\s*applied$/ }),
+    ).toBeTruthy();
+    await user.click(
+      screen.getByRole('button', { name: 'Remove filter: “rent”' }),
+    );
+    expect(urls()).toEqual(['/transactions?type=expense']);
+  });
+
+  it.each([
+    [{ from: '2026-09-01' }, 'From Tue, Sep 1, 2026'],
+    [{ to: '2026-09-30' }, 'Until Wed, Sep 30, 2026'],
+    [
+      { from: '2026-09-01', to: '2026-09-30' },
+      'Tue, Sep 1, 2026 – Wed, Sep 30, 2026',
+    ],
+  ])('a custom range %o is named %s', (dates, label) => {
+    render(bar({ range: 'custom', ...dates }));
+    expect(
+      screen.getByRole('button', { name: `Remove filter: ${label}` }),
+    ).toBeTruthy();
+  });
+
   it('picking a preset drops custom dates; custom waits for a date', async () => {
     const user = userEvent.setup();
     render(bar({ range: 'custom', from: '2026-01-01' }));

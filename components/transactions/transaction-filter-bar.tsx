@@ -8,7 +8,7 @@
 //
 // Search is debounced, so typing "groceries" is one navigation, not nine.
 
-import { SearchIcon, SlidersHorizontalIcon, XIcon } from 'lucide-react';
+import { SearchIcon } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   useEffect,
@@ -18,15 +18,18 @@ import {
   useTransition,
 } from 'react';
 
-import { SELECT_CLASSES } from '@/components/auth/form-parts';
-import { Button } from '@/components/ui/button';
+import {
+  AppliedFilters,
+  CategoryOptions,
+  FilterOptions,
+  FiltersPopover,
+  FilterSelect,
+  type FilterCategory,
+  type FilterChip,
+  type FilterOption,
+} from '@/components/filters/filter-parts';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover';
 import type { DateRangePreset } from '@/lib/core/dates/date-range';
 import type { TransactionType } from '@/lib/core/types';
 import { formatCalendarDate } from '@/lib/utils/format-date';
@@ -41,14 +44,6 @@ import {
   hasActiveFilters,
   type TransactionFilters,
 } from '@/lib/validation/transaction-filters';
-
-export interface FilterOption {
-  readonly id: string;
-  readonly name: string;
-}
-export interface FilterCategory extends FilterOption {
-  readonly type: 'income' | 'expense';
-}
 
 export const SEARCH_DEBOUNCE_MS = 300;
 
@@ -66,6 +61,9 @@ const RANGE_LABELS: Record<DateRangePreset | 'custom', string> = {
   'this-year': 'This year',
   custom: 'Custom range',
 };
+
+const toOptions = (labels: Record<string, string>): FilterOption[] =>
+  Object.entries(labels).map(([id, name]) => ({ id, name }));
 
 /** `filters` without `keys`: how a filter is cleared. */
 function omit(
@@ -163,32 +161,34 @@ export function TransactionFilterBar({
 
   const accountName = accounts.find((a) => a.id === filters.account)?.name;
   const categoryName = categories.find((c) => c.id === filters.category)?.name;
-  const chips: { key: string; label: string; remove: TransactionFilters }[] =
-    [];
-  const without = (...keys: (keyof TransactionFilters)[]) =>
-    omit(filters, ...keys);
+  const chips: FilterChip[] = [];
+  const without =
+    (...keys: (keyof TransactionFilters)[]) =>
+    () => {
+      navigate(omit(filters, ...keys));
+    };
   if (filters.q) {
-    chips.push({ key: 'q', label: `“${filters.q}”`, remove: without('q') });
+    chips.push({ key: 'q', label: `“${filters.q}”`, onRemove: without('q') });
   }
   if (filters.type) {
     chips.push({
       key: 'type',
       label: TYPE_LABELS[filters.type],
-      remove: without('type'),
+      onRemove: without('type'),
     });
   }
   if (filters.account) {
     chips.push({
       key: 'account',
       label: accountName ?? 'Account',
-      remove: without('account'),
+      onRemove: without('account'),
     });
   }
   if (filters.category) {
     chips.push({
       key: 'category',
       label: categoryName ?? 'Category',
-      remove: without('category'),
+      onRemove: without('category'),
     });
   }
   if (filters.range) {
@@ -198,7 +198,7 @@ export function TransactionFilterBar({
         filters.range === 'custom'
           ? customLabel(filters.from, filters.to)
           : RANGE_LABELS[filters.range],
-      remove: without('range', 'from', 'to'),
+      onRemove: without('range', 'from', 'to'),
     });
   }
   const active = hasActiveFilters(filters);
@@ -224,132 +224,70 @@ export function TransactionFilterBar({
             }}
           />
         </div>
-        <Popover>
-          <PopoverTrigger asChild>
-            <Button type="button" variant="outline" className="h-11">
-              <SlidersHorizontalIcon aria-hidden />
-              Filters
-              {count > 0 ? (
-                <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">
-                  <span className="sr-only">, </span>
-                  {count}
-                  <span className="sr-only"> applied</span>
-                </span>
-              ) : null}
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent
-            align="end"
-            aria-label="Filters"
-            className="flex w-80 flex-col gap-4"
+        <FiltersPopover count={count}>
+          <FilterSelect
+            id="filter-type"
+            label="Type"
+            value={filters.type ?? ''}
+            onChange={(v) => {
+              change('type', v as TransactionType | '');
+            }}
+            all="All types"
           >
-            <FilterSelect
-              id="filter-type"
-              label="Type"
-              value={filters.type ?? ''}
-              onChange={(v) => {
-                change('type', v as TransactionType | '');
-              }}
-              options={Object.entries(TYPE_LABELS).map(([id, name]) => ({
-                id,
-                name,
-              }))}
-              all="All types"
+            <FilterOptions options={toOptions(TYPE_LABELS)} />
+          </FilterSelect>
+          <FilterSelect
+            id="filter-account"
+            label="Account"
+            value={filters.account ?? ''}
+            onChange={(v) => {
+              change('account', v);
+            }}
+            all="All accounts"
+          >
+            <FilterOptions options={accounts} />
+          </FilterSelect>
+          <FilterSelect
+            id="filter-category"
+            label="Category"
+            value={filters.category ?? ''}
+            onChange={(v) => {
+              change('category', v);
+            }}
+            all="All categories"
+          >
+            <CategoryOptions categories={categories} />
+          </FilterSelect>
+          <FilterSelect
+            id="filter-range"
+            label="Date"
+            value={filters.range ?? (customPicked ? 'custom' : '')}
+            onChange={(v) => {
+              setCustomPicked(v === 'custom');
+              if (v === 'custom') return;
+              change('range', v as DateRangePreset | '');
+            }}
+            all="Any date"
+          >
+            <FilterOptions options={toOptions(RANGE_LABELS)} />
+          </FilterSelect>
+          {filters.range === 'custom' || customPicked ? (
+            <CustomRange
+              applied={{ from: applied.from ?? '', to: applied.to ?? '' }}
+              filters={filters}
+              onChange={navigate}
             />
-            <FilterSelect
-              id="filter-account"
-              label="Account"
-              value={filters.account ?? ''}
-              onChange={(v) => {
-                change('account', v);
-              }}
-              options={accounts}
-              all="All accounts"
-            />
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="filter-category">Category</Label>
-              <select
-                id="filter-category"
-                className={SELECT_CLASSES}
-                value={filters.category ?? ''}
-                onChange={(e) => {
-                  change('category', e.target.value);
-                }}
-              >
-                <option value="">All categories</option>
-                {(['expense', 'income'] as const).map((type) => (
-                  <optgroup key={type} label={TYPE_LABELS[type]}>
-                    {categories
-                      .filter((c) => c.type === type)
-                      .map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                  </optgroup>
-                ))}
-              </select>
-            </div>
-            <FilterSelect
-              id="filter-range"
-              label="Date"
-              value={filters.range ?? (customPicked ? 'custom' : '')}
-              onChange={(v) => {
-                setCustomPicked(v === 'custom');
-                if (v === 'custom') return;
-                change('range', v as DateRangePreset | '');
-              }}
-              options={Object.entries(RANGE_LABELS).map(([id, name]) => ({
-                id,
-                name,
-              }))}
-              all="Any date"
-            />
-            {filters.range === 'custom' || customPicked ? (
-              <CustomRange
-                applied={{ from: applied.from ?? '', to: applied.to ?? '' }}
-                filters={filters}
-                onChange={navigate}
-              />
-            ) : null}
-          </PopoverContent>
-        </Popover>
+          ) : null}
+        </FiltersPopover>
       </div>
 
       {active ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="sr-only">Applied filters</h2>
-          <ul className="flex max-w-full flex-wrap gap-2">
-            {chips.map((chip) => (
-              <li key={chip.key} className="max-w-full">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  className="min-h-11 max-w-full sm:min-h-8"
-                  aria-label={`Remove filter: ${chip.label}`}
-                  onClick={() => {
-                    navigate(chip.remove);
-                  }}
-                >
-                  <span className="truncate">{chip.label}</span>
-                  <XIcon aria-hidden />
-                </Button>
-              </li>
-            ))}
-          </ul>
-          <Button
-            type="button"
-            variant="link"
-            size="sm"
-            className="min-h-11 sm:min-h-8"
-            onClick={() => {
-              navigate({});
-            }}
-          >
-            Clear all
-          </Button>
-        </div>
+        <AppliedFilters
+          chips={chips}
+          onClear={() => {
+            navigate({});
+          }}
+        />
       ) : null}
     </div>
   );
@@ -461,43 +399,6 @@ function CustomRange({
           {problem}
         </p>
       ) : null}
-    </div>
-  );
-}
-
-function FilterSelect({
-  id,
-  label,
-  value,
-  onChange,
-  options,
-  all,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  options: readonly FilterOption[];
-  all: string;
-}) {
-  return (
-    <div className="flex flex-col gap-2">
-      <Label htmlFor={id}>{label}</Label>
-      <select
-        id={id}
-        className={SELECT_CLASSES}
-        value={value}
-        onChange={(e) => {
-          onChange(e.target.value);
-        }}
-      >
-        <option value="">{all}</option>
-        {options.map((o) => (
-          <option key={o.id} value={o.id}>
-            {o.name}
-          </option>
-        ))}
-      </select>
     </div>
   );
 }
