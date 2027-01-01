@@ -9,6 +9,9 @@ import { signInWithClient } from './session';
  */
 
 async function expectNoAxeViolations(page: Page) {
+  // Streamed content is in the document, hidden, before it is shown: counting
+  // rows or reading their text does not mean the page is there yet.
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
 }
