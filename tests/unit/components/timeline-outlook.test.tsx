@@ -119,7 +119,34 @@ describe('a shortfall', () => {
         openingBalanceMinor: -200_000,
       }),
     );
-    expect(text).toContain('No payments are coming up in the next 30 days.');
+    expect(text).toContain('No payments are due in the next 30 days.');
+    expect(link().getAttribute('href')).toBe('/accounts');
+  });
+
+  it('already below zero with only income in a cut list', () => {
+    const text = show({
+      ...TIMELINE_FIXTURE_ALL_INCOME,
+      openingBalanceMinor: -200_000,
+      maxEvents: 1,
+    });
+    expect(text).toMatch(/No payments are due up to \w{3}, \w{3} \d+, 2026\./);
+  });
+
+  it('a cut list with no day left claims nothing about the days ahead', () => {
+    const forecast = buildMoneyTimeline(
+      input([], { openingBalanceMinor: -200_000 }),
+    );
+    const { container } = render(
+      <TimelineOutlook
+        forecast={{ ...forecast, truncated: true }}
+        filtered={false}
+        horizonDays={30}
+        unfilteredHref="/timeline"
+      />,
+    );
+    const text = plain(container.textContent);
+    expect(text).toContain('There’s too much coming up to check all of it.');
+    expect(text).not.toMatch(/30 days|No payments|are counted/);
     expect(link().getAttribute('href')).toBe('/accounts');
   });
 

@@ -89,6 +89,38 @@ describe('ProjectedBalanceChart', () => {
     }
   });
 
+  it('puts the line at zero and the mark on the balance line', () => {
+    const container = show(TIMELINE_FIXTURE_SHORTFALL);
+    const at = (selector: string, name: string) =>
+      Number(container.querySelector(selector)?.getAttribute(name));
+    const zero = [
+      ...container.querySelectorAll(
+        '.recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value',
+      ),
+    ].find((el) => plain(el.textContent) === '₱0');
+    expect(at('.recharts-reference-line line', 'y1')).toBeCloseTo(
+      Number(zero?.getAttribute('y')),
+    );
+    // stepAfter from the balance now: across to the 12th, then down to it.
+    const path = container.querySelector('.recharts-line-curve');
+    const [, , x, , , down] = (path?.getAttribute('d') ?? '')
+      .split(/[MLHV,\s]+/)
+      .filter(Boolean)
+      .map(Number);
+    expect(
+      at(
+        '.recharts-reference-dot circle, circle.recharts-reference-dot-dot',
+        'cx',
+      ),
+    ).toBeCloseTo(x ?? NaN);
+    expect(
+      at(
+        '.recharts-reference-dot circle, circle.recharts-reference-dot-dot',
+        'cy',
+      ),
+    ).toBeCloseTo(down ?? NaN);
+  });
+
   it('labels the axis in round figures, zero among them', () => {
     for (const i of [TIMELINE_FIXTURE_SPEC_S10, TIMELINE_FIXTURE_SHORTFALL]) {
       const labels = [

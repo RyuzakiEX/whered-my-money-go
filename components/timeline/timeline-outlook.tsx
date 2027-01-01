@@ -35,17 +35,19 @@ export function TimelineOutlook({
 }) {
   // What the forecast can vouch for: a longer horizon may say otherwise, and a
   // cut list has only the days it shows.
-  const last = forecast.truncated ? forecast.days.at(-1) : undefined;
-  const span = last
-    ? `up to ${formatCalendarDate(last.date)}`
-    : `in the next ${String(horizonDays)} days`;
+  const last = forecast.days.at(-1);
+  const span = !forecast.truncated
+    ? `in the next ${String(horizonDays)} days`
+    : last
+      ? `up to ${formatCalendarDate(last.date)}`
+      : null;
   const scope = filtered ? (
     <p className="text-sm text-muted-foreground">
       This is about your full forecast, not only what the filter shows.
     </p>
   ) : null;
   if (forecast.shortfallDate === null) {
-    return forecast.days.length === 0 ? null : (
+    return forecast.days.length === 0 || span === null ? null : (
       <div className="flex flex-col gap-1">
         <p>
           <Covered forecast={forecast} span={span} />
@@ -78,7 +80,8 @@ function Shortfall({
 }: {
   forecast: TimelineResult;
   date: string;
-  span: string;
+  /** Null for a cut list with no day left: nothing ahead is known. */
+  span: string | null;
   unfilteredHref: string;
 }) {
   const { currency, horizon, minProjectedBalanceMinor } = forecast;
@@ -112,7 +115,9 @@ function Shortfall({
           : !already && lowestOn === date
             ? `It would be ${short(minProjectedBalanceMinor)} short that day.`
             : `At the lowest point, ${formatCalendarDate(lowestOn)}, it would be ${short(minProjectedBalanceMinor)} short.`}
-        {forecast.truncated ? ` Only the days ${span} are counted.` : null}
+        {forecast.truncated && span
+          ? ` Only the days ${span} are counted.`
+          : null}
       </p>
       {payment ? (
         <p>
@@ -125,7 +130,9 @@ function Shortfall({
         </p>
       ) : (
         <p>
-          No payments are coming up {span}.{' '}
+          {span
+            ? `No payments are due ${span}.`
+            : 'There’s too much coming up to check all of it.'}{' '}
           <Link href="/accounts" className={LINK}>
             Check your accounts
           </Link>
