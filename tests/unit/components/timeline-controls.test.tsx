@@ -31,7 +31,10 @@ vi.mock('next/link', () => ({
       aria-current={current}
       onClick={(event) => {
         event.preventDefault();
-        onNavigate?.({ preventDefault: () => undefined });
+        // As the real one does: it navigates too, unless told not to.
+        const preventDefault = vi.fn();
+        onNavigate?.({ preventDefault });
+        if (preventDefault.mock.calls.length === 0) push(href);
       }}
     >
       {children}
@@ -52,10 +55,15 @@ function controls(params: Partial<TimelineParams> = {}) {
     <TimelineControls
       params={{ horizon: 30, ...params }}
       accounts={[{ id: WALLET, name: 'Wallet' }]}
-      categories={[{ id: FOOD, name: 'Food', type: 'expense' }]}
+      categories={[
+        { id: FOOD, name: 'Food', type: 'expense' },
+        { id: SALARY, name: 'Salary', type: 'income' },
+      ]}
     />
   );
 }
+
+const SALARY = '4f0d7e8c-2d5a-4a6e-9b7c-9e1f2a3b4c5d';
 
 const urls = () => push.mock.calls.map(([url]) => url as string);
 const horizons = () =>
@@ -86,6 +94,22 @@ describe('the horizon', () => {
     expect(href('30 days')).toBe('/timeline?direction=out');
   });
 
+  it('navigates once, without jumping to the top', async () => {
+    const user = userEvent.setup();
+    render(controls());
+    await user.click(horizons().getByRole('link', { name: '7 days' }));
+    expect(push.mock.calls).toEqual([
+      ['/timeline?horizon=7', { scroll: false }],
+    ]);
+  });
+
+  it('choosing the one shown does nothing', async () => {
+    const user = userEvent.setup();
+    render(controls({ horizon: 7 }));
+    await user.click(horizons().getByRole('link', { name: '7 days' }));
+    expect(push).not.toHaveBeenCalled();
+  });
+
   it('is not listed as a filter', () => {
     render(controls({ horizon: 7 }));
     expect(screen.queryByRole('button', { name: 'Clear all' })).toBeNull();
@@ -105,6 +129,18 @@ describe('the filters', () => {
     expect(screen.getByRole('dialog', { name: 'Filters' })).toBeTruthy();
     await user.selectOptions(screen.getByLabelText(label), value);
     expect(urls()).toEqual([`/timeline?horizon=7&${param}`]);
+  });
+
+  it('lists each category under its own type', async () => {
+    const user = userEvent.setup();
+    render(controls());
+    await user.click(screen.getByRole('button', { name: 'Filters' }));
+    const inGroup = (name: string) =>
+      within(screen.getByRole('group', { name }))
+        .getAllByRole('option')
+        .map((o) => o.textContent);
+    expect(inGroup('Expense')).toEqual(['Food']);
+    expect(inGroup('Income')).toEqual(['Salary']);
   });
 
   it('names each one, and removes one or all, keeping the horizon', async () => {
