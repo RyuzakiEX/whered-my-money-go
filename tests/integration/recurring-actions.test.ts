@@ -697,6 +697,20 @@ describe('listRecurring (M8-F04)', () => {
     expect((await one())?.nextUnpaidOn).toBe('2027-02-28');
   });
 
+  it('agrees with the timeline about a payment named earlier in the month', async () => {
+    // The database takes any date; the app itself names only real ones.
+    const id = await created();
+    await pay(id, bank, '2027-01-05');
+    const next = (await listed()).items.find((i) => i.rule.id === id);
+    expect(next?.nextUnpaidOn).toBe('2027-02-28');
+    const timeline = await getTimeline(60, {});
+    expect(
+      timeline?.result.days
+        .flatMap((day) => day.events)
+        .find((e) => e.sourceId.startsWith(id))?.date,
+    ).toBe('2027-02-28');
+  });
+
   it('keeps paused and finished ones, last and with no next date', async () => {
     const paused = await created({ description: 'Paused' });
     await actions.pauseRecurring({ id: paused });

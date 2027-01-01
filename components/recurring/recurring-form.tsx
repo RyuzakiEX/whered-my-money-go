@@ -23,6 +23,7 @@ import { FREQUENCIES } from '@/lib/core/recurrence';
 import { currencySymbol } from '@/lib/utils/format-money';
 import { EARLIEST_DATE, LATEST_DATE } from '@/lib/validation/calendar-date';
 import {
+  RECURRING_MESSAGES,
   createRecurringSchema,
   updateRecurringSchema,
 } from '@/lib/validation/recurring';
@@ -129,8 +130,17 @@ export function RecurringForm({
     const checked = editing
       ? updateRecurringSchema.safeParse({ id: ruleId, ...payload })
       : createRecurringSchema.safeParse(payload);
-    if (!checked.success) {
-      show(errorsFrom(checked.error.issues));
+    const found: Errors = checked.success
+      ? {}
+      : errorsFrom(checked.error.issues);
+    // A date the browser cannot read arrives as '', which would otherwise
+    // save as "no end date". An empty start date is refused as it is.
+    const end = document.getElementById(fieldId('endOn'));
+    if (end instanceof HTMLInputElement && end.validity.badInput) {
+      found.endOn = RECURRING_MESSAGES.endInvalid;
+    }
+    if (Object.keys(found).length > 0) {
+      show(found);
       return;
     }
     show({});

@@ -6,7 +6,7 @@
 // scopes every read, the embedded rows included, to that same user. Throws on
 // an infrastructure failure (docs/architecture/api-and-data-access.md).
 
-import { toCalendarDate } from '@/lib/core/dates/calendar-date';
+import { addDays, toCalendarDate } from '@/lib/core/dates/calendar-date';
 import type { RecurringListItem } from '@/lib/core/types';
 import {
   RECURRING_LIST_COLUMNS,
@@ -38,7 +38,9 @@ export async function listRecurring(): Promise<RecurringView | null> {
     .from('recurring_transactions')
     .select(RECURRING_LIST_COLUMNS)
     .eq('user_id', profile.id)
-    .gte('ahead.recurring_occurrence_on', today);
+    // As far back as timeline_schedule looks, so the two agree: a payment
+    // settles its whole period, and the longest is a year.
+    .gte('settled.recurring_occurrence_on', addDays(today, -366));
   if (error) throw new Error(`recurring read failed: ${error.code}`);
 
   const last = '9999-12-31';

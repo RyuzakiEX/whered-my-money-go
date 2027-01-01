@@ -22,10 +22,10 @@ const PAYMENTS = 'transactions!transactions_recurring_transaction_id_fkey';
 
 /**
  * Named columns, never `*`, with what the list shows from the rows a rule
- * references, in one query. `ahead` is filtered by the query to payments of
- * occurrences from today on: the only ones that can move the next date.
+ * references, in one query. `settled` is filtered by the query to the payments
+ * that can move the next date.
  */
-export const RECURRING_LIST_COLUMNS = `id, account_id, category_id, type, amount_minor, currency, description, frequency, start_on, end_on, next_on, is_active, created_at, updated_at, account:accounts(name, currency, archived_at, exclude_from_safe_to_spend), category:categories(id, name), paid:${PAYMENTS}(count), ahead:${PAYMENTS}(id, recurring_occurrence_on, occurred_on, amount_minor)`;
+export const RECURRING_LIST_COLUMNS = `id, account_id, category_id, type, amount_minor, currency, description, frequency, start_on, end_on, next_on, is_active, created_at, updated_at, account:accounts(name, currency, archived_at, exclude_from_safe_to_spend), category:categories(id, name), paid:${PAYMENTS}(count), settled:${PAYMENTS}(id, recurring_occurrence_on, occurred_on, amount_minor)`;
 
 type RecurringRow = Omit<Tables<'recurring_transactions'>, 'user_id'> & {
   account: Pick<
@@ -34,7 +34,7 @@ type RecurringRow = Omit<Tables<'recurring_transactions'>, 'user_id'> & {
   > | null;
   category: Pick<Tables<'categories'>, 'id' | 'name'> | null;
   paid: { count: number }[];
-  ahead: Pick<
+  settled: Pick<
     Tables<'transactions'>,
     'id' | 'recurring_occurrence_on' | 'occurred_on' | 'amount_minor'
   >[];
@@ -76,7 +76,7 @@ export function toRecurringListItem(
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
-  const payments: MaterializedActual[] = row.ahead.map((payment) => ({
+  const payments: MaterializedActual[] = row.settled.map((payment) => ({
     id: payment.id,
     recurringTransactionId: row.id,
     occurrenceOn: dateOrNull(payment.recurring_occurrence_on),

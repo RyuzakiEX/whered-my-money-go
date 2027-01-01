@@ -49,7 +49,7 @@ export function OccurrencePreview({
       aria-live="polite"
       className="flex flex-col gap-1 rounded-md border px-3 py-2 text-sm"
     >
-      <p className="font-medium">Next dates</p>
+      <p className="font-medium">Dates from today</p>
       {dates.length > 0 ? (
         <ol className="tabular-nums">
           {dates.map((date) => (

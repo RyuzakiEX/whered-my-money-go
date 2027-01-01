@@ -288,6 +288,25 @@ describe('adding one', () => {
     expect(screen.getByText(RECURRING_MESSAGES.endBeforeStart)).toBeTruthy();
   });
 
+  it('refuses a half-typed end date instead of saving none', async () => {
+    const user = userEvent.setup();
+    await show();
+    await click('Add recurring');
+    await user.type(field('Amount'), '100');
+    // What a browser reports for 02/31/2028: no value, and bad input.
+    Object.defineProperty(field(/Ends on/), 'validity', {
+      value: { badInput: true },
+    });
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Add recurring',
+      }),
+    );
+    expect(actions.create).not.toHaveBeenCalled();
+    expect(screen.getByText(RECURRING_MESSAGES.endInvalid)).toBeTruthy();
+    expect(document.activeElement).toBe(field(/Ends on/));
+  });
+
   it.each([
     [
       () => Promise.resolve({ ok: false, message: 'Too many.' }),

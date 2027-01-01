@@ -79,6 +79,15 @@ for (const colorScheme of ['light', 'dark'] as const) {
     ]);
     await expectNoAxeViolations(page);
     expect(await sideways(page)).toBeLessThanOrEqual(0);
+    // February 31st: refused, not saved as "no end date".
+    const end = dialog.getByLabel(/^Ends on/);
+    await end.focus();
+    await page.keyboard.type('02312036');
+    await dialog.getByLabel('Amount').focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog.getByText(/Enter a real end date/)).toBeVisible();
+    await expect(end).toBeFocused();
+    await end.fill('');
     await dialog.getByLabel('Amount').focus();
     await page.keyboard.press('Enter');
     await expect(dialog).toBeHidden();
