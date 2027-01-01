@@ -278,7 +278,7 @@ isOneToOne: false
                   ]
                 },"goal_progress": {
                   Row: {
-                    "contribution_count": number | null,"currency": string,"first_contribution_on": string | null,"goal_id": string,"last_contribution_on": string | null,"remaining_minor": number | null,"saved_minor": number | null,"target_amount_minor": number,"user_id": string
+                    "contribution_count": number,"currency": string,"first_contribution_on": string | null,"goal_id": string,"last_contribution_on": string | null,"remaining_minor": number | null,"saved_minor": number,"target_amount_minor": number,"user_id": string
                   }
                   ComputedFields: never
                   Relationships: [

@@ -96,6 +96,8 @@ test.describe('budget dialog (M5-F02)', () => {
       .allTextContents();
     expect(again).not.toContain('Food');
     await page.keyboard.press('Escape');
+    // While it closes, the dialog's own "Add budget" button matches `add` too.
+    await expect(page.getByRole('dialog')).toBeHidden();
     await expect(add).toBeFocused();
 
     // Edit.
