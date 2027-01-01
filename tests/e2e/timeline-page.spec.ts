@@ -5,7 +5,9 @@ import { signInWithClient } from './session';
 
 /**
  * M8-F01: the timeline page through the real database, axe-clean and legible
- * at 360px in both themes; M8-F02: its horizon and filters, in the URL. Spec §10's own scenario is M8-B08's timeline.spec.
+ * at 360px in both themes; M8-F02: its horizon and filters, in the URL;
+ * M8-F03: the shortfall verdict and the chart. Spec §10's own scenario is
+ * M8-B08's timeline.spec.
  */
 
 async function expectNoAxeViolations(page: Page) {
@@ -100,6 +102,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(events.nth(1).getByTestId('event-balance')).toContainText(
       '₱123,451,789.00',
     );
+    // Covered, so the verdict is one quiet line, above the chart.
+    await expect(page.getByText(/^Good news: future-you/)).toBeVisible();
+    await expect(
+      page.getByRole('img', { name: /^Projected balance: / }),
+    ).toBeVisible();
     await expectNoAxeViolations(page);
     expect(await sideways(page)).toBeLessThanOrEqual(0);
 
@@ -123,6 +130,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
       /^Filtered balance -₱5,000\.00$/,
     );
     await expect(page.getByRole('note')).toContainText('Filtered view.');
+    // The filtered line falls below zero; the whole forecast does not.
+    await expect(
+      page.getByRole('img', { name: /^Filtered balance: .*below zero on/ }),
+    ).toBeVisible();
+    await expect(page.getByText(/^Good news: future-you/)).toBeVisible();
     await expectNoAxeViolations(page);
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     await page.getByRole('button', { name: 'Clear all' }).click();
@@ -133,5 +145,23 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await events.nth(0).getByRole('link').focus();
     await page.keyboard.press('Enter');
     await expect(page.locator(`#transaction-${pay}`)).toBeVisible();
+
+    // Without that income the rent is not covered: said, drawn, and linked.
+    const { error } = await client.from('transactions').delete().eq('id', pay);
+    if (error) throw new Error(error.message);
+    await page.goto('/timeline');
+    const verdict = page.getByRole('region', { name: /set to go below zero/ });
+    await expect(verdict).toContainText(
+      'It would be ₱5,000.00 short that day.',
+    );
+    const chart = page.getByRole('img', { name: /first goes below zero on/ });
+    await expect(chart.locator('.recharts-reference-dot')).toBeVisible();
+    await page.getByRole('button', { name: 'View as table' }).click();
+    await expect(page.getByRole('table')).toContainText('-₱5,000.00');
+    await expectNoAxeViolations(page);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await verdict.getByRole('link', { name: 'Rent' }).click();
+    await expect(page).toHaveURL(/\/timeline#event-/);
+    await expect(events).toBeInViewport();
   });
 }

@@ -3,18 +3,21 @@
 // on the server) and arrives computed; components only format and lay out.
 //
 // The horizon and filters live in the URL (M8-F02): this page reads them,
-// validates them, and asks the server for that view. M8-F03 adds the shortfall
-// warning.
+// validates them, and asks the server for that view. The verdict at the top
+// (M8-F03) is always about the whole forecast, filtered or not.
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 
+import { ProjectedBalanceChart } from '@/components/charts/projected-balance-chart';
 import { ConvertedNote } from '@/components/money/converted-note';
 import { TimelineControls } from '@/components/timeline/timeline-controls';
 import { TimelineList } from '@/components/timeline/timeline-list';
+import { TimelineOutlook } from '@/components/timeline/timeline-outlook';
 import { MixedCurrencyError } from '@/lib/core/money/arithmetic';
+import { balanceSeries, type TimelineResult } from '@/lib/core/timeline';
 import { listAccounts } from '@/lib/server/queries/accounts';
 import { listCategories } from '@/lib/server/queries/categories';
 import { getProfile } from '@/lib/server/queries/profile';
@@ -50,7 +53,12 @@ export default async function TimelinePage({
   const { counted } = countedAccounts(accounts);
   const params = keepOffered(asked, counted, categories);
   const view = await viewOrUnavailable(params);
-  if (view === null) redirect('/auth/signout');
+  // The same read, unfiltered: getTimelineInput is cached for the request.
+  const whole =
+    view === null || view === 'unavailable' || !view.result.isFiltered
+      ? view
+      : await viewOrUnavailable({ horizon: params.horizon });
+  if (view === null || whole === null) redirect('/auth/signout');
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
@@ -63,7 +71,7 @@ export default async function TimelinePage({
           and what each one leaves you with.
         </p>
       </div>
-      {view === 'unavailable' ? (
+      {view === 'unavailable' || whole === 'unavailable' ? (
         <Message title="Figures unavailable">
           <p className="text-muted-foreground">
             Some of your money is in a different currency from your profile’s (
@@ -77,6 +85,7 @@ export default async function TimelinePage({
       ) : (
         <Forecast
           view={view}
+          whole={whole.result}
           params={params}
           controls={
             <TimelineControls
@@ -97,10 +106,13 @@ export default async function TimelinePage({
 
 function Forecast({
   view,
+  whole,
   params,
   controls,
 }: {
   view: TimelineView;
+  /** The forecast without the filters. */
+  whole: TimelineResult;
   params: TimelineParams;
   controls: ReactNode;
 }) {
@@ -121,8 +133,15 @@ function Forecast({
       </Message>
     );
   }
+  const unfilteredHref = `/timeline${timelineParamsToSearch({ horizon: params.horizon })}`;
   return (
     <>
+      <TimelineOutlook
+        forecast={whole}
+        filtered={result.isFiltered}
+        horizonDays={params.horizon}
+        unfilteredHref={unfilteredHref}
+      />
       {controls}
       {result.isFiltered ? (
         <p role="note" className="rounded-lg bg-muted px-3 py-2 text-sm">
@@ -134,6 +153,13 @@ function Forecast({
       {convertedAt ? (
         <ConvertedNote rateDate={convertedAt} currency={result.currency} />
       ) : null}
+      {result.days.length > 0 ? (
+        <ProjectedBalanceChart
+          points={balanceSeries(result)}
+          currency={result.currency}
+          filtered={result.isFiltered}
+        />
+      ) : null}
       <TimelineList result={result} />
       {result.days.length > 0 ? null : result.isFiltered ? (
         <Message title="No matches">
@@ -143,7 +169,7 @@ function Forecast({
               : `Nothing in your next ${String(params.horizon)} days fits these filters.`}{' '}
             Loosen one, or{' '}
             <Link
-              href={`/timeline${timelineParamsToSearch({ horizon: params.horizon })}`}
+              href={unfilteredHref}
               className="font-medium text-foreground underline underline-offset-4"
             >
               clear them all

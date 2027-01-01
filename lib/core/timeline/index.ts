@@ -5,6 +5,11 @@ export {
 } from './build';
 export { InvalidHorizonError, InvalidTimelineInputError } from './errors';
 export {
+  balanceSeries,
+  paymentToReconsider,
+  type BalancePoint,
+} from './outlook';
+export {
   TIMELINE_HORIZONS,
   type TimelineDay,
   type TimelineDirection,

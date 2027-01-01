@@ -17,7 +17,7 @@ import type {
 } from '@/lib/core/timeline';
 import { formatCalendarDate } from '@/lib/utils/format-date';
 import { formatMoney } from '@/lib/utils/format-money';
-import { transactionHref } from '@/lib/utils/source-links';
+import { timelineEventAnchor, transactionHref } from '@/lib/utils/source-links';
 
 type Currency = TimelineResult['currency'];
 
@@ -107,8 +107,9 @@ function Event({
   const income = event.direction === 'in';
   return (
     <li
+      id={timelineEventAnchor(event.sourceId)}
       data-testid="timeline-event"
-      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2"
+      className="flex scroll-mt-20 flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2"
     >
       <div className="flex max-w-full min-w-0 flex-col">
         <span data-testid="event-label" className="font-medium break-words">
