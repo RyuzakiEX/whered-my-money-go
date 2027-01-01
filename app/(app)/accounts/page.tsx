@@ -18,7 +18,7 @@ import { ConvertedNote } from '@/components/money/converted-note';
 import { cn } from '@/components/ui/cn';
 import { spendableBalanceMinor } from '@/lib/core/accounts/spendable-balance';
 import { MixedCurrencyError } from '@/lib/core/money/arithmetic';
-import { convertItems, type ExchangeRates } from '@/lib/core/money/convert';
+import { convertItems } from '@/lib/core/money/convert';
 import type { Minor } from '@/lib/core/money/parse';
 import { listAccounts } from '@/lib/server/queries/accounts';
 import { ratesFor } from '@/lib/server/queries/exchange-rates';
@@ -62,7 +62,7 @@ export default async function AccountsPage({
   // (ADR-0008). With no rates stored yet, show no total rather than a wrong
   // one. Only counted accounts can need a rate.
   const counted = active.filter((account) => !account.excludeFromSafeToSpend);
-  const rates: ExchangeRates | null = await ratesFor(profile.currency, counted);
+  const rates = await ratesFor(profile.currency, counted);
   let totalMinor: Minor | null;
   try {
     totalMinor = spendableBalanceMinor(

@@ -206,6 +206,9 @@ export default tseslint.config(
           ],
         },
       ],
+      // `return z.NEVER` is how Zod ends a transform that has reported an
+      // issue. The rule rejects it and has no option to allow it.
+      '@typescript-eslint/no-unsafe-never': 'off',
     },
   },
   {
