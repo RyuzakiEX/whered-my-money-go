@@ -258,6 +258,9 @@ days?"), never as the sequence state:
   Creating, editing and resuming a rule write it the same way, from the user's
   own today; pausing clears it. Nothing the client sends can set it, and
   resuming does not make up the occurrences missed while paused.
+- Settings > Recurring ([M8-F04](../../tasks/backlog/m8-money-timeline.md#tasks))
+  does not show `next_on`, which can be a date already paid. It shows
+  `nextUnpaidOccurrence`, so it and the timeline name the same date.
 - **Never advance `next_on` by mutating it.** That is the anchor-loss bug in
   database form, and it is worse there because it is *persisted* — the anchor
   is gone and cannot be recovered.
@@ -398,6 +401,20 @@ export function occurrenceAt(rule: RecurrenceRule, k: number): CalendarDate;
 export function firstOccurrenceOnOrAfter(
   rule: RecurrenceRule,
   date: CalendarDate,
+): CalendarDate | null;
+
+/** Up to `count` dates from `from` on: the preview shown before saving. */
+export function nextOccurrences(
+  rule: RecurrenceRule,
+  from: CalendarDate,
+  count: number,
+): readonly CalendarDate[];
+
+/** The next date no payment settles: what Settings > Recurring shows. */
+export function nextUnpaidOccurrence(
+  rule: RecurrenceRule,
+  payments: readonly MaterializedActual[],
+  today: CalendarDate,
 ): CalendarDate | null;
 
 /** The period key an occurrence belongs to. See "Period keys" below. */

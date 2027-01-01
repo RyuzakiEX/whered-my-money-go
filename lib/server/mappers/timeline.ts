@@ -93,9 +93,11 @@ export interface TimelineSchedule {
 }
 
 /** As scheduledLabel: the user's words, else what it is. */
-function ruleLabel(
-  row: z.output<typeof timelineSchema>['rules'][number],
-): string {
+export function ruleLabel(row: {
+  readonly description: string | null;
+  readonly category_name: string | null;
+  readonly type: 'income' | 'expense';
+}): string {
   const description = row.description?.trim();
   if (description) return description;
   return (

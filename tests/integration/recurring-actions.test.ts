@@ -47,6 +47,7 @@ const { createServerSupabaseClient } =
   await import('@/lib/server/supabase/server');
 const actions = await import('@/lib/server/actions/recurring');
 const { getTimeline } = await import('@/lib/server/queries/timeline');
+const { listRecurring } = await import('@/lib/server/queries/recurring');
 const { tags } = await import('@/lib/server/cache/tags');
 const { RECURRING_MESSAGES } = await import('@/lib/validation/recurring');
 const { TRANSACTION_MESSAGES } = await import('@/lib/validation/transactions');
@@ -647,5 +648,81 @@ describe("another user's rule", () => {
     }
     expect(await ruleRow(theirs)).toEqual(before);
     expect(updateTag).not.toHaveBeenCalled();
+  });
+});
+
+describe('listRecurring (M8-F04)', () => {
+  const listed = async () => {
+    const view = await listRecurring();
+    if (!view) throw new Error('no view');
+    return view;
+  };
+
+  it('lists the user’s own rules, soonest first, with what each needs', async () => {
+    // Today is 15 January in Manila.
+    const end = await created({ description: 'End' });
+    const mid = await created({
+      description: null,
+      startOn: '2027-01-20',
+      categoryId: bills,
+    });
+    const view = await listed();
+    expect(view.today).toBe('2027-01-15');
+    const mine = view.items.filter((i) => [end, mid].includes(i.rule.id));
+    expect(mine.map((i) => [i.rule.id, i.nextUnpaidOn])).toEqual([
+      [mid, '2027-01-20'],
+      [end, '2027-01-31'],
+    ]);
+    // With no words of its own, it is called by its category.
+    expect(mine[0]?.label).toBe(mine[0]?.category?.name);
+    expect(mine[1]).toMatchObject({
+      label: 'End',
+      hasPayments: false,
+      category: { id: bills },
+      account: { currency: 'PHP', archived: false },
+      rule: { amountMinor: 1_500_000, frequency: 'monthly', isActive: true },
+    });
+  });
+
+  it('skips a paid date, and an old payment only locks the schedule', async () => {
+    const id = await created();
+    await pay(id, bank, '2026-12-31');
+    const one = async () =>
+      (await listed()).items.find((i) => i.rule.id === id);
+    expect(await one()).toMatchObject({
+      nextUnpaidOn: '2027-01-31',
+      hasPayments: true,
+    });
+    await pay(id, bank, '2027-01-31');
+    expect((await one())?.nextUnpaidOn).toBe('2027-02-28');
+  });
+
+  it('keeps paused and finished ones, last and with no next date', async () => {
+    const paused = await created({ description: 'Paused' });
+    await actions.pauseRecurring({ id: paused });
+    const finished = await created({
+      description: 'Finished',
+      endOn: '2026-12-31',
+    });
+    const active = await created({ description: 'Active' });
+    const mine = (await listed()).items.filter((i) =>
+      [paused, finished, active].includes(i.rule.id),
+    );
+    expect(mine.map((i) => [i.label, i.nextUnpaidOn, i.rule.isActive])).toEqual(
+      [
+        ['Active', '2027-01-31', true],
+        ['Finished', null, true],
+        ['Paused', null, false],
+      ],
+    );
+  });
+
+  it('never shows another user’s, and is null signed out', async () => {
+    const id = await created();
+    await signInAs(other.email);
+    expect((await listed()).items.map((i) => i.rule.id)).not.toContain(id);
+    jar.clear();
+    expect(await listRecurring()).toBeNull();
+    await signInAs(owner.email);
   });
 });

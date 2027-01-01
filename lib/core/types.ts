@@ -182,6 +182,27 @@ export interface RecurringTransaction extends RecurrenceRule {
   readonly updatedAt: string;
 }
 
+/** A rule as Settings > Recurring lists it (M8-F04). */
+export interface RecurringListItem {
+  readonly rule: RecurringTransaction;
+  /** The user's words, else its category, else what it is. */
+  readonly label: string;
+  readonly account: {
+    readonly name: string;
+    readonly currency: SupportedCurrency;
+    readonly archived: boolean;
+    readonly excludeFromSafeToSpend: boolean;
+  };
+  readonly category: { readonly id: string; readonly name: string } | null;
+  /**
+   * The next date still to be paid, as the timeline shows it. Null while
+   * paused, or once nothing is left.
+   */
+  readonly nextUnpaidOn: CalendarDate | null;
+  /** Once one is recorded, its type, start date and frequency are fixed. */
+  readonly hasPayments: boolean;
+}
+
 /**
  * What puts a deleted transaction back (M3-F04's undo): the create action's
  * own input, so the recreated row passes every check a new one would. A
