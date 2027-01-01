@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { allocate, MoneyError } from '@/lib/core/money/arithmetic';
@@ -58,8 +58,8 @@ describe('allocate', () => {
       })
       .filter((w) => w.some((x) => x > 0));
 
-    it('M1 sums to the total and M2 keeps the length', () => {
-      fc.assert(
+    it('M1 sums to the total and M2 keeps the length', async () => {
+      await fc.assert(
         fc.property(total, weights, (t, w) => {
           const parts = allocate(t, w);
           expect(parts).toHaveLength(w.length);
@@ -68,16 +68,16 @@ describe('allocate', () => {
       );
     });
 
-    it('M3 is deterministic across calls and copies', () => {
-      fc.assert(
+    it('M3 is deterministic across calls and copies', async () => {
+      await fc.assert(
         fc.property(total, weights, (t, w) => {
           expect(allocate(t, [...w])).toEqual(allocate(t, w));
         }),
       );
     });
 
-    it('M4 each part is within one minor unit of its exact share', () => {
-      fc.assert(
+    it('M4 each part is within one minor unit of its exact share', async () => {
+      await fc.assert(
         fc.property(total, weights, (t, w) => {
           const W = w.reduce((a, b) => a + b, 0);
           allocate(t, w).forEach((part, i) => {
@@ -88,8 +88,8 @@ describe('allocate', () => {
       );
     });
 
-    it('M5 a zero weight gets zero, and M6 no part flips sign', () => {
-      fc.assert(
+    it('M5 a zero weight gets zero, and M6 no part flips sign', async () => {
+      await fc.assert(
         fc.property(total, weights, (t, w) => {
           allocate(t, w).forEach((part, i) => {
             if (w[i] === 0) expect(part).toBe(0);

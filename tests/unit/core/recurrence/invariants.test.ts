@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -46,8 +46,8 @@ const windowArb = fc
   .map(([from, span]) => ({ from, to: addDays(from, span) }));
 
 describe('recurrence invariants', () => {
-  it('R1–R4: ascending, unique, inside the window and the rule', () => {
-    fc.assert(
+  it('R1–R4: ascending, unique, inside the window and the rule', async () => {
+    await fc.assert(
       fc.property(ruleArb, windowArb, (rule, { from, to }) => {
         const out = expandOccurrences(rule, from, to);
         out.forEach((d, i) => {
@@ -60,8 +60,8 @@ describe('recurrence invariants', () => {
     );
   });
 
-  it('R5, R6: splitting a window loses and repeats nothing', () => {
-    fc.assert(
+  it('R5, R6: splitting a window loses and repeats nothing', async () => {
+    await fc.assert(
       fc.property(
         ruleArb,
         windowArb,
@@ -79,8 +79,8 @@ describe('recurrence invariants', () => {
     );
   });
 
-  it('R7: agrees with counting up from the first occurrence', () => {
-    fc.assert(
+  it('R7: agrees with counting up from the first occurrence', async () => {
+    await fc.assert(
       fc.property(ruleArb, windowArb, (rule, { from, to }) => {
         const naive: string[] = [];
         for (let k = 0; ; k += 1) {
@@ -94,8 +94,8 @@ describe('recurrence invariants', () => {
     );
   });
 
-  it('R8, R9: month steps clamp to the anchor day and never lose it', () => {
-    fc.assert(
+  it('R8, R9: month steps clamp to the anchor day and never lose it', async () => {
+    await fc.assert(
       fc.property(ruleArb, fc.nat(200), (rule, k) => {
         if (rule.frequency === 'weekly' || rule.frequency === 'biweekly')
           return;
@@ -106,8 +106,8 @@ describe('recurrence invariants', () => {
     );
   });
 
-  it('R10: monthly fires once in every month', () => {
-    fc.assert(
+  it('R10: monthly fires once in every month', async () => {
+    await fc.assert(
       fc.property(dateArb, fc.integer({ min: 1, max: 36 }), (startOn, n) => {
         const rule: RecurrenceRule = {
           id: 'rule',
@@ -127,8 +127,8 @@ describe('recurrence invariants', () => {
     );
   });
 
-  it('R11, R15: fixed steps for weeks, strictly later for all', () => {
-    fc.assert(
+  it('R11, R15: fixed steps for weeks, strictly later for all', async () => {
+    await fc.assert(
       fc.property(ruleArb, fc.nat(300), (rule, k) => {
         const gap =
           toDayNumber(occurrenceAt(rule, k + 1)) -
@@ -141,8 +141,8 @@ describe('recurrence invariants', () => {
     );
   });
 
-  it('R14, R16: paused is empty, and the first occurrence is the first', () => {
-    fc.assert(
+  it('R14, R16: paused is empty, and the first occurrence is the first', async () => {
+    await fc.assert(
       fc.property(ruleArb, dateArb, (rule, date) => {
         const far = addDays(date > rule.startOn ? date : rule.startOn, 400);
         expect(firstOccurrenceOnOrAfter(rule, date)).toBe(
