@@ -182,6 +182,30 @@ Only the **first** crossing is reported. A balance that dips negative, recovers
 on payday, then dips again has one `shortfallDate`: the first one is the one the
 user needs to act on, and listing every crossing turns a warning into noise.
 
+### Acting on a shortfall
+
+Two pure functions beside `buildMoneyTimeline` turn its result into what the page
+says ([M8-F03](../../tasks/backlog/m8-money-timeline.md#tasks)).
+
+**`paymentToReconsider`** is the payment the warning suggests looking at: the
+largest outflow up to `shortfallDate`, **that day included**, since the payment
+that causes the shortfall is often the one to move. When today's balance is
+already negative nothing earlier is left to move, so it is the largest in the
+whole horizon. The earliest wins a tie. Null when nothing is going out.
+
+**`balanceSeries`** is the line the chart draws: the balance now, each day's
+closing balance, then the last one carried to the end of the horizon. Closing
+balances miss no dip, because income sorts first within a day. A truncated
+timeline ends at its last day: what follows is not known.
+
+**The verdict always describes the whole forecast**, even beside a filtered list,
+and says so. A filter can invent a shortfall by hiding income, or hide a real one.
+The chart follows the filter, and is labelled as filtered.
+
+"Good news" is said only when it is true. A lowest balance of exactly zero is
+"covered, with nothing to spare"; a truncated timeline vouches only for the days
+it has; and with nothing coming up there is no verdict.
+
 ## Day grouping
 
 Events group by calendar date for rendering, matching spec §10's tree:

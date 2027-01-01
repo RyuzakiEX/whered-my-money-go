@@ -17,6 +17,11 @@ export function transactionHref(id: string, date: string): string {
   return `/transactions${filtersToSearch({ range: 'custom', from: date, to: date })}#${transactionAnchor(id)}`;
 }
 
+/** The element id of an event's row on the timeline. */
+export function timelineEventAnchor(sourceId: string): string {
+  return `event-${sourceId}`;
+}
+
 /** A goal's card: `id` is on its heading (components/goals/goal-card.tsx). */
 export function goalHref(id: string): string {
   return `/goals#goal-${id}`;

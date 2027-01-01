@@ -12,6 +12,7 @@ import type { TimelineView } from '@/lib/server/queries/timeline';
 import {
   TIMELINE_FIXTURE_EMPTY,
   TIMELINE_FIXTURE_OPENING_NEGATIVE,
+  TIMELINE_FIXTURE_SHORTFALL,
   TIMELINE_FIXTURE_SPEC_S10,
 } from '../core/timeline/fixtures';
 
@@ -130,9 +131,14 @@ describe('the forecast', () => {
       }),
     );
     const { container } = await show();
-    const text = plain(container);
-    expect(text).not.toContain('₱');
-    expect(text.match(/\$[\d,.]+\d/g)).toEqual([
+    expect(plain(container)).not.toContain('₱');
+    const list = [screen.getByTestId('timeline-today'), ...days()];
+    expect(
+      list
+        .map(plain)
+        .join(' ')
+        .match(/\$[\d,.]+\d/g),
+    ).toEqual([
       '$42,000.00', // now
       '$77,000.00', // end of day
       '$35,000.00', // the event
@@ -318,6 +324,74 @@ describe('a filtered projection', () => {
     });
     const { container } = await show({ direction: 'out' });
     expect(container.textContent).toMatch(/too much coming up to check/);
+  });
+});
+
+describe('the verdict and the chart', () => {
+  const chart = () => screen.getByRole('img').getAttribute('aria-label') ?? '';
+
+  it('a shortfall is said above the controls, and drawn', async () => {
+    getTimeline.mockResolvedValue(view(TIMELINE_FIXTURE_SHORTFALL));
+    await show();
+    const verdict = screen.getByRole('region', { name: /go below zero on/ });
+    const filters = screen.getByRole('button', { name: 'Filters' });
+    expect(
+      verdict.compareDocumentPosition(filters) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(chart()).toMatch(/^Projected balance: .*first goes below zero on/);
+    expect(getTimeline).toHaveBeenCalledTimes(1);
+  });
+
+  it('a filter changes the chart, never the verdict', async () => {
+    // Money out only would fall below zero; the whole forecast does not.
+    getTimeline.mockImplementation((_: number, filters: object) =>
+      Promise.resolve(
+        view({
+          ...TIMELINE_FIXTURE_SPEC_S10,
+          openingBalanceMinor: 1_000_000,
+          ...(Object.keys(filters).length > 0
+            ? { filters: { directions: ['out'] } }
+            : {}),
+        }),
+      ),
+    );
+    const { container } = await show({ horizon: '60', direction: 'out' });
+    expect(getTimeline).toHaveBeenCalledWith(60, {});
+    expect(plain(container)).toContain('Good news');
+    expect(plain(container)).toContain('This counts everything coming up');
+    expect(chart()).toMatch(/^Filtered balance: .*first goes below zero on/);
+  });
+
+  it('the payment it names has a row to land on', async () => {
+    const [rent] = TIMELINE_FIXTURE_SHORTFALL.events;
+    if (!rent) throw new Error('fixture');
+    getTimeline.mockResolvedValue(
+      view({
+        ...TIMELINE_FIXTURE_SHORTFALL,
+        events: [
+          {
+            ...rent,
+            sourceKind: 'recurring',
+            sourceId: `rule-1:${rent.date}`,
+            recurringTransactionId: 'rule-1',
+          },
+        ],
+      }),
+    );
+    await show({ horizon: '60' });
+    const href = screen
+      .getByRole('link', { name: 'Rent' })
+      .getAttribute('href');
+    expect(href).toBe('/timeline?horizon=60#event-rule-1:2026-09-12');
+    expect(events()[0]?.id).toBe(href?.split('#')[1]);
+  });
+
+  it('neither appears with nothing coming up', async () => {
+    getTimeline.mockResolvedValue(view(TIMELINE_FIXTURE_EMPTY));
+    const { container } = await show();
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(container.textContent).not.toContain('Good news');
   });
 });
 
