@@ -75,6 +75,17 @@ describe('a shortfall', () => {
     );
   });
 
+  it('a balance of exactly zero is not below zero yet', () => {
+    const text = show({
+      ...TIMELINE_FIXTURE_EXACT_ZERO,
+      openingBalanceMinor: 0,
+    });
+    expect(text).toContain('set to go below zero on Sat, Sep 12, 2026');
+    expect(text).toContain('It would be ₱15,000.00 short that day.');
+    expect(text).not.toContain('today');
+    expect(text).not.toContain('short now');
+  });
+
   it('a recurring payment leads to its rule', () => {
     show({
       ...TIMELINE_FIXTURE_SHORTFALL,
