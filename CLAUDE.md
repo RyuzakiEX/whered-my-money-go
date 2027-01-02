@@ -194,9 +194,10 @@ dashboard, Safe to Spend, and the Money Timeline with recurring rules, plus
 display-time currency conversion and a one-click demo.
 [tasks/milestones.md](tasks/milestones.md) has the exact progress; trust it
 over this paragraph. One M8 exit criterion is still
-[open](tasks/backlog/m8-money-timeline.md#exit-criteria).
+[open](tasks/backlog/m8-money-timeline.md#exit-criteria); M8-B12 and M8-F07
+close it.
 
-Next is M9 ([hardening and launch](tasks/backlog/m9-mvp-hardening-and-launch.md)).
+After them comes M9 ([hardening and launch](tasks/backlog/m9-mvp-hardening-and-launch.md)).
 
 Migrations do not reach the hosted databases automatically: after one merges,
 run `npx supabase db push --linked` against preview, then production

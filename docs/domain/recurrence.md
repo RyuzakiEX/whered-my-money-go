@@ -598,6 +598,46 @@ added by hand has no link to its rule, so it is listed too, and the page says
 not to record it again. Paused rules
 are left out, and so are rules on accounts left out of Safe to Spend.
 
+### Suggesting the bill a payment settles
+
+> **Not built yet:** [M8-B12](../../tasks/backlog/m8-money-timeline.md#tasks)
+> implements this rule and [M8-F07](../../tasks/backlog/m8-money-timeline.md#tasks)
+> asks the question. Until then, a payment added by hand has no link.
+
+Only an explicit link dedupes, so a payment typed into the add sheet leaves its
+bill projected. The app may **suggest** the bill, and links it only when the
+user says yes. A wrong automatic link would hide a real bill and make Safe to
+Spend too high, which is worse than counting one twice.
+
+An occurrence is suggested for an unlinked income or expense when all hold:
+
+1. Its rule is active, and has the same type, currency and category. No
+   category matches only no category. The account may differ.
+2. Nothing settles it yet, by `dedupeMaterialized`.
+3. It is due within 14 days of the payment's date, before or after, inclusive.
+4. The amounts differ by at most 10% of the rule's, inclusive, compared in
+   integers: `abs(paid - rule) * 10 <= rule`.
+
+If several qualify, take the fewest days from the payment, then the smallest
+difference in amount, then the earlier due date, then the lower rule id. So the
+answer never depends on row order. None qualifying means no suggestion; the user
+can still link a bill by hand.
+
+**Worked example.** The balance is ₱42,000.00 and rent of ₱15,000.00 is due
+1 October. On 28 September the user types in a rent payment of ₱15,000.00, in
+the rule's category.
+
+| | Balance | Rent still projected | Balance after 1 October |
+|---|---|---|---|
+| Before the payment | ₱42,000.00 | ₱15,000.00 | ₱27,000.00 |
+| Payment saved, not linked | ₱27,000.00 | ₱15,000.00 | **₱12,000.00**, wrong: rent counted twice |
+| Payment linked to 1 October | ₱27,000.00 | none | ₱27,000.00 |
+
+1 October is 3 days away and the amounts are equal, so it is suggested. A
+payment of ₱13,500.00 or ₱16,500.00 would be too; ₱13,499.99 or ₱16,500.01
+would not. Paid on 17 September it would be suggested; on 16 September it would
+not.
+
 ## Edge cases
 
 | Case | Behaviour | Why |
