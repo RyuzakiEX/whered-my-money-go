@@ -205,6 +205,30 @@ afterAll(async () => {
   }
 });
 
+describe('the sheet’s own endpoint, recordPayment (M8-F06)', () => {
+  it('asks before a second payment, and saves one only when told to', async () => {
+    const rule = await rentRule(owner.id, bank);
+    const send = (confirmDuplicate: boolean) =>
+      app.recordPayment(payment(rule, { confirmDuplicate }));
+    expect(await send(false)).toEqual({ ok: true });
+    const refused = await send(false);
+    expect(refused).toMatchObject({ ok: false, duplicate: true });
+    expect(refused).toHaveProperty(
+      'message',
+      expect.stringMatching(/already recorded .15,000\.00 .*Jan 30, 2027/),
+    );
+    expect(await paymentsOf(rule)).toBe(1);
+    expect(await send(true)).toEqual({ ok: true });
+    expect(await paymentsOf(rule)).toBe(2);
+  });
+
+  it('marks no other refusal as one', async () => {
+    const refused = await app.recordPayment(payment(randomUUID()));
+    expect(refused.ok).toBe(false);
+    expect(refused).not.toHaveProperty('duplicate');
+  });
+});
+
 describe('recordRecurringPayment', () => {
   it('answers unauthenticated without a session', async () => {
     jar.clear();

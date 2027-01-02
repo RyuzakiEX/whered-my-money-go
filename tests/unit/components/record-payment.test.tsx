@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -217,8 +218,11 @@ describe('the sheet for a recurring bill', () => {
     const { save, answer } = held();
     const { sheet } = await open(save);
     const button = submit(sheet);
-    fireEvent.click(button);
-    fireEvent.click(button);
+    // Both before React renders again, so the button is not disabled yet.
+    act(() => {
+      button.click();
+      button.click();
+    });
     expect(save).toHaveBeenCalledTimes(1);
     const waiting = within(sheet).getByRole('button', { name: 'Saving…' });
     expect(waiting).toHaveProperty('disabled', true);
@@ -311,8 +315,10 @@ describe('a bill that already has a payment', () => {
     await waitFor(() => {
       expect(again).toHaveProperty('disabled', false);
     });
-    fireEvent.click(again);
-    fireEvent.click(again);
+    act(() => {
+      again.click();
+      again.click();
+    });
     expect(save).toHaveBeenCalledTimes(2);
     expect(again).toHaveProperty('disabled', true);
     answer(saved);
