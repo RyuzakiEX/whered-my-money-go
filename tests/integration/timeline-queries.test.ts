@@ -21,6 +21,8 @@ import type { TablesInsert } from '@/types/database';
 
 import { generateDemoData } from '../../scripts/seed-demo/generate.mjs';
 
+import { demoDue, demoRuleIds, demoRuleRows } from './demo-rules';
+
 /**
  * M8-B06: getTimeline against the local stack: spec §10 from real rows, which
  * movements and rules count, a paid bill counted once, a constant number of
@@ -776,6 +778,13 @@ describe('getTimeline', () => {
         }),
       );
     }
+    const ruleRows = await must(
+      admin
+        .from('recurring_transactions')
+        .insert(demoRuleRows(data, user.id, ids))
+        .select('id, description, start_on'),
+    );
+    const ruleIds = demoRuleIds(data, ruleRows);
     const { error } = await admin.from('transactions').insert(
       data.transactions.map((t) => ({
         user_id: user.id,
@@ -787,6 +796,8 @@ describe('getTimeline', () => {
         occurred_on: t.occurredOn,
         transfer_group_id: t.transferGroupId,
         transfer_direction: t.transferDirection,
+        recurring_transaction_id: ruleIds.get(t.rule ?? '') ?? null,
+        recurring_occurrence_on: t.occurrenceOn,
       })),
     );
     if (error) throw error;
@@ -803,16 +814,33 @@ describe('getTimeline', () => {
 
     const { result, events } = await read(30);
     expect(result.openingBalanceMinor).toBe(balance);
-    // The seed schedules a ₱3,150 bill in 5 days and a ₱15,000 invoice in 10.
+    // The seed schedules a ₱3,150 bill in 5 days and a ₱15,000 invoice in 10;
+    // the rest is its rules', without next month's rent, which is paid early.
+    const coming = [
+      { date: addDays(realToday, 5), signedMinor: -315_000 },
+      { date: addDays(realToday, 10), signedMinor: 1_500_000 },
+      ...demoDue(data, realToday, addDays(realToday, 30)),
+    ].sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) ||
+        // Money in first, then the larger of two bills.
+        Number(b.signedMinor > 0) - Number(a.signedMinor > 0) ||
+        Math.abs(b.signedMinor) - Math.abs(a.signedMinor),
+    );
+    let running = balance;
     expect(
       events.map((e) => [
         e.date,
         e.signedAmountMinor,
         e.projectedBalanceAfterMinor,
       ]),
-    ).toEqual([
-      [addDays(realToday, 5), -315_000, balance - 315_000],
-      [addDays(realToday, 10), 1_500_000, balance + 1_185_000],
-    ]);
+    ).toEqual(
+      coming.map(({ date, signedMinor }) => {
+        running += signedMinor;
+        return [date, signedMinor, running];
+      }),
+    );
+    // Every payment so far is linked, so nothing is missing.
+    expect(await getUnrecorded()).toEqual([]);
   });
 });

@@ -5,7 +5,7 @@ import {
   type DemoTransaction,
 } from '../../scripts/seed-demo/generate.mjs';
 
-import { signInAsExisting } from './session';
+import { clientFor, signInAsExisting } from './session';
 
 /**
  * The demo seed's expected figures (M4-B05), worked out here from the
@@ -34,6 +34,10 @@ export async function signInAsDemo(
     process.env['DEMO_PASSWORD'] ?? DEMO_PASSWORD,
   );
 }
+
+/** A client acting as the demo user, to read what was seeded. */
+export const demoClient = () =>
+  clientFor(DEMO_EMAIL, process.env['DEMO_PASSWORD'] ?? DEMO_PASSWORD);
 
 function monthStart(date: string, back: number): string {
   const index =

@@ -8,6 +8,8 @@ import type { TablesInsert } from '@/types/database';
 
 import { generateDemoData } from '../../scripts/seed-demo/generate.mjs';
 
+import { demoDue, demoRuleIds, demoRuleRows } from './demo-rules';
+
 /**
  * M7-B04: getSafeToSpendInput against the local stack — spec §9's scenario
  * from real rows, what does and does not count, a constant number of round
@@ -752,6 +754,13 @@ describe('getSafeToSpendInput', () => {
         }),
       );
     }
+    const ruleRows = await must(
+      admin
+        .from('recurring_transactions')
+        .insert(demoRuleRows(data, user.id, ids))
+        .select('id, description, start_on'),
+    );
+    const ruleIds = demoRuleIds(data, ruleRows);
     const rows = data.transactions.map((t) => ({
       user_id: user.id,
       account_id: ids.get(t.account) ?? '',
@@ -762,6 +771,8 @@ describe('getSafeToSpendInput', () => {
       occurred_on: t.occurredOn,
       transfer_group_id: t.transferGroupId,
       transfer_direction: t.transferDirection,
+      recurring_transaction_id: ruleIds.get(t.rule ?? '') ?? null,
+      recurring_occurrence_on: t.occurrenceOn,
     }));
     const { error } = await admin.from('transactions').insert(rows);
     if (error) throw error;
@@ -801,14 +812,23 @@ describe('getSafeToSpendInput', () => {
     // Japan Trip: ₱78,000 left, due on the 1st six months on, which is seven
     // months counting both ends: ₱11,142.86. Emergency Fund has no date.
     const japan = 1_114_286;
+    // And the rules' own: paydays, and two bills on the card.
+    const due = demoDue(data, today, end);
+    const total = (rows: typeof due) =>
+      rows.reduce((sum, row) => sum + Math.abs(row.signedMinor), 0);
+    const pay = total(due.filter((d) => d.signedMinor > 0));
+    const card = total(due.filter((d) => d.onCard));
+    expect(total(due)).toBe(pay + card);
 
     const { result, input, term } = await read();
     expect(term('currentBalance')).toBe(balance);
     expect(term('upcomingExpenses')).toBe(bill);
-    expect(term('expectedIncome')).toBe(invoice);
+    expect(term('expectedIncome')).toBe(invoice + pay);
     expect(term('plannedSavings')).toBe(japan);
-    expect(term('debtPayments')).toBe(0);
+    expect(term('debtPayments')).toBe(card);
     expect(input.receivedIncomeThisPeriodMinor).toBe(received);
-    expect(result.totalMinor).toBe(balance + invoice - bill - japan);
+    expect(result.totalMinor).toBe(
+      balance + invoice + pay - bill - card - japan,
+    );
   });
 });

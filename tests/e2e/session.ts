@@ -91,6 +91,14 @@ export async function signInWithClient(
   return { email, userId: data.user.id, client };
 }
 
+/** A client acting as an existing account, with no browser session. */
+export async function clientFor(email: string, password: string) {
+  const client = supabaseWithJar(new Map());
+  const { error } = await client.auth.signInWithPassword({ email, password });
+  if (error) throw new Error(`E2E sign-in failed: ${error.message}`);
+  return client;
+}
+
 /** An existing account (the demo user), signed in in this browser context. */
 export async function signInAsExisting(
   context: BrowserContext,

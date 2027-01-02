@@ -220,8 +220,11 @@ requires `DEMO_PASSWORD`) and writes:
   subscriptions, plus 20-odd meals and rides a day, weekly groceries, and
   occasional larger purchases. It also includes uncategorised expenses and
   transfers for cash withdrawals, e-wallet top-ups, savings and the card bill.
+- **Five recurring rules** (M8-B11): rent, internet, a streaming subscription,
+  and a payday on the 15th and on the month's last day. Every past payment is
+  linked to its rule, so none shows as not recorded.
 - **The edge cases later milestones need**: two scheduled rows dated after the
-  anchor, and next month's rent paid early.
+  anchor, and next month's rent paid early and linked to its rule.
 
 Properties to rely on:
 

@@ -19,6 +19,22 @@ export interface DemoTransaction {
   readonly description: string | null;
   readonly transferGroupId: string | null;
   readonly transferDirection: 'out' | 'in' | null;
+  /** The `key` of the recurring rule it settles, and which occurrence. */
+  readonly rule: string | null;
+  readonly occurrenceOn: string | null;
+}
+
+export interface DemoRule {
+  readonly key: string;
+  readonly type: 'income' | 'expense';
+  /** An account `key`. */
+  readonly account: string;
+  readonly category: readonly [string, 'income' | 'expense'];
+  readonly amountMinor: number;
+  readonly description: string;
+  readonly frequency: 'monthly';
+  readonly startOn: string;
+  readonly nextOn: string;
 }
 
 export interface DemoBudget {
@@ -46,6 +62,7 @@ export interface DemoGoal {
 export interface DemoData {
   readonly anchor: string;
   readonly accounts: readonly DemoAccount[];
+  readonly rules: readonly DemoRule[];
   readonly transactions: readonly DemoTransaction[];
   readonly budgets: readonly DemoBudget[];
   readonly goals: readonly DemoGoal[];
@@ -53,6 +70,10 @@ export interface DemoData {
 
 export const DEMO_SEED: number;
 export const DEMO_ACCOUNTS: readonly DemoAccount[];
+export const DEMO_RULES: readonly (Omit<
+  DemoRule,
+  'frequency' | 'startOn' | 'nextOn'
+> & { readonly day: number })[];
 export const DEMO_BUDGETS: readonly Omit<DemoBudget, 'periodStart'>[];
 export const DEMO_GOALS: readonly {
   readonly name: string;

@@ -46,6 +46,60 @@ export const DEMO_GOALS = [
   },
 ];
 
+/**
+ * Recurring rules (M8-B11), by the day they fall on; 31 is a month's last day.
+ * Every payment already in the history names its rule, and next month's rent is
+ * paid early, so what is left to come is the rules' to project. No PRNG, and no
+ * transaction is added or removed for them.
+ */
+export const DEMO_RULES = [
+  {
+    key: 'payday-mid',
+    day: 15,
+    type: 'income',
+    account: 'bank',
+    category: ['Salary', 'income'],
+    amountMinor: 66_000_00,
+    description: 'Payroll',
+  },
+  {
+    key: 'payday-end',
+    day: 31,
+    type: 'income',
+    account: 'bank',
+    category: ['Salary', 'income'],
+    amountMinor: 66_000_00,
+    description: 'Payroll',
+  },
+  {
+    key: 'rent',
+    day: 1,
+    type: 'expense',
+    account: 'bank',
+    category: ['Housing', 'expense'],
+    amountMinor: 22_000_00,
+    description: 'Rent',
+  },
+  {
+    key: 'internet',
+    day: 5,
+    type: 'expense',
+    account: 'card',
+    category: ['Bills', 'expense'],
+    amountMinor: 1_699_00,
+    description: 'Home internet',
+  },
+  {
+    key: 'streaming',
+    day: 8,
+    type: 'expense',
+    account: 'card',
+    category: ['Subscriptions', 'expense'],
+    amountMinor: 549_00,
+    description: 'Video streaming',
+  },
+];
+
 export const DEMO_ACCOUNTS = [
   {
     key: 'cash',
@@ -140,6 +194,12 @@ function monthStart(date, back) {
   return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-01`;
 }
 
+/** The `day` of the month starting on `start`, or its last day if shorter. */
+function dayIn(start, day) {
+  const last = toDay(monthStart(start, -1)) - 1;
+  return fromDay(Math.min(toDay(start) + day - 1, last));
+}
+
 /**
  * Generates the dataset ending on `anchor` (the demo user's today).
  * Actuals run from the first day of the sixth month before the anchor's month
@@ -186,7 +246,22 @@ export function generateDemoData(anchor) {
       description,
       transferGroupId: null,
       transferDirection: null,
+      rule: null,
+      occurrenceOn: null,
     });
+  };
+  /** A payment of `key`'s occurrence on `occurrenceOn`, made on `on`. */
+  const pay = (key, occurrenceOn, on, description) => {
+    const rule = DEMO_RULES.find((r) => r.key === key);
+    add(
+      rule.type,
+      rule.account,
+      rule.category,
+      rule.amountMinor,
+      on,
+      description ?? rule.description,
+    );
+    Object.assign(transactions.at(-1), { rule: key, occurrenceOn });
   };
   const expense = (account, category, amount, on, description) =>
     add('expense', account, category, amount, on, description);
@@ -207,6 +282,8 @@ export function generateDemoData(anchor) {
         description,
         transferGroupId,
         transferDirection,
+        rule: null,
+        occurrenceOn: null,
       });
     }
   };
@@ -228,12 +305,11 @@ export function generateDemoData(anchor) {
     const dayOfMonth = Number(on.slice(8, 10));
     const weekday = (((n + 4) % 7) + 7) % 7; // 0 = Sunday (1970-01-01 was a Thursday)
 
-    // Monthly: payday on the 15th and the 30th (28th/29th in February's end).
-    if (dayOfMonth === 15 || on === fromDay(toDay(monthStart(on, -1)) - 1)) {
-      income('bank', ['Salary', 'income'], 66_000_00, on, 'Payroll');
-    }
+    // Monthly: payday on the 15th and the month's last day.
+    if (dayOfMonth === 15) pay('payday-mid', on, on);
+    if (on === dayIn(monthStart(on, 0), 31)) pay('payday-end', on, on);
     if (dayOfMonth === 1) {
-      expense('bank', ['Housing', 'expense'], 22_000_00, on, 'Rent');
+      pay('rent', on, on);
       transfer('bank', 'savings', 8_000_00, on, 'Monthly savings');
     }
     if (dayOfMonth === 5) {
@@ -245,16 +321,10 @@ export function generateDemoData(anchor) {
         'Electricity',
       );
       expense('bank', ['Bills', 'expense'], pesos(450, 900), on, 'Water');
-      expense('card', ['Bills', 'expense'], 1_699_00, on, 'Home internet');
+      pay('internet', on, on);
     }
     if (dayOfMonth === 8) {
-      expense(
-        'card',
-        ['Subscriptions', 'expense'],
-        549_00,
-        on,
-        'Video streaming',
-      );
+      pay('streaming', on, on);
       expense(
         'card',
         ['Subscriptions', 'expense'],
@@ -376,16 +446,10 @@ export function generateDemoData(anchor) {
   }
 
   // Bill paid early: next month's rent, paid three days before it is due.
-  // M7/M8 dedupe against the recurring rent needs this case to exist.
+  // The dedupe against the recurring rent needs this case to exist.
   const nextMonth = monthStart(anchor, -1);
   const early = fromDay(Math.min(last, toDay(nextMonth) - 3));
-  expense(
-    'bank',
-    ['Housing', 'expense'],
-    22_000_00,
-    early,
-    'Rent (paid early)',
-  );
+  pay('rent', nextMonth, early, 'Rent (paid early)');
 
   // Scheduled: rows after today, excluded from every actuals figure.
   expense(
@@ -402,6 +466,25 @@ export function generateDemoData(anchor) {
     fromDay(last + 10),
     'Invoice (expected)',
   );
+
+  const firstMonth = fromDay(first);
+  const rules = DEMO_RULES.map(({ day, ...rule }) => {
+    // The start date is the anchor of every later one, so a rule for the 31st
+    // must start on a 31st: in a short first month, that is the month before.
+    const inFirst = dayIn(firstMonth, day);
+    const startOn =
+      Number(inFirst.slice(8)) === day
+        ? inFirst
+        : dayIn(monthStart(firstMonth, 1), day);
+    const thisMonth = dayIn(monthStart(anchor, 0), day);
+    return {
+      ...rule,
+      frequency: 'monthly',
+      startOn,
+      // The cache the app keeps: the first date from today on, paid or not.
+      nextOn: thisMonth >= anchor ? thisMonth : dayIn(nextMonth, day),
+    };
+  });
 
   // Budgets (M5-B01): the anchor's month and the one before, so "copy last
   // month's budgets" (M5-B06) has a source. Over budget is the normal case
@@ -425,5 +508,12 @@ export function generateDemoData(anchor) {
     })),
   }));
 
-  return { anchor, accounts: DEMO_ACCOUNTS, transactions, budgets, goals };
+  return {
+    anchor,
+    accounts: DEMO_ACCOUNTS,
+    rules,
+    transactions,
+    budgets,
+    goals,
+  };
 }
