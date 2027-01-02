@@ -69,6 +69,9 @@ describe('nextOccurrences', () => {
     expect(
       nextOccurrences(rule('yearly', '9998-06-01'), d('9998-01-01'), 5),
     ).toEqual(['9998-06-01', '9999-06-01']);
+    expect(
+      nextOccurrences(rule('weekly', '9999-12-31'), d('9999-01-01'), 5),
+    ).toEqual(['9999-12-31']);
   });
 });
 

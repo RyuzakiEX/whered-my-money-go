@@ -448,3 +448,219 @@ describe('pause, resume and delete', () => {
     });
   });
 });
+
+/** An income rule that shares no value with the form's defaults. */
+const ALLOWANCE = () =>
+  item({
+    label: 'Pay',
+    category: { id: PAY, name: 'Pay' },
+    account: { name: 'Dollars', currency: 'USD' },
+    rule: {
+      accountId: DOLLARS,
+      categoryId: PAY,
+      type: 'income',
+      amountMinor: 123_456,
+      currency: 'USD',
+      description: null,
+      frequency: 'biweekly',
+      startOn: d('2026-03-05'),
+      endOn: d('2028-06-30'),
+    },
+  });
+
+/** An answer the test gives when it chooses to. */
+function held() {
+  let answer: (result: unknown) => void = () => undefined;
+  const promise = new Promise((resolve) => {
+    answer = resolve;
+  });
+  return { promise, answer };
+}
+
+const dialogButton = (name: string) =>
+  within(screen.getByRole('dialog')).getByRole<HTMLButtonElement>('button', {
+    name,
+  });
+
+describe('what an edit sends', () => {
+  it('is the whole rule as it was, but for what was changed', async () => {
+    list(ALLOWANCE());
+    const user = userEvent.setup();
+    await show();
+    expect(plain(row('Pay').textContent)).toContain('Every 2 weeks');
+    await click('Edit Pay');
+    expect(field('Amount').value).toBe('1234.56');
+    expect(screen.getByText('$')).toBeTruthy();
+    await user.type(field(/^Name/), 'Allowance');
+    await user.click(dialogButton('Save changes'));
+    expect(actions.update).toHaveBeenCalledWith(RULE, {
+      type: 'income',
+      amount: '1234.56',
+      accountId: DOLLARS,
+      currency: 'USD',
+      categoryId: PAY,
+      description: 'Allowance',
+      frequency: 'biweekly',
+      startOn: '2026-03-05',
+      endOn: '2028-06-30',
+    });
+  });
+
+  it('drops a category of the other type, not only from sight', async () => {
+    const user = userEvent.setup();
+    await show();
+    await click('Edit Rent');
+    await user.click(screen.getByRole('radio', { name: 'Income' }));
+    await user.click(dialogButton('Save changes'));
+    expect(actions.update).toHaveBeenCalledWith(
+      RULE,
+      expect.objectContaining({ type: 'income', categoryId: '' }),
+    );
+  });
+});
+
+describe('while an answer is awaited', () => {
+  it('a save is sent once, cannot be abandoned, and can be closed after', async () => {
+    const save = held();
+    actions.create.mockReturnValue(save.promise);
+    const user = userEvent.setup();
+    await show();
+    await click('Add recurring');
+    await user.type(field('Amount'), '100{Enter}');
+    const sending = dialogButton('Saving…');
+    expect(sending.disabled).toBe(true);
+    expect(dialogButton('Cancel').disabled).toBe(true);
+    await user.type(field('Amount'), '{Enter}');
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(actions.create).toHaveBeenCalledTimes(1);
+
+    save.answer({ ok: false, message: 'No.' });
+    await screen.findByRole('alert');
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    // And focus is back where it started.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Add recurring' }),
+      );
+    });
+  });
+
+  it('a delete is sent once and cannot be abandoned', async () => {
+    const removal = held();
+    actions.remove.mockReturnValue(removal.promise);
+    const user = userEvent.setup();
+    await show();
+    await click('Delete Rent');
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Deleting…' })
+        .disabled,
+    ).toBe(true);
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    removal.answer({ ok: true });
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+  });
+
+  it('a second click on Pause sends nothing', async () => {
+    const pausing = held();
+    actions.pause.mockReturnValue(pausing.promise);
+    await show();
+    await click('Pause Rent');
+    await click('Pause Rent');
+    expect(actions.pause).toHaveBeenCalledTimes(1);
+    pausing.answer({ ok: true });
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalled();
+    });
+  });
+});
+
+describe('errors from the server', () => {
+  it('sit on their field and take focus; the rest go on top', async () => {
+    const user = userEvent.setup();
+    await show();
+    await click('Edit Rent');
+    await user.type(field(/^Name/), '!');
+    actions.update.mockResolvedValueOnce({
+      ok: false,
+      fields: { categoryId: ['Wrong kind.'] },
+    });
+    await user.click(dialogButton('Save changes'));
+    await screen.findByText('Wrong kind.');
+    expect(document.activeElement).toBe(field('Category'));
+    expect(screen.queryByRole('alert', { name: '' })?.id).toBe(
+      'recurring-categoryId-error',
+    );
+
+    actions.update.mockResolvedValueOnce({
+      ok: false,
+      fields: { currency: ['Not that currency.'] },
+    });
+    await user.click(dialogButton('Save changes'));
+    const summary = await screen.findByText('Not that currency.');
+    expect(summary.getAttribute('role')).toBe('alert');
+    expect(summary.id).toBe('');
+  });
+});
+
+describe('the preview', () => {
+  it('of one already running starts from today, and does not say it ends', async () => {
+    await show();
+    await click('Edit Rent');
+    expect(previewDates()[0]).toBe('Sun, Jan 31, 2027');
+    expect(previewDates()).toHaveLength(5);
+    expect(preview().textContent).not.toContain('Then it ends.');
+  });
+
+  it('waits for a date in range rather than failing on one', async () => {
+    const user = userEvent.setup();
+    await show();
+    await click('Add recurring');
+    await user.clear(field('Starts on'));
+    await user.type(field('Starts on'), '0202-01-31');
+    expect(preview().textContent).toContain('Enter a start date');
+  });
+});
+
+describe('two rows', () => {
+  const OTHER = '00000000-0000-4000-8000-0000000000a2';
+  const net = item({ label: 'Net', rule: { id: OTHER } });
+  const paused = item({ nextUnpaidOn: null, rule: { isActive: false } });
+  const pageOf = async (...items: RecurringListItem[]) => {
+    list(...items);
+    return <main>{await RecurringPage()}</main>;
+  };
+
+  it('colours money in and money out differently', async () => {
+    list(item(), ALLOWANCE());
+    await show();
+    const [out, income] = screen.getAllByTestId('recurring-amount');
+    expect(out?.className).toContain('text-expense');
+    expect(income?.className).toContain('text-income');
+  });
+
+  it.each([
+    ['keeps focus on a row that moved', false],
+    ['leaves focus the user has since moved', true],
+  ])('pausing %s', async (_, movedOn) => {
+    const { rerender } = render(await pageOf(item(), net));
+    await click('Pause Rent');
+    const elsewhere = screen.getByRole('button', { name: 'Edit Net' });
+    // jsdom keeps the focus of an element it moves; a browser drops it.
+    if (movedOn) elsewhere.focus();
+    else (document.activeElement as HTMLElement).blur();
+    rerender(await pageOf(net, paused));
+    expect(document.activeElement).toBe(
+      movedOn
+        ? screen.getByRole('button', { name: 'Edit Net' })
+        : screen.getByRole('button', { name: 'Resume Rent' }),
+    );
+  });
+});

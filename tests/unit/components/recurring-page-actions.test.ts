@@ -50,6 +50,23 @@ describe('recurring page adapters', () => {
     });
   });
 
+  it('passes every field through as it was given', async () => {
+    actions.createRecurring.mockResolvedValue(ok);
+    const other = {
+      type: 'income' as const,
+      amount: '1234.56',
+      accountId: 'a-2',
+      currency: 'USD',
+      categoryId: 'c-2',
+      description: 'Allowance',
+      frequency: 'biweekly' as const,
+      startOn: '2026-03-05',
+      endOn: '2028-06-30',
+    };
+    await create(other);
+    expect(actions.createRecurring).toHaveBeenCalledWith(other);
+  });
+
   it('turns what is not text into blank rather than throwing', async () => {
     actions.createRecurring.mockResolvedValue(ok);
     await create({ ...values, amount: 5, startOn: null } as never);

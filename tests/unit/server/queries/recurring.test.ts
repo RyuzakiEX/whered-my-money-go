@@ -119,6 +119,27 @@ describe('listRecurring', () => {
     expect((await items())[0]?.hasPayments).toBe(false);
   });
 
+  it('keeps the amount and category as they are', async () => {
+    expect((await items())[0]).toMatchObject({
+      category: { id: 'c-1', name: 'Housing' },
+      rule: {
+        amountMinor: 1_500_000,
+        currency: 'PHP',
+        type: 'expense',
+        categoryId: 'c-1',
+      },
+    });
+  });
+
+  it.each([
+    [{ type: 'transfer' }, /is a transfer/],
+    [{ currency: 'XXX' }, /unsupported currency/],
+    [{ account: null }, /no account/],
+  ])('stops at a row that cannot be: %o', async (over, words) => {
+    answer(row(over));
+    await expect(listRecurring()).rejects.toThrow(words);
+  });
+
   it('stops at the end date', async () => {
     answer(row({ end_on: '2027-01-20' }));
     expect((await items())[0]).toMatchObject({
