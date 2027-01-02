@@ -144,7 +144,39 @@ const categoryId = (category) => {
   return found.id;
 };
 
-// 5. Transactions, in batches that never split a transfer's two legs: the
+// 5. Recurring rules (M8-B11), before the payments that name them.
+const ruleRows = await must(
+  admin
+    .from('recurring_transactions')
+    .insert(
+      data.rules.map((rule) => ({
+        user_id: userId,
+        account_id: accountId[rule.account],
+        category_id: categoryId(rule.category),
+        type: rule.type,
+        amount_minor: rule.amountMinor,
+        currency: CURRENCY,
+        description: rule.description,
+        frequency: rule.frequency,
+        start_on: rule.startOn,
+        next_on: rule.nextOn,
+      })),
+    )
+    .select('id, start_on, description'),
+  'insert recurring rules',
+);
+const ruleId = Object.fromEntries(
+  data.rules.map((rule) => [
+    rule.key,
+    // Both paydays have one description; no two have one start date as well.
+    ruleRows.find(
+      (row) =>
+        row.description === rule.description && row.start_on === rule.startOn,
+    ).id,
+  ]),
+);
+
+// 6. Transactions, in batches that never split a transfer's two legs: the
 //    balanced-group check runs at commit, once per insert statement.
 const rows = data.transactions.map((t) => ({
   user_id: userId,
@@ -157,6 +189,8 @@ const rows = data.transactions.map((t) => ({
   occurred_on: t.occurredOn,
   transfer_group_id: t.transferGroupId,
   transfer_direction: t.transferDirection,
+  recurring_transaction_id: t.rule === null ? null : ruleId[t.rule],
+  recurring_occurrence_on: t.occurrenceOn,
 }));
 for (let start = 0; start < rows.length;) {
   let end = Math.min(start + BATCH, rows.length);
@@ -168,7 +202,7 @@ for (let start = 0; start < rows.length;) {
   start = end;
 }
 
-// 6. Budgets (M5-B01), on the categories as the sign-up trigger seeded them.
+// 7. Budgets (M5-B01), on the categories as the sign-up trigger seeded them.
 await must(
   admin.from('budgets').insert(
     data.budgets.map((budget) => ({
@@ -183,7 +217,7 @@ await must(
   'insert budgets',
 );
 
-// 7. Goals and their contributions (M6-B01), in the goal's currency.
+// 8. Goals and their contributions (M6-B01), in the goal's currency.
 const goals = await must(
   admin
     .from('goals')
@@ -218,6 +252,6 @@ await must(
 
 console.log(
   `Seeded ${DEMO_EMAIL} on ${target}: ${String(accounts.length)} accounts, ` +
-    `${String(rows.length)} transactions, ${String(data.budgets.length)} budgets, ` +
+    `${String(data.rules.length)} recurring rules, ${String(rows.length)} transactions, ${String(data.budgets.length)} budgets, ` +
     `${String(data.goals.length)} goals, anchor ${anchor}.`,
 );

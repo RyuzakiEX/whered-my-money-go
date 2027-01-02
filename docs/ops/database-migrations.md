@@ -150,7 +150,7 @@ correct, since no transactions can exist yet.
 | Kind | Where | Notes |
 |---|---|---|
 | **Reference data** | A migration, not the seed | Default categories are seeded per-user by trigger (`M3-B02`), because they belong to a user |
-| **Demo data** | `seed.sql` / a script | ~5,000 transactions over six months (`M4-B04`), shared by integration tests, E2E, manual QA, and the performance baseline |
+| **Demo data** | `seed.sql` / a script | ~5,000 transactions over six months and five recurring rules (`M4-B04`, `M8-B11`), shared by integration tests, E2E, manual QA, and the performance baseline |
 
 Seeds must be **idempotent** and must never run against production.
 

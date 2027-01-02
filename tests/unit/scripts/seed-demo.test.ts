@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
+import { addDays, toCalendarDate } from '@/lib/core/dates/calendar-date';
+import {
+  expandOccurrences,
+  firstOccurrenceOnOrAfter,
+  unrecordedOccurrences,
+  upcomingOccurrences,
+} from '@/lib/core/recurrence';
+
 import {
   DEMO_ACCOUNTS,
   DEMO_BUDGETS,
   DEMO_GOALS,
+  DEMO_RULES,
   generateDemoData,
   prng,
 } from '@/scripts/seed-demo/generate.mjs';
@@ -218,6 +227,103 @@ describe('generateDemoData', () => {
     const a = prng(1);
     const b = prng(1);
     expect([a(), a(), a()]).toEqual([b(), b(), b()]);
+  });
+});
+
+describe('generateDemoData recurring rules (M8-B11)', () => {
+  const ANCHORS = [
+    '2026-12-01',
+    '2026-12-07',
+    '2026-12-31',
+    '2027-02-28',
+    '2028-02-29',
+    '2027-03-31',
+  ];
+
+  const parts = (anchor: string) => {
+    const { rules, transactions } = generateDemoData(anchor);
+    const today = toCalendarDate(anchor);
+    const core = rules.map((rule) => ({
+      ...rule,
+      id: rule.key,
+      startOn: toCalendarDate(rule.startOn),
+      endOn: null,
+      isActive: true,
+    }));
+    const payments = transactions.flatMap((t, i) =>
+      t.rule === null || t.occurrenceOn === null
+        ? []
+        : [
+            {
+              id: String(i),
+              recurringTransactionId: t.rule,
+              occurrenceOn: toCalendarDate(t.occurrenceOn),
+              date: toCalendarDate(t.occurredOn),
+              amountMinor: t.amountMinor,
+            },
+          ],
+    );
+    return { today, rules, core, payments, transactions };
+  };
+
+  it('has salary, rent, internet and a subscription', () => {
+    const { rules } = generateDemoData(ANCHOR);
+    expect(rules).toHaveLength(DEMO_RULES.length);
+    expect(new Set(rules.map((r) => r.description))).toEqual(
+      new Set(['Payroll', 'Rent', 'Home internet', 'Video streaming']),
+    );
+  });
+
+  it.each(ANCHORS)('leaves nothing unrecorded on %s', (anchor) => {
+    const { core, payments, today } = parts(anchor);
+    expect(unrecordedOccurrences(core, payments, today)).toEqual([]);
+  });
+
+  it.each(ANCHORS)(
+    'on %s, next month’s rent is paid and the month after’s is not',
+    (anchor) => {
+      const { core, payments, today } = parts(anchor);
+      const due = (paid: typeof payments) =>
+        upcomingOccurrences(core, paid, addDays(today, 1), addDays(today, 70))
+          .filter((o) => o.rule.key === 'rent')
+          .map((o) => o.date);
+      expect(due(payments)).toEqual(due([]).slice(1));
+    },
+  );
+
+  it.each(ANCHORS)(
+    'links each payment to a real occurrence of its rule, on %s',
+    (anchor) => {
+      const { core, payments, transactions, rules } = parts(anchor);
+      expect(payments.length).toBeGreaterThan(25);
+      for (const p of payments) {
+        const rule = core.find((r) => r.id === p.recurringTransactionId);
+        if (!rule) throw new Error('no rule');
+        expect(expandOccurrences(rule, p.occurrenceOn, p.occurrenceOn)).toEqual(
+          [p.occurrenceOn],
+        );
+        const row = transactions[Number(p.id)];
+        expect(row).toMatchObject({
+          type: rule.type,
+          account: rule.account,
+          amountMinor: rule.amountMinor,
+        });
+      }
+      // No rule also has a row scheduled ahead for it: it would count twice.
+      const named = new Set(rules.map((r) => r.description));
+      expect(
+        transactions.filter(
+          (t) => t.occurredOn > anchor && named.has(t.description ?? ''),
+        ),
+      ).toEqual([]);
+    },
+  );
+
+  it.each(ANCHORS)('caches the next date as the app would, on %s', (anchor) => {
+    const { core, today } = parts(anchor);
+    for (const rule of core) {
+      expect(rule.nextOn).toBe(firstOccurrenceOnOrAfter(rule, today));
+    }
   });
 });
 

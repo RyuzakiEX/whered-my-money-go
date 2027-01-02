@@ -51,7 +51,7 @@ $$;
 select tests.shared_leg(tests.user_a());
 select tests.shared_leg(tests.user_b());
 
-select plan(21);
+select plan(22);
 
 select lives_ok('set constraints all immediate',
   'two users may each hold a valid transfer under the same group id');
@@ -86,6 +86,10 @@ select results_eq(
 select results_eq(
   'select pg_catalog.count(*)::int from public.accounts', 'values (5)',
   'nor another demo''s or a registered user''s accounts'
+);
+select results_eq(
+  'select pg_catalog.count(*)::int from public.recurring_transactions',
+  'values (5)', 'nor another demo''s recurring rules'
 );
 select throws_ok(
   pg_catalog.format(
@@ -125,6 +129,7 @@ select is_empty(
   $$select 1 from auth.users where id = tests.demo_old()
     union all select 1 from public.transactions where user_id = tests.demo_old()
     union all select 1 from public.goals where user_id = tests.demo_old()
+    union all select 1 from public.recurring_transactions where user_id = tests.demo_old()
     union all select 1 from public.audit_log where actor_id = tests.demo_old()$$,
   'with everything it owned, its audit entries included'
 );

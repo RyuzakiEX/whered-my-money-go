@@ -697,12 +697,15 @@ The functions, none of which a client can call except the last:
 
 M9-B13. A demo user is an `auth.users` row with `is_anonymous`; there is no
 demo table and no demo column. Besides the `limit_demo_users` [trigger](#triggers),
-two functions in `20261219090000_demo_accounts.sql`:
+two functions in `20261219090000_demo_accounts.sql`, the first replaced by
+`20270102090000_demo_recurring_rules.sql` (M8-B11):
 
 - **`seed_demo_data(p_today)`** — `authenticated`, `security invoker`. Fills the
   calling **anonymous** user's empty account: five accounts, six months of
-  transactions, transfers, budgets and goals, dated relative to `p_today`, with
-  fixed monthly items up to 30 days ahead. All or nothing. Refuses a registered
+  transactions, transfers, budgets and goals, dated relative to `p_today`. Rent,
+  internet, a subscription and two paydays are recurring rules with their
+  payments linked, one bill paid early; other monthly items are scheduled up to
+  30 days ahead. All or nothing. Refuses a registered
   user (`42501`) and a demo that already has accounts (`55000`).
 - **`delete_expired_demo_users()`** — hourly at `:47` by `pg_cron` (job
   `delete-expired-demo-users`); no client may call it. Deletes anonymous users
