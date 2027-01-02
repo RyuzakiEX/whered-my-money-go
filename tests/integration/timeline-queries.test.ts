@@ -53,7 +53,8 @@ const { createServerSupabaseClient } =
   await import('@/lib/server/supabase/server');
 const { getSafeToSpendInput } =
   await import('@/lib/server/queries/safe-to-spend');
-const { getTimeline } = await import('@/lib/server/queries/timeline');
+const { getTimeline, getUnrecorded } =
+  await import('@/lib/server/queries/timeline');
 const { todayIn } = await import('@/lib/utils/today');
 
 const admin = createAdminClient();
@@ -546,6 +547,73 @@ describe('getTimeline', () => {
     expect(term('upcomingExpenses')).toBe(
       1_500_000 + 180_000 + 70_000 + 210_000 + weeks * 1_000,
     );
+  });
+
+  describe('what a payment can be recorded for (M8-F06)', () => {
+    it('gives each recurring event its rule’s own terms, and a one-off none', async () => {
+      const user = await newUser();
+      const bank = await user.account('Bank', 5_000_000);
+      const id = await user.rule(bank, 'income', 3_500_000, day(12));
+      await user.transaction(bank, 'expense', 100, day(13));
+      const view = await getTimeline(7);
+      expect(view?.recordable).toEqual({
+        [`${id}:${day(12)}`]: {
+          ruleId: id,
+          occurrenceOn: day(12),
+          label: 'Recurring income',
+          type: 'income',
+          accountId: bank,
+          amountMinor: 3_500_000,
+          currency: 'PHP',
+          categoryName: null,
+          description: null,
+        },
+      });
+    });
+
+    it('lists the last 31 days’ unpaid ones, and moves no balance', async () => {
+      const user = await newUser();
+      const bank = await user.account('Bank', 5_000_000);
+      const fund = await user.account('Fund', 0, {
+        exclude_from_safe_to_spend: true,
+      });
+      const yearly = (description: string, startOn: string, more = {}) =>
+        user.rule(bank, 'expense', 100, startOn, {
+          frequency: 'yearly',
+          description,
+          ...more,
+        });
+      await yearly('Today', TODAY);
+      await yearly('Yesterday', ahead(-1));
+      await yearly('Oldest', ahead(-31));
+      await yearly('Too old', ahead(-32));
+      await yearly('Ended since', ahead(-3), { end_on: ahead(-2) });
+      await yearly('Paused', ahead(-3), { is_active: false });
+      await user.rule(fund, 'expense', 100, ahead(-3));
+      const paid = await yearly('Paid', ahead(-3));
+      await user.transaction(bank, 'expense', 100, ahead(-20), {
+        recurring_transaction_id: paid,
+        recurring_occurrence_on: ahead(-3),
+      });
+
+      expect(
+        (await getUnrecorded()).map((o) => [o.label, o.occurrenceOn]),
+      ).toEqual([
+        ['Yesterday', ahead(-1)],
+        ['Ended since', ahead(-3)],
+        ['Oldest', ahead(-31)],
+      ]);
+      expect((await read(7)).events.map((e) => e.label)).toEqual(['Today']);
+    });
+
+    it('is never another user’s', async () => {
+      const other = await newUser();
+      const bank = await other.account('Bank', 0);
+      await other.rule(bank, 'expense', 100, ahead(-3));
+      expect(await getUnrecorded()).toHaveLength(1);
+      await newUser();
+      expect(await getUnrecorded()).toEqual([]);
+    });
   });
 
   it('takes the same number of round trips however much the user owns', async () => {

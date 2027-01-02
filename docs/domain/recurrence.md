@@ -588,8 +588,13 @@ Both callers expand from `today`, so an occurrence whose date has passed with
 nothing recorded against it is **not projected**: the app cannot tell a bill
 that was paid but not recorded from one that was missed. Neither figure
 subtracts it, so until it is recorded the balance reads high by that amount.
-[M8-F06](../../tasks/backlog/m8-money-timeline.md#tasks) lists such occurrences
-as not recorded yet, without moving any balance.
+
+`unrecordedOccurrences` lists them instead
+([M8-F06](../../tasks/backlog/m8-money-timeline.md#tasks)): the unpaid
+occurrences of `[today - 31, today - 1]`, the most recent first, by the same
+expansion and dedupe. The timeline page shows them as **not recorded yet**, each
+with a way to record it, and no balance moves until the user does. Paused rules
+are left out, and so are rules on accounts left out of Safe to Spend.
 
 ## Edge cases
 

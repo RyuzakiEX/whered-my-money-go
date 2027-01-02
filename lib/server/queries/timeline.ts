@@ -19,17 +19,26 @@ import { cache } from 'react';
 import { spendableBalanceMinor } from '@/lib/core/accounts/spendable-balance';
 import { addDays, toCalendarDate } from '@/lib/core/dates/calendar-date';
 import { convertItems } from '@/lib/core/money/convert';
-import { upcomingOccurrences } from '@/lib/core/recurrence';
+import {
+  UNRECORDED_DAYS,
+  unrecordedOccurrences,
+  upcomingOccurrences,
+  type RecordableOccurrence,
+} from '@/lib/core/recurrence';
 import {
   assertTimelineHorizon,
   buildMoneyTimeline,
+  type RecordableEvents,
   type TimelineFilters,
   type TimelineHorizonDays,
   type TimelineInput,
   type TimelineInputEvent,
   type TimelineResult,
 } from '@/lib/core/timeline';
-import { toTimelineSchedule } from '@/lib/server/mappers/timeline';
+import {
+  toRecordable,
+  toTimelineSchedule,
+} from '@/lib/server/mappers/timeline';
 import { listAccounts } from '@/lib/server/queries/accounts';
 import { ratesFor } from '@/lib/server/queries/exchange-rates';
 import { getProfile } from '@/lib/server/queries/profile';
@@ -42,6 +51,7 @@ import { todayIn } from '@/lib/utils/today';
 
 export interface TimelineInputView {
   readonly input: TimelineInput;
+  readonly recordable: RecordableEvents;
   /** There were too many rows: the input stops before the horizon does. */
   readonly truncated: boolean;
   readonly accounts: CountedAccounts;
@@ -103,7 +113,16 @@ export const getTimelineInput = cache(async function getTimelineInput(
     recurringTransactionId: rule.id,
   }));
 
+  const ruleById = new Map(rules.map((rule) => [rule.id, rule]));
+  const recordable = Object.fromEntries(
+    recurring.flatMap(({ sourceId, recurringTransactionId, date }) => {
+      const rule = ruleById.get(recurringTransactionId ?? '');
+      return rule ? [[sourceId, toRecordable(rule, date)] as const] : [];
+    }),
+  );
+
   return {
+    recordable,
     input: {
       today,
       horizonDays,
@@ -130,6 +149,7 @@ export const getTimelineInput = cache(async function getTimelineInput(
 
 export interface TimelineView {
   readonly result: TimelineResult;
+  readonly recordable: RecordableEvents;
   readonly accounts: CountedAccounts;
   readonly convertedAt: string | null;
 }
@@ -148,7 +168,33 @@ export async function getTimeline(
   const result = buildMoneyTimeline({ ...view.input, filters });
   return {
     result: { ...result, truncated: result.truncated || view.truncated },
+    recordable: view.recordable,
     accounts: view.accounts,
     convertedAt: view.convertedAt,
   };
+}
+
+/**
+ * The signed-in user's recurring bills and income of the last 31 days with
+ * nothing recorded (M8-F06), the most recent first. In their own currencies:
+ * no balance counts them, so nothing is converted. The same function as the
+ * timeline's, over the days before today, so which accounts and rules count
+ * cannot differ. Empty without a profile; throws on an infrastructure failure.
+ */
+export async function getUnrecorded(): Promise<
+  readonly RecordableOccurrence[]
+> {
+  const profile = await getProfile();
+  if (!profile) return [];
+  const today = toCalendarDate(todayIn(profile.timezone), 'today');
+  const supabase = await createServerSupabaseClient();
+  const { data, error } = await supabase.rpc('timeline_schedule', {
+    p_today: addDays(today, -UNRECORDED_DAYS),
+    p_until: addDays(today, -1),
+  });
+  if (error) throw new Error(`unrecorded bills read failed: ${error.code}`);
+  const { rules, payments } = toTimelineSchedule(data);
+  return unrecordedOccurrences(rules, payments, today).map(({ rule, date }) =>
+    toRecordable(rule, date),
+  );
 }

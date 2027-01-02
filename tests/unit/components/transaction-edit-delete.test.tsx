@@ -121,6 +121,7 @@ function setup({
       addTransaction={vi.fn<Save>(() => Promise.resolve({ ok: true }))}
       addTransfer={vi.fn<Save>(() => Promise.resolve({ ok: true }))}
       editTransaction={editTransaction}
+      recordPayment={vi.fn<Save>(() => Promise.resolve({ ok: true }))}
       removeTransaction={removeTransaction}
       restoreTransaction={restoreTransaction}
     >

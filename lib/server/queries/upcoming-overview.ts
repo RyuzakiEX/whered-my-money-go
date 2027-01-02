@@ -22,6 +22,7 @@ export async function getDashboardUpcoming(): Promise<DashboardUpcoming> {
         return {
           kind: 'ready',
           result: view.result,
+          recordable: view.recordable,
           convertedAt: view.convertedAt,
         };
       case 'all_excluded':

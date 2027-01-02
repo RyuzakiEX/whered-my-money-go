@@ -24,6 +24,10 @@
 // which recreates the transaction from a snapshot the server took just
 // before deleting it (state-and-caching.md: "deletes confirm, not
 // optimise").
+//
+// M8-F06 adds recording a recurring bill: the same sheet, filled in from the
+// rule, its type and category fixed. It stays open while it saves, as an edit
+// does, because the server may answer that the bill already has a payment.
 
 import {
   createContext,
@@ -57,16 +61,20 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import type { RecordableOccurrence } from '@/lib/core/recurrence';
 import type {
   TransactionListItem,
   TransactionRecreate,
 } from '@/lib/core/types';
+import { formatCalendarDate } from '@/lib/utils/format-date';
 import { formatMoney } from '@/lib/utils/format-money';
 import { todayIn } from '@/lib/utils/today';
 
 import {
   checkDraft,
+  checkPayment,
   draftFromItem,
+  draftFromOccurrence,
   emptyDraft,
   errorsFromFields,
   FIELDS_BY_KIND,
@@ -100,6 +108,8 @@ interface AddTransactionContext {
   open: () => void;
   /** Opens the sheet in edit mode on a listed income or expense (M3-F04). */
   edit: (item: TransactionListItem) => void;
+  /** Opens the sheet on a recurring bill or income to record (M8-F06). */
+  record: (occurrence: RecordableOccurrence) => void;
   /** Asks to delete a listed transaction, both legs for a transfer. */
   remove: (item: TransactionListItem) => void;
   /** Rows saving right now, for the list to show ahead of the server. */
@@ -128,6 +138,7 @@ export function AddTransactionProvider({
   addTransaction,
   addTransfer,
   editTransaction,
+  recordPayment,
   removeTransaction,
   restoreTransaction,
 }: {
@@ -141,6 +152,7 @@ export function AddTransactionProvider({
   addTransaction: SaveAction;
   addTransfer: SaveAction;
   editTransaction: SaveAction;
+  recordPayment: SaveAction;
   removeTransaction: RemoveAction;
   restoreTransaction: RestoreAction;
 }) {
@@ -157,6 +169,13 @@ export function AddTransactionProvider({
   const [saving, startSaving] = useTransition();
   /** The row being edited; null when the sheet is adding. */
   const [editing, setEditing] = useState<TransactionListItem | null>(null);
+  /** The occurrence being recorded, when the sheet is doing that. */
+  const [recording, setRecording] = useState<RecordableOccurrence | null>(null);
+  /** The server's question when that bill already has a payment. */
+  const [duplicate, setDuplicate] = useState<string | null>(null);
+  // Read at once, unlike `saving`: the server saves every confirmed payment,
+  // so a second tap before the next render must not send another.
+  const recordInFlight = useRef(false);
   const [removing, setRemoving] = useState<TransactionListItem | null>(null);
   const [removeError, setRemoveError] = useState<string | undefined>();
   const [deleting, startDeleting] = useTransition();
@@ -196,7 +215,7 @@ export function AddTransactionProvider({
   }
 
   function open() {
-    if (editing) return;
+    if (editing || recording) return;
     rememberTrigger();
     // Read when opened, not when the page loaded: a tab left open past
     // midnight must not default to yesterday.
@@ -216,6 +235,8 @@ export function AddTransactionProvider({
     setIsOpen(false);
     openRef.current = false;
     setEditing(null);
+    setRecording(null);
+    setDuplicate(null);
     setDraft(null);
     setErrors({});
     setMessage(undefined);
@@ -278,6 +299,90 @@ export function AddTransactionProvider({
         result.message ?? (onAField ? undefined : (found._ ?? FORM_PROBLEM)),
       );
       focusFirstError(found, current.kind);
+    });
+  }
+
+  function record(occurrence: RecordableOccurrence) {
+    rememberTrigger();
+    const now = todayIn(timeZone);
+    setToday(now);
+    setRecording(occurrence);
+    setDraft(
+      draftFromOccurrence(occurrence, payableFrom(accounts, occurrence), now),
+    );
+    setErrors({});
+    setMessage(undefined);
+    setDuplicate(null);
+    setIsOpen(true);
+    openRef.current = true;
+  }
+
+  function submitRecord(
+    occurrence: RecordableOccurrence,
+    current: TransactionDraft,
+    confirmDuplicate: boolean,
+  ) {
+    if (recordInFlight.current) return;
+    // The category is the rule's and has no field here to carry an error.
+    const shown = FIELDS_BY_KIND[current.kind].filter(
+      (f) => f !== 'categoryId',
+    );
+    const refuse = (found: DraftErrors, why?: string) => {
+      setErrors(found);
+      setMessage(
+        why ??
+          (shown.some((f) => found[f])
+            ? undefined
+            : (found._ ?? found.categoryId ?? FORM_PROBLEM)),
+      );
+      focusFirstError(found, current.kind);
+    };
+    const checked = checkPayment(current, occurrence, confirmDuplicate);
+    if (!checked.ok) {
+      refuse(checked.errors);
+      return;
+    }
+    recordInFlight.current = true;
+    startSaving(async () => {
+      let result: TransactionSaveResult;
+      try {
+        result = await recordPayment(checked.payload);
+      } catch {
+        result = { ok: false, message: SAVE_UNCONFIRMED };
+      } finally {
+        recordInFlight.current = false;
+      }
+      if (!result.ok && result.duplicate && !confirmDuplicate) {
+        const asks = result.message ?? 'This already has a payment.';
+        // In the transition, so the question appears once the save is over:
+        // before that its buttons are disabled and cannot take focus.
+        startSaving(() => {
+          setErrors({});
+          setMessage(undefined);
+          setDuplicate(asks);
+        });
+        // What opened the sheet is out of date: it offered a paid bill.
+        router.refresh();
+        return;
+      }
+      setDuplicate(null);
+      if (!result.ok) {
+        refuse(
+          errorsFromFields(current.kind, result.fields ?? {}),
+          result.message,
+        );
+        return;
+      }
+      // The row this came from goes with the refresh: focus the heading.
+      triggerRef.current = null;
+      setIsOpen(false);
+      openRef.current = false;
+      setRecording(null);
+      setDraft(null);
+      router.refresh();
+      toast.success(
+        occurrence.type === 'income' ? 'Income recorded.' : 'Payment recorded.',
+      );
     });
   }
 
@@ -360,6 +465,10 @@ export function AddTransactionProvider({
       submitEdit(editing, draft);
       return;
     }
+    if (recording) {
+      submitRecord(recording, draft, false);
+      return;
+    }
     const checked = checkDraft(draft, accounts);
     if (!checked.ok) {
       setErrors(checked.errors);
@@ -432,7 +541,7 @@ export function AddTransactionProvider({
   }
 
   return (
-    <Context.Provider value={{ open, edit, remove, optimistic }}>
+    <Context.Provider value={{ open, edit, record, remove, optimistic }}>
       {children}
       <Dialog
         open={isOpen}
@@ -444,12 +553,18 @@ export function AddTransactionProvider({
         <DialogContent className={BOTTOM_SHEET} onCloseAutoFocus={restoreFocus}>
           <DialogHeader>
             <DialogTitle>
-              {editing ? 'Edit transaction' : 'Add a transaction'}
+              {recording
+                ? recordLabel(recording.type)
+                : editing
+                  ? 'Edit transaction'
+                  : 'Add a transaction'}
             </DialogTitle>
             <DialogDescription>
-              {editing
-                ? 'Change any detail. Balances update once it saves.'
-                : 'Money in, money out, or moved between your accounts.'}
+              {recording
+                ? `${recording.label}, due ${formatCalendarDate(recording.occurrenceOn)}. Category: ${recording.categoryName ?? 'Uncategorised'}.`
+                : editing
+                  ? 'Change any detail. Balances update once it saves.'
+                  : 'Money in, money out, or moved between your accounts.'}
             </DialogDescription>
           </DialogHeader>
           {editing && !accounts.some((a) => a.id === editing.accountId) ? (
@@ -475,19 +590,22 @@ export function AddTransactionProvider({
               onChange={setDraft}
               errors={errors}
               message={message}
-              accounts={accounts}
+              accounts={recording ? payableFrom(accounts, recording) : accounts}
               categories={withEditedCategory(categories, editing)}
               today={today}
-              // Adding closes the sheet while it saves, so only an edit,
-              // which stays open, has a button to wait on.
+              // Adding closes the sheet while it saves. An edit and a
+              // recorded payment stay open, with a button to wait on.
               pending={saving}
               allowTransfer={!editing}
+              fixedType={recording !== null}
               submitLabel={
-                editing
-                  ? 'Save changes'
-                  : draft.kind === 'transfer'
-                    ? 'Record transfer'
-                    : 'Add transaction'
+                recording
+                  ? recordLabel(recording.type)
+                  : editing
+                    ? 'Save changes'
+                    : draft.kind === 'transfer'
+                      ? 'Record transfer'
+                      : 'Add transaction'
               }
               onSubmit={submit}
               onCancel={dismiss}
@@ -495,6 +613,39 @@ export function AddTransactionProvider({
           ) : null}
         </DialogContent>
       </Dialog>
+
+      <AlertDialog
+        open={recording !== null && duplicate !== null}
+        onOpenChange={(next) => {
+          if (!next && !saving) setDuplicate(null);
+        }}
+      >
+        {recording && draft && duplicate !== null ? (
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Already recorded</AlertDialogTitle>
+              <AlertDialogDescription>{duplicate}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={saving} className="h-11">
+                Don’t record it
+              </AlertDialogCancel>
+              {/* A plain button, as below: it must outlive the click. */}
+              <Button
+                type="button"
+                className="h-11"
+                disabled={saving}
+                aria-disabled={saving}
+                onClick={() => {
+                  submitRecord(recording, draft, true);
+                }}
+              >
+                {saving ? 'Saving…' : 'Record another'}
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        ) : null}
+      </AlertDialog>
 
       <AlertDialog
         open={removing !== null}
@@ -548,6 +699,19 @@ export function AddTransactionProvider({
     </Context.Provider>
   );
 }
+
+/** What the button and the sheet it opens are called. */
+export const recordLabel = (type: 'income' | 'expense') =>
+  type === 'income' ? 'Record income' : 'Record payment';
+
+/**
+ * The accounts it can be recorded on: those in its currency, since the amount
+ * filled in would mean something else in another.
+ */
+const payableFrom = (
+  accounts: readonly FormAccount[],
+  occurrence: RecordableOccurrence,
+) => accounts.filter((a) => a.currency === occurrence.currency);
 
 /**
  * The picker's categories, plus the edited row's own when it is no longer

@@ -13,6 +13,7 @@ export {
 export {
   TIMELINE_HORIZONS,
   type DashboardUpcoming,
+  type RecordableEvents,
   type TimelineDay,
   type TimelineDirection,
   type TimelineEvent,

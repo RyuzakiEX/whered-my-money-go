@@ -18,6 +18,8 @@ export {
   FREQUENCIES,
   type ExpansionResult,
   type Frequency,
+  type RecordableOccurrence,
   type RecurrenceRule,
 } from './types';
+export { UNRECORDED_DAYS, unrecordedOccurrences } from './unrecorded';
 export { upcomingOccurrences, type UpcomingOccurrence } from './upcoming';

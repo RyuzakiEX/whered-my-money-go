@@ -21,6 +21,7 @@ import {
   createTransaction,
   createTransfer,
   deleteTransaction,
+  recordRecurringPayment,
   restoreTransaction as restore,
   updateTransaction,
 } from '@/lib/server/actions/transactions';
@@ -52,6 +53,22 @@ export async function addTransfer(input: Input) {
       currency: input?.['currency'],
       occurredOn: input?.['occurredOn'],
       description: input?.['description'],
+    }),
+  );
+}
+
+/** The sheet opened from a recurring bill or income (M8-F06). */
+export async function recordPayment(input: Input) {
+  return toSaveResult(
+    await recordRecurringPayment({
+      ruleId: input?.['ruleId'],
+      occurrenceOn: input?.['occurrenceOn'],
+      accountId: input?.['accountId'],
+      amount: input?.['amount'],
+      currency: input?.['currency'],
+      occurredOn: input?.['occurredOn'],
+      description: input?.['description'],
+      confirmDuplicate: input?.['confirmDuplicate'],
     }),
   );
 }
@@ -130,7 +147,13 @@ function toSaveResult(
                 : "We couldn't find that account. It may have been deleted or archived. Pick another.",
       };
     case 'conflict':
-      return { ok: false, message: error.message };
+      return {
+        ok: false,
+        message: error.message,
+        ...(error.reason === 'occurrence_recorded'
+          ? { duplicate: true as const }
+          : {}),
+      };
     case 'unauthenticated':
       return {
         ok: false,

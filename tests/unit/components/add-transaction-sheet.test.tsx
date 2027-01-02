@@ -66,6 +66,7 @@ function setup({
       addTransaction={addTransaction}
       addTransfer={addTransfer}
       editTransaction={() => Promise.resolve({ ok: true })}
+      recordPayment={() => Promise.resolve({ ok: true })}
       removeTransaction={() => Promise.resolve({ ok: true })}
       restoreTransaction={() =>
         Promise.resolve({ ok: true, goalLinked: true, recurringLinked: true })

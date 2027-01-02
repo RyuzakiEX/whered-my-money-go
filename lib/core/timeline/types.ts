@@ -3,6 +3,10 @@
 import type { CalendarDate } from '../dates/calendar-date';
 import type { SupportedCurrency } from '../money/currency';
 import type { Minor } from '../money/parse';
+import type { RecordableOccurrence } from '../recurrence';
+
+/** By `sourceId`: the events a payment can be recorded for (M8-F06). */
+export type RecordableEvents = Readonly<Record<string, RecordableOccurrence>>;
 
 /** Days ahead a user can choose; 30 is the default. A bounded set on purpose. */
 export const TIMELINE_HORIZONS = [7, 30, 60, 90] as const;
@@ -100,6 +104,7 @@ export type DashboardUpcoming =
   | {
       readonly kind: 'ready';
       readonly result: TimelineResult;
+      readonly recordable: RecordableEvents;
       /** The ECB rate date when any amount was converted; else null. */
       readonly convertedAt: string | null;
     }

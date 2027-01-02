@@ -1,4 +1,6 @@
 import type { CalendarDate } from '../dates/calendar-date';
+import type { SupportedCurrency } from '../money/currency';
+import type { Minor } from '../money/parse';
 
 /**
  * Spec §15's five frequencies, a closed list. The database enum
@@ -23,6 +25,21 @@ export interface RecurrenceRule {
   /** The last date the rule may fire, inclusive. Null is open-ended. */
   readonly endOn: CalendarDate | null;
   readonly isActive: boolean;
+}
+
+/** One occurrence the user can record a payment for, as its form starts out. */
+export interface RecordableOccurrence {
+  readonly ruleId: string;
+  /** The occurrence it settles, whatever day the money moves. */
+  readonly occurrenceOn: CalendarDate;
+  readonly label: string;
+  readonly type: 'income' | 'expense';
+  readonly accountId: string;
+  /** The rule's own amount and currency: what is paid, never converted. */
+  readonly amountMinor: Minor;
+  readonly currency: SupportedCurrency;
+  readonly categoryName: string | null;
+  readonly description: string | null;
 }
 
 export interface ExpansionResult {

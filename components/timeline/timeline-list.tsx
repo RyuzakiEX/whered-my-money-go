@@ -9,19 +9,29 @@ import { RepeatIcon } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
+import { RecordPaymentButton } from '@/components/recurring/record-payment-button';
 import { cn } from '@/components/ui/cn';
 import type {
+  RecordableEvents,
   TimelineDay,
   TimelineEvent,
   TimelineResult,
 } from '@/lib/core/timeline';
+import type { RecordableOccurrence } from '@/lib/core/recurrence';
 import { formatCalendarDate } from '@/lib/utils/format-date';
 import { formatMoney } from '@/lib/utils/format-money';
 import { timelineEventHref } from '@/lib/utils/source-links';
 
 type Currency = TimelineResult['currency'];
 
-export function TimelineList({ result }: { result: TimelineResult }) {
+export function TimelineList({
+  result,
+  recordable,
+}: {
+  result: TimelineResult;
+  /** What each recurring event is recorded from. */
+  recordable: RecordableEvents;
+}) {
   const { currency, days, horizon, openingBalanceMinor, truncated } = result;
   const filtered = result.isFiltered;
   const last = days.at(-1);
@@ -47,6 +57,7 @@ export function TimelineList({ result }: { result: TimelineResult }) {
             day={day}
             currency={currency}
             filtered={filtered}
+            recordable={recordable}
           />
         ))}
       </ol>
@@ -64,11 +75,13 @@ function Day({
   day,
   currency,
   filtered,
+  recordable,
 }: {
   day: TimelineDay;
   currency: Currency;
   /** Each balance leaves something out, and has to say so. */
   filtered: boolean;
+  recordable: RecordableEvents;
 }) {
   return (
     <Node testId="timeline-day">
@@ -88,6 +101,7 @@ function Day({
             event={event}
             currency={currency}
             filtered={filtered}
+            recordable={recordable[event.sourceId]}
           />
         ))}
       </ul>
@@ -99,10 +113,12 @@ function Event({
   event,
   currency,
   filtered,
+  recordable,
 }: {
   event: TimelineEvent;
   currency: Currency;
   filtered: boolean;
+  recordable: RecordableOccurrence | undefined;
 }) {
   const income = event.direction === 'in';
   return (
@@ -149,6 +165,11 @@ function Event({
           <Money minor={event.projectedBalanceAfterMinor} currency={currency} />
         </span>
       </div>
+      {recordable ? (
+        <div className="flex w-full justify-end">
+          <RecordPaymentButton occurrence={recordable} />
+        </div>
+      ) : null}
     </li>
   );
 }
