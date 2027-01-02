@@ -158,17 +158,22 @@ test('names the day the money runs out, and what to look at', async ({
   // Covered at first, and again by the end: only the middle is short.
   await add.once('Groceries', 'expense', 200_000, inDays(3));
   await add.rule('Rent', 'expense', 1_500_000, inDays(8));
+  // Lower still a day later: the day named is the first, not the worst.
+  await add.once('Water', 'expense', 100_000, inDays(9));
   await add.rule('Salary', 'income', 3_500_000, inDays(10));
 
   await page.goto('/timeline');
   const verdict = page.getByRole('region', {
     name: `Your balance is set to go below zero on ${shown(inDays(8))}`,
   });
-  await expect(verdict).toContainText('It would be ₱7,000.00 short that day.');
+  await expect(verdict).toContainText(
+    `At the lowest point, ${shown(inDays(9))}, it would be ₱8,000.00 short.`,
+  );
   await expect(events(page).getByTestId('event-balance')).toHaveText([
     'Balance ₱8,000.00',
     'Balance -₱7,000.00',
-    'Balance ₱28,000.00',
+    'Balance -₱8,000.00',
+    'Balance ₱27,000.00',
   ]);
   await verdict.getByRole('link', { name: 'Rent' }).click();
   await expect(page).toHaveURL(/\/settings\/recurring#recurring-/);
@@ -181,18 +186,19 @@ test('shows a bill paid early once', async ({ page, context, baseURL }) => {
     5_000_000,
   );
   // Rent's payment is scheduled ahead of its due date; Gym's is already made.
-  const rent = await add.rule('Rent', 'expense', 1_500_000, inDays(12));
-  const gym = await add.rule('Gym', 'expense', 100_000, inDays(9));
+  // Both are due over a month after they are paid, so never in the same month.
+  const rent = await add.rule('Rent', 'expense', 1_500_000, inDays(40));
+  const gym = await add.rule('Gym', 'expense', 100_000, inDays(35));
   await add.once('Rent', 'expense', 1_500_000, inDays(4), {
     recurring_transaction_id: rent,
-    recurring_occurrence_on: inDays(12),
+    recurring_occurrence_on: inDays(40),
   });
   await add.once('Gym', 'expense', 100_000, inDays(0), {
     recurring_transaction_id: gym,
-    recurring_occurrence_on: inDays(9),
+    recurring_occurrence_on: inDays(35),
   });
 
-  await page.goto('/timeline');
+  await page.goto('/timeline?horizon=60');
   await expect(page.getByTestId('timeline-today')).toContainText('₱49,000.00');
   await expect(events(page)).toHaveCount(1);
   await expect(events(page)).toContainText('Rent');
