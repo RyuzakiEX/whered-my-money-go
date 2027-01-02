@@ -6,6 +6,7 @@ import {
   balanceSeries,
   buildMoneyTimeline,
   paymentToReconsider,
+  upcomingPayments,
   type TimelineInput,
 } from '@/lib/core/timeline';
 
@@ -216,5 +217,31 @@ describe('balanceSeries', () => {
       }),
       { numRuns: 300 },
     );
+  });
+});
+
+describe('upcomingPayments', () => {
+  const labels = (i: TimelineInput, limit: number) => {
+    const { shown, more } = upcomingPayments(buildMoneyTimeline(i), limit);
+    return { shown: shown.map((e) => e.label), more };
+  };
+
+  it('is what goes out, soonest first, and never income', () => {
+    expect(labels(TIMELINE_FIXTURE_SPEC_S10, 5)).toEqual({
+      shown: ['Rent', 'Credit Card', 'Internet'],
+      more: 0,
+    });
+  });
+
+  it('stops at the limit and counts the rest', () => {
+    expect(labels(TIMELINE_FIXTURE_SPEC_S10, 2)).toEqual({
+      shown: ['Rent', 'Credit Card'],
+      more: 1,
+    });
+    expect(labels(TIMELINE_FIXTURE_SPEC_S10, 3).more).toBe(0);
+  });
+
+  it('is empty when nothing goes out', () => {
+    expect(labels(TIMELINE_FIXTURE_EMPTY, 5)).toEqual({ shown: [], more: 0 });
   });
 });

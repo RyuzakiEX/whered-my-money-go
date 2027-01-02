@@ -64,6 +64,36 @@ export function TimelineOutlook({
   );
 }
 
+/** "Your balance is set to go below zero on …", for the page and the widget. */
+export function shortfallTitle(forecast: TimelineResult, date: string): string {
+  if (forecast.openingBalanceMinor < 0) {
+    return 'Your balance is below zero today';
+  }
+  const day =
+    date === forecast.horizon.from ? 'today' : `on ${formatCalendarDate(date)}`;
+  return `Your balance is set to go below zero ${day}`;
+}
+
+/** How short, now and at the lowest point. */
+export function shortfallDetail(
+  forecast: TimelineResult,
+  date: string,
+): string {
+  const { currency, openingBalanceMinor: opening } = forecast;
+  const lowest = forecast.minProjectedBalanceMinor;
+  const lowestOn = forecast.minProjectedBalanceDate;
+  // The sentence says "short", so the figure carries no minus sign.
+  const short = (minor: number) => formatMoney(Math.abs(minor), currency);
+  const already = opening < 0;
+  const now = already ? `It’s ${short(opening)} short now.` : '';
+  if (lowest === opening) return now;
+  const later =
+    !already && lowestOn === date
+      ? `It would be ${short(lowest)} short that day.`
+      : `At the lowest point, ${formatCalendarDate(lowestOn)}, it would be ${short(lowest)} short.`;
+  return `${now} ${later}`.trim();
+}
+
 function Shortfall({
   forecast,
   date,
@@ -74,7 +104,7 @@ function Shortfall({
   /** Null for a cut list with no day left: nothing ahead is known. */
   span: string | null;
 }) {
-  const { currency, horizon, minProjectedBalanceMinor } = forecast;
+  const { currency } = forecast;
   const already = forecast.openingBalanceMinor < 0;
   const lowestOn = forecast.minProjectedBalanceDate;
   const payment = paymentToReconsider(forecast);
@@ -85,26 +115,13 @@ function Shortfall({
     : lowestOn === date
       ? 'by then'
       : `up to ${formatCalendarDate(date)}`;
-  // The sentence says "short", so the figure carries no minus sign.
-  const short = (minor: number) => formatMoney(Math.abs(minor), currency);
   return (
     <>
       <h2 id="timeline-shortfall" className="text-lg font-semibold">
-        {already
-          ? 'Your balance is below zero today'
-          : `Your balance is set to go below zero ${
-              date === horizon.from ? 'today' : `on ${formatCalendarDate(date)}`
-            }`}
+        {shortfallTitle(forecast, date)}
       </h2>
       <p>
-        {already
-          ? `It’s ${short(forecast.openingBalanceMinor)} short now. `
-          : null}
-        {minProjectedBalanceMinor === forecast.openingBalanceMinor
-          ? null
-          : !already && lowestOn === date
-            ? `It would be ${short(minProjectedBalanceMinor)} short that day.`
-            : `At the lowest point, ${formatCalendarDate(lowestOn)}, it would be ${short(minProjectedBalanceMinor)} short.`}
+        {shortfallDetail(forecast, date)}
         {forecast.truncated && span
           ? ` Only the days ${span} are counted.`
           : null}

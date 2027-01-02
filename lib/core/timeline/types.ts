@@ -94,3 +94,18 @@ export interface TimelineResult {
   readonly truncated: boolean;
   readonly currency: SupportedCurrency;
 }
+
+/** What the dashboard's widget shows (M8-F05): the forecast, or why not. */
+export type DashboardUpcoming =
+  | {
+      readonly kind: 'ready';
+      readonly result: TimelineResult;
+      /** The ECB rate date when any amount was converted; else null. */
+      readonly convertedAt: string | null;
+    }
+  | { readonly kind: 'no_accounts' }
+  /** Every open account is left out, so nothing of theirs is counted. */
+  | { readonly kind: 'all_excluded' }
+  /** An amount needs an exchange rate and none is stored. */
+  | { readonly kind: 'unavailable' }
+  | { readonly kind: 'error' };
