@@ -140,6 +140,22 @@ describe('the sheet for a recurring bill', () => {
     ).toEqual(['Wallet (PHP)', 'Bank (PHP)']);
   });
 
+  it('picks no account when the bill’s own is not in the list yet', async () => {
+    const { user, sheet, recordPayment } = await open(undefined, {
+      ...rent,
+      accountId: '5a1e8f9d-3e6b-4b7f-8c8d-af2b3c4d5e6f',
+    });
+    expect(field('Account').value).toBe('');
+    await user.click(submit(sheet));
+    expect(recordPayment).not.toHaveBeenCalled();
+    expect(field('Account').getAttribute('aria-invalid')).toBe('true');
+    await user.selectOptions(field('Account'), WALLET);
+    await user.click(submit(sheet));
+    expect(recordPayment).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: WALLET }),
+    );
+  });
+
   it('is called income for income', async () => {
     const { sheet, user } = await open(undefined, { ...rent, type: 'income' });
     await user.click(
@@ -275,6 +291,9 @@ describe('a bill that already has a payment', () => {
       expect(screen.queryByRole('alertdialog')).toBeNull();
     });
     expect(field('Amount').value).toBe('15000.50');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(submit(sheet));
+    });
     await user.click(submit(sheet));
     expect(await screen.findByRole('alertdialog')).toBeTruthy();
     for (const [sent] of recordPayment.mock.calls) {
@@ -318,6 +337,10 @@ describe('a bill that already has a payment', () => {
     await waitFor(() => {
       expect(screen.queryByRole('alertdialog')).toBeNull();
     });
-    expect(within(sheet).getByText('It changed.')).toBeTruthy();
+    const why = within(sheet).getByRole('alert');
+    expect(why.textContent).toContain('It changed.');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(why);
+    });
   });
 });

@@ -131,7 +131,7 @@ function Forecast({
   view: TimelineView;
   /** The forecast without the filters. */
   whole: TimelineResult;
-  unrecorded: readonly RecordableOccurrence[];
+  unrecorded: readonly RecordableOccurrence[] | null;
   params: TimelineParams;
   controls: ReactNode;
 }) {

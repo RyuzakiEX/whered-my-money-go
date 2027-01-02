@@ -84,7 +84,7 @@ import {
   type FormCategory,
   type TransactionDraft,
 } from './transaction-draft';
-import { fieldId, TransactionForm } from './transaction-form';
+import { fieldId, SUBMIT_ID, TransactionForm } from './transaction-form';
 import { titleOf } from './transaction-row';
 import {
   DELETE_UNCONFIRMED,
@@ -211,6 +211,18 @@ export function AddTransactionProvider({
     focusFrame.current = requestAnimationFrame(() => {
       if (trigger?.isConnected) trigger.focus();
       else document.querySelector<HTMLElement>('main h1')?.focus();
+    });
+  }
+
+  /** From the "already recorded" question to the sheet, if it is still open. */
+  function backToSheet(event: Event) {
+    event.preventDefault();
+    if (!openRef.current) return;
+    cancelAnimationFrame(focusFrame.current);
+    focusFrame.current = requestAnimationFrame(() => {
+      // A field the server refused has focus already.
+      if (document.activeElement?.closest('form')) return;
+      document.getElementById(SUBMIT_ID)?.focus();
     });
   }
 
@@ -559,7 +571,7 @@ export function AddTransactionProvider({
                   ? 'Edit transaction'
                   : 'Add a transaction'}
             </DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="wrap-anywhere">
               {recording
                 ? `${recording.label}, due ${formatCalendarDate(recording.occurrenceOn)}. Category: ${recording.categoryName ?? 'Uncategorised'}.`
                 : editing
@@ -621,7 +633,7 @@ export function AddTransactionProvider({
         }}
       >
         {recording && draft && duplicate !== null ? (
-          <AlertDialogContent>
+          <AlertDialogContent onCloseAutoFocus={backToSheet}>
             <AlertDialogHeader>
               <AlertDialogTitle>Already recorded</AlertDialogTitle>
               <AlertDialogDescription>{duplicate}</AlertDialogDescription>

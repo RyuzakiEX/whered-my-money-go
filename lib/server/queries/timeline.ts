@@ -39,6 +39,7 @@ import {
   toRecordable,
   toTimelineSchedule,
 } from '@/lib/server/mappers/timeline';
+import { logger, newRequestId } from '@/lib/server/logger';
 import { listAccounts } from '@/lib/server/queries/accounts';
 import { ratesFor } from '@/lib/server/queries/exchange-rates';
 import { getProfile } from '@/lib/server/queries/profile';
@@ -179,22 +180,34 @@ export async function getTimeline(
  * nothing recorded (M8-F06), the most recent first. In their own currencies:
  * no balance counts them, so nothing is converted. The same function as the
  * timeline's, over the days before today, so which accounts and rules count
- * cannot differ. Empty without a profile; throws on an infrastructure failure.
+ * cannot differ.
+ *
+ * Null when they cannot be read: no figure depends on them, so a failure here
+ * must not take the forecast down. Empty without a profile.
  */
 export async function getUnrecorded(): Promise<
-  readonly RecordableOccurrence[]
+  readonly RecordableOccurrence[] | null
 > {
   const profile = await getProfile();
   if (!profile) return [];
   const today = toCalendarDate(todayIn(profile.timezone), 'today');
-  const supabase = await createServerSupabaseClient();
-  const { data, error } = await supabase.rpc('timeline_schedule', {
-    p_today: addDays(today, -UNRECORDED_DAYS),
-    p_until: addDays(today, -1),
-  });
-  if (error) throw new Error(`unrecorded bills read failed: ${error.code}`);
-  const { rules, payments } = toTimelineSchedule(data);
-  return unrecordedOccurrences(rules, payments, today).map(({ rule, date }) =>
-    toRecordable(rule, date),
-  );
+  try {
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase.rpc('timeline_schedule', {
+      p_today: addDays(today, -UNRECORDED_DAYS),
+      p_until: addDays(today, -1),
+    });
+    if (error) throw new Error(error.code);
+    const { rules, payments } = toTimelineSchedule(data);
+    return unrecordedOccurrences(rules, payments, today).map(({ rule, date }) =>
+      toRecordable(rule, date),
+    );
+  } catch {
+    logger.error('timeline.unrecorded_failed', {
+      requestId: newRequestId(),
+      route: '/timeline',
+      errorMessage: 'unrecorded bills read failed',
+    });
+    return null;
+  }
 }

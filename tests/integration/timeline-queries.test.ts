@@ -597,7 +597,7 @@ describe('getTimeline', () => {
       });
 
       expect(
-        (await getUnrecorded()).map((o) => [o.label, o.occurrenceOn]),
+        (await getUnrecorded())?.map((o) => [o.label, o.occurrenceOn]),
       ).toEqual([
         ['Yesterday', ahead(-1)],
         ['Ended since', ahead(-3)],
@@ -744,6 +744,17 @@ describe('getTimeline', () => {
         [64_041, 'PHP'],
       ]);
       expect(result.openingBalanceMinor).toBe(640_407);
+      // What is paid is the rule's own amount, never the converted one.
+      const view = await getTimeline(7);
+      expect(
+        Object.values(view?.recordable ?? {}).map((o) => [
+          o.amountMinor,
+          o.currency,
+        ]),
+      ).toEqual([
+        [1_000, 'USD'],
+        [1_000, 'USD'],
+      ]);
       expect(convertedAt).toBe(rateDate);
       expect((await read(30)).events.map((e) => e.amountMinor)).toContain(
         128_081,

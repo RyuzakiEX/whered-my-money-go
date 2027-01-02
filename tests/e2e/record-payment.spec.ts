@@ -99,6 +99,16 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(rent(stale)).toBeVisible();
 
     // By keyboard, from the timeline.
+    // The longest name first: the sheet must still fit.
+    await page.getByRole('button', { name: /^Record payment: W/ }).click();
+    await expect(page.getByRole('dialog')).toContainText(LONG);
+    expect(
+      await page
+        .getByRole('dialog')
+        .evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
     await rent(page).focus();
     await page.keyboard.press('Enter');
     const sheet = page.getByRole('dialog', { name: 'Record payment' });
@@ -130,6 +140,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await stale.keyboard.press('Enter');
     await expect(ask).toBeHidden();
     await expect(again).toBeVisible();
+    await expect(send).toBeFocused();
     await expect(stale.getByTestId('timeline-today')).toContainText(
       '₱85,000.00',
     );

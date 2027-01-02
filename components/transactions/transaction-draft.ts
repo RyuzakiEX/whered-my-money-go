@@ -172,7 +172,11 @@ export function checkDraft(
   return { ok: false, errors: errorsFrom(draft.kind, result.error.issues) };
 }
 
-/** A recurring bill or income as a payment to record: today, all its own. */
+/**
+ * A recurring bill or income as a payment to record: today, all its own. Its
+ * account can be missing from `accounts`, which the layout read earlier. Then
+ * none is picked, because any other would take the money from the wrong place.
+ */
 export function draftFromOccurrence(
   occurrence: RecordableOccurrence,
   accounts: readonly FormAccount[],
@@ -180,6 +184,9 @@ export function draftFromOccurrence(
 ): TransactionDraft {
   return {
     ...emptyDraft(occurrence.type, accounts, occurrence.accountId, today),
+    accountId: accounts.some((a) => a.id === occurrence.accountId)
+      ? occurrence.accountId
+      : '',
     amount: formatMinorForInput(occurrence.amountMinor, occurrence.currency),
     description: occurrence.description ?? '',
   };

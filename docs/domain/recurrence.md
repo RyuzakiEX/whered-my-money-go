@@ -593,7 +593,9 @@ subtracts it, so until it is recorded the balance reads high by that amount.
 ([M8-F06](../../tasks/backlog/m8-money-timeline.md#tasks)): the unpaid
 occurrences of `[today - 31, today - 1]`, the most recent first, by the same
 expansion and dedupe. The timeline page shows them as **not recorded yet**, each
-with a way to record it, and no balance moves until the user does. Paused rules
+with a way to record it, and no balance moves until the user does. One the user
+added by hand has no link to its rule, so it is listed too, and the page says
+not to record it again. Paused rules
 are left out, and so are rules on accounts left out of Safe to Spend.
 
 ## Edge cases

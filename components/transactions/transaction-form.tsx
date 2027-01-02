@@ -43,6 +43,9 @@ const KINDS: readonly { value: TransactionKind; label: string }[] = [
 /** The id of a field's input: prefixed, so no other form on the page collides. */
 export const fieldId = (field: DraftField) => `tx-${field}`;
 
+/** The submit button, for focus to land on. */
+export const SUBMIT_ID = 'tx-submit';
+
 function describedBy(...ids: (string | false | undefined)[]) {
   return ids.filter(Boolean).join(' ') || undefined;
 }
@@ -129,6 +132,9 @@ export function TransactionForm({
             set(field, e.target.value);
           }}
         >
+          {draft[field] === '' ? (
+            <option value="">Pick an account</option>
+          ) : null}
           {accounts.map((account) => (
             <option key={account.id} value={account.id}>
               {account.name} ({account.currency})
@@ -307,6 +313,7 @@ export function TransactionForm({
           Cancel
         </Button>
         <Button
+          id={SUBMIT_ID}
           type="submit"
           className="h-11"
           disabled={pending}

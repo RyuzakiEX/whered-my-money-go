@@ -587,6 +587,27 @@ describe('recording a payment (M8-F06)', () => {
     expect(screen.getAllByTestId('unrecorded')).toHaveLength(5);
   });
 
+  it('lists them whatever the filters are', async () => {
+    getUnrecorded.mockResolvedValue([due('Gym', '2026-09-05')]);
+    await show({ direction: 'in', horizon: '7' });
+    expect(screen.getAllByTestId('unrecorded')).toHaveLength(1);
+  });
+
+  it('warns that one added by hand would count twice', async () => {
+    getUnrecorded.mockResolvedValue([due('Gym', '2026-09-05')]);
+    await show();
+    expect(
+      screen.getByRole('region', { name: 'Not recorded yet' }).textContent,
+    ).toMatch(/already added it as a transaction, leave it/);
+  });
+
+  it('says so when they cannot be read, and keeps the forecast', async () => {
+    getUnrecorded.mockResolvedValue(null);
+    const { container } = await show();
+    expect(container.textContent).toContain('We couldn’t check for bills');
+    expect(events()).toHaveLength(5);
+  });
+
   it('says nothing when there are none', async () => {
     await show();
     expect(screen.queryByText('Not recorded yet')).toBeNull();

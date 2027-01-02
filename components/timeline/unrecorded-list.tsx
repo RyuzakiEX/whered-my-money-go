@@ -17,8 +17,17 @@ const SHOWN = 3;
 export function UnrecordedList({
   items,
 }: {
-  items: readonly RecordableOccurrence[];
+  /** Null when they could not be read: not the same as none. */
+  items: readonly RecordableOccurrence[] | null;
 }) {
+  if (items === null) {
+    return (
+      <p role="note" className="text-sm text-muted-foreground">
+        We couldn’t check for bills you haven’t recorded yet. The forecast is
+        fine; refresh to try again.
+      </p>
+    );
+  }
   if (items.length === 0) return null;
   const rest = items.slice(SHOWN);
   return (
@@ -30,8 +39,9 @@ export function UnrecordedList({
         Not recorded yet
       </h2>
       <p className="text-sm text-muted-foreground">
-        These were due in the last 31 days. If one happened, record it: your
-        balances don’t count it until you do.
+        These were due in the last 31 days, with no payment recorded from here.
+        If one happened, record it. If you already added it as a transaction,
+        leave it, or it will count twice.
       </p>
       <Items items={items.slice(0, SHOWN)} />
       {rest.length > 0 ? (
