@@ -104,16 +104,16 @@ function Ahead({ result }: { result: TimelineResult }) {
       ) : (
         <Nothing truncated={truncated} short={shortfallDate !== null} />
       )}
+      {more > 0 ? (
+        <p className="text-sm text-muted-foreground">
+          And {more} more on the timeline.
+        </p>
+      ) : null}
       {truncated && lastDay ? (
-        // A cut list knows neither how many more there are nor how low the
-        // balance goes after it.
+        // How low the balance goes after a cut list is not known.
         <p className="text-sm text-muted-foreground">
           There’s a lot coming up, so only the days up to{' '}
           {formatCalendarDate(lastDay.date)} are counted.
-        </p>
-      ) : more > 0 ? (
-        <p className="text-sm text-muted-foreground">
-          And {more} more on the timeline.
         </p>
       ) : null}
     </>

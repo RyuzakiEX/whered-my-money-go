@@ -730,12 +730,12 @@ describe('the upcoming expenses widget (M8-F05)', () => {
     expect(text).toContain('And 2 more on the timeline.');
   });
 
-  it('gives no count for a cut list', async () => {
+  it('says both how many more it knows of and where a cut list ends', async () => {
     const text = await ready(seven({ maxEvents: 6 }));
     expect(text).toContain(
       'only the days up to Tue, Sep 15, 2026 are counted.',
     );
-    expect(text).not.toContain('And 1 more');
+    expect(text).toContain('And 1 more on the timeline.');
   });
 
   it('says a shortfall is coming, when and by how much, before the list', async () => {
