@@ -606,6 +606,8 @@ describe('recording a payment (M8-F06)', () => {
     const { container } = await show();
     expect(container.textContent).toContain('We couldn’t check for bills');
     expect(events()).toHaveLength(5);
+    // It also shows beside "Figures unavailable": it vouches for nothing.
+    expect(container.textContent).not.toContain('forecast is');
   });
 
   it('says nothing when there are none', async () => {

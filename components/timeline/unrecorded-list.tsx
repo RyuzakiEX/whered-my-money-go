@@ -23,8 +23,8 @@ export function UnrecordedList({
   if (items === null) {
     return (
       <p role="note" className="text-sm text-muted-foreground">
-        We couldn’t check for bills you haven’t recorded yet. The forecast is
-        fine; refresh to try again.
+        We couldn’t check for bills you haven’t recorded yet. Refresh to try
+        again.
       </p>
     );
   }
