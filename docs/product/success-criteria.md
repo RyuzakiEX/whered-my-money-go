@@ -106,9 +106,9 @@ Spec §10.
 - [x] Filters by account, category, and direction, reflected in the URL
 - [x] A filtered projection is **labelled as filtered**
 - [x] Dashboard widget shows the next few commitments, linking to the timeline
-- [ ] A bill paid early appears **once**, not twice. True when it is recorded
-      from the bill; one typed into the ordinary add sheet has no link to its
-      rule, so it is still projected
+- [ ] A bill paid early appears **once**, not twice, when it is recorded from
+      the bill or linked to it. Recording works; one typed into the ordinary add
+      sheet cannot be linked yet, so it is still projected (M8-B12, M8-F07)
 
 **Reachable in:** one click, plus a dashboard widget.
 
