@@ -167,3 +167,114 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(page.getByText('Rent paid')).toBeVisible();
   });
 }
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`a template starts one, and every mention of it leads back, ${colorScheme} at 360px`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.emulateMedia({ colorScheme });
+    const { client, userId } = await signInWithClient(
+      context,
+      baseURL ?? 'http://localhost:3000',
+    );
+    const { data: account, error } = await client
+      .from('accounts')
+      .insert({
+        user_id: userId,
+        currency: 'PHP',
+        name: 'Wallet',
+        type: 'cash',
+        opening_balance_minor: 1_000_000,
+      })
+      .select('id')
+      .single<{ id: string }>();
+    if (error) throw new Error(error.message);
+    // Enough others, due sooner or as soon, that the row linked to is off
+    // screen until the link scrolls to it.
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Manila',
+    }).format(new Date());
+    const { error: others } = await client
+      .from('recurring_transactions')
+      .insert(
+        Array.from({ length: 6 }, (_, i) => ({
+          user_id: userId,
+          account_id: account.id,
+          type: 'expense',
+          amount_minor: 100,
+          currency: 'PHP',
+          description: `Bill ${String(i)}`,
+          frequency: 'yearly',
+          start_on: today,
+        })),
+      );
+    if (others) throw new Error(others.message);
+
+    // By keyboard: a template, then only the amount is left to type.
+    await page.goto('/settings/recurring');
+    await page.getByRole('button', { name: 'Add recurring' }).focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Rent', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog.getByLabel(/^Name/)).toHaveValue('Rent');
+    await expect(
+      dialog.getByLabel('Category').locator('option:checked'),
+    ).toHaveText('Housing');
+    await expectNoAxeViolations(page);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await dialog.getByLabel('Amount').focus();
+    await page.keyboard.type('15,000');
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeHidden();
+
+    const marked = page.locator('main li[aria-current]');
+    const arrives = async () => {
+      await expect(page).toHaveURL(/\/settings\/recurring#recurring-/);
+      await expect(marked).toHaveCount(1);
+      await expect(marked.getByRole('heading')).toHaveText('Rent');
+      await expect(marked).toBeInViewport();
+    };
+
+    // The timeline's row, then the shortfall it causes. 60 days always hold
+    // two of them, so the day this runs does not matter.
+    await page.goto('/timeline?horizon=60');
+    await page
+      .getByTestId('timeline-event')
+      .getByRole('link', { name: 'Rent' })
+      .first()
+      .click();
+    await arrives();
+    await expectNoAxeViolations(page);
+    await page.goto('/timeline');
+    await page
+      .getByRole('region', { name: /set to go below zero/ })
+      .getByRole('link', { name: 'Rent' })
+      .click();
+    await arrives();
+
+    // Safe to Spend's breakdown.
+    await page.goto('/dashboard');
+    await page.getByRole('button', { name: 'See how it’s worked out' }).click();
+    await dialog.getByRole('button', { name: /Upcoming expenses/ }).click();
+    await dialog.getByRole('link', { name: /Rent/ }).click();
+    await arrives();
+
+    // Deleting the account says what goes with it, on both its pages.
+    for (const path of ['/accounts', `/accounts/${account.id}`]) {
+      await page.goto(path);
+      await page.getByRole('button', { name: 'Actions for Wallet' }).click();
+      await page.getByRole('menuitem', { name: 'Delete' }).click();
+      const confirm = page.getByRole('alertdialog', { name: 'Delete Wallet?' });
+      await expect(confirm).toContainText(
+        '7 recurring transactions on this account will be deleted too.',
+      );
+      await expectNoAxeViolations(page);
+      await confirm.getByRole('button', { name: 'Keep it' }).click();
+      await expect(confirm).toBeHidden();
+    }
+  });
+}

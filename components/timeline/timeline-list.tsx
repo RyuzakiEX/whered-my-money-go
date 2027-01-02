@@ -17,7 +17,7 @@ import type {
 } from '@/lib/core/timeline';
 import { formatCalendarDate } from '@/lib/utils/format-date';
 import { formatMoney } from '@/lib/utils/format-money';
-import { timelineEventAnchor, transactionHref } from '@/lib/utils/source-links';
+import { timelineEventHref } from '@/lib/utils/source-links';
 
 type Currency = TimelineResult['currency'];
 
@@ -107,25 +107,17 @@ function Event({
   const income = event.direction === 'in';
   return (
     <li
-      id={timelineEventAnchor(event.sourceId)}
       data-testid="timeline-event"
-      className="flex scroll-mt-20 flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2"
+      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2"
     >
       <div className="flex max-w-full min-w-0 flex-col">
         <span data-testid="event-label" className="font-medium break-words">
-          {event.sourceKind === 'scheduled' ? (
-            <Link
-              href={transactionHref(event.sourceId, event.date)}
-              className="inline-flex min-h-11 max-w-full items-center underline underline-offset-4"
-            >
-              <span className="min-w-0 break-words">{event.label}</span>
-            </Link>
-          ) : (
-            // M8-F04 gives rules a page, and this a link to it.
-            <span className="inline-flex min-h-11 max-w-full items-center">
-              <span className="min-w-0 break-words">{event.label}</span>
-            </span>
-          )}
+          <Link
+            href={timelineEventHref(event)}
+            className="inline-flex min-h-11 max-w-full items-center underline underline-offset-4"
+          >
+            <span className="min-w-0 break-words">{event.label}</span>
+          </Link>
         </span>
         {event.sourceKind === 'recurring' ? (
           <span className="inline-flex items-center gap-1 self-start rounded-full border px-2 py-0.5 text-sm text-muted-foreground">

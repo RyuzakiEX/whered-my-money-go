@@ -335,6 +335,163 @@ describe('adding one', () => {
   );
 });
 
+describe('a template', () => {
+  const tap = (name: string) =>
+    userEvent.click(
+      within(
+        screen.getByRole('group', { name: 'Start from a common one' }),
+      ).getByRole('button', { name }),
+    );
+  const category = (id: string, name: string, type: 'income' | 'expense') => ({
+    id,
+    name,
+    type,
+  });
+
+  it.each([
+    ['Salary', 'income', 'monthly', 'salary'],
+    ['Rent', 'expense', 'monthly', 'housing'],
+    ['Internet', 'expense', 'monthly', 'bills'],
+    ['Netflix', 'expense', 'monthly', 'subscriptions'],
+    ['Insurance', 'expense', 'yearly', 'bills'],
+  ])('%s fills in what is typical', async (name, type, frequency, id) => {
+    reads.listCategories.mockResolvedValue([
+      // Another type under the same name is not the one meant.
+      category('wrong', 'Salary', 'expense'),
+      category('wrong', 'Bills', 'income'),
+      category('salary', 'Salary', 'income'),
+      category('housing', 'Housing', 'expense'),
+      category('bills', 'Bills', 'expense'),
+      category('subscriptions', 'Subscriptions', 'expense'),
+    ]);
+    await show();
+    await click('Add recurring');
+    await tap(name);
+    expect(field(/^Name/).value).toBe(name);
+    expect(field('Repeats').value).toBe(frequency);
+    expect(field('Category').value).toBe(id);
+    expect(
+      screen.getByRole<HTMLInputElement>('radio', {
+        name: type === 'income' ? 'Income' : 'Expense',
+      }).checked,
+    ).toBe(true);
+    expect(screen.getByRole('status').textContent).toContain(
+      `${name} filled in`,
+    );
+    expect(actions.create).not.toHaveBeenCalled();
+  });
+
+  it('keeps the amount, account and dates, and replaces the last one', async () => {
+    const user = userEvent.setup();
+    await show();
+    await click('Add recurring');
+    await user.type(field('Amount'), '35,000');
+    await user.selectOptions(field('Account'), DOLLARS);
+    await user.clear(field('Starts on'));
+    await user.type(field('Starts on'), '2027-02-15');
+    await user.type(field(/Ends on/), '2028-02-15');
+    await tap('Insurance');
+    await tap('Rent');
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Add recurring',
+      }),
+    );
+    expect(actions.create).toHaveBeenCalledWith({
+      type: 'expense',
+      amount: '35,000',
+      accountId: DOLLARS,
+      currency: 'USD',
+      categoryId: HOUSING,
+      description: 'Rent',
+      frequency: 'monthly',
+      startOn: '2027-02-15',
+      endOn: '2028-02-15',
+    });
+  });
+
+  it('leaves it uncategorised when that category is gone', async () => {
+    await show();
+    await click('Add recurring');
+    await tap('Rent');
+    expect(field('Category').value).toBe(HOUSING);
+    await tap('Netflix');
+    expect(field('Category').value).toBe('');
+  });
+
+  it('clears the errors shown before it', async () => {
+    await show();
+    await click('Add recurring');
+    await userEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Add recurring',
+      }),
+    );
+    expect(field('Amount').getAttribute('aria-invalid')).toBe('true');
+    await tap('Rent');
+    expect(field('Amount').getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('cannot be chosen while a save is in flight', async () => {
+    const { promise, answer } = held();
+    actions.create.mockReturnValue(promise);
+    await show();
+    await click('Add recurring');
+    await tap('Rent');
+    await userEvent.type(field('Amount'), '100');
+    await userEvent.click(dialogButton('Add recurring'));
+    expect(actions.create).toHaveBeenCalledTimes(1);
+    const templates = within(
+      screen.getByRole('group', { name: 'Start from a common one' }),
+    ).getAllByRole<HTMLButtonElement>('button');
+    expect(templates.map((button) => button.disabled)).toEqual(
+      Array(5).fill(true),
+    );
+    answer({ ok: true });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+  });
+
+  it('is not offered when editing', async () => {
+    await show();
+    await click('Edit Rent');
+    expect(screen.queryByText('Start from a common one')).toBeNull();
+  });
+});
+
+describe('a link to one', () => {
+  // jsdom has no layout, so it does not implement this.
+  const scrolledTo = vi.fn();
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolledTo(this.id);
+    };
+  });
+  afterEach(() => {
+    window.location.hash = '';
+  });
+
+  it('marks and scrolls to it, and only it, following the URL', async () => {
+    const other = '00000000-0000-4000-8000-0000000000a2';
+    list(item(), item({ label: 'Gym', rule: { id: other } }));
+    window.location.hash = `#recurring-${other}`;
+    await show();
+    expect(row('Gym').id).toBe(`recurring-${other}`);
+    expect(row('Gym').getAttribute('aria-current')).toBe('true');
+    expect(row('Rent').getAttribute('aria-current')).toBeNull();
+    window.location.hash = `#recurring-${RULE}`;
+    await waitFor(() => {
+      expect(row('Rent').getAttribute('aria-current')).toBe('true');
+    });
+    expect(row('Gym').getAttribute('aria-current')).toBeNull();
+    expect(scrolledTo.mock.calls).toEqual([
+      [`recurring-${other}`],
+      [`recurring-${RULE}`],
+    ]);
+  });
+});
+
 describe('editing one', () => {
   it('starts from the rule and saves with its id', async () => {
     const user = userEvent.setup();
@@ -440,6 +597,13 @@ describe('pause, resume and delete', () => {
       /couldn't confirm/,
     );
     expect(refresh).toHaveBeenCalled();
+    // The message shows a moment before the buttons work again.
+    await waitFor(() => {
+      expect(
+        screen.getByRole<HTMLButtonElement>('button', { name: 'Keep it' })
+          .disabled,
+      ).toBe(false);
+    });
     await click('Keep it');
     await waitFor(() => {
       expect(document.activeElement?.getAttribute('aria-label')).toBe(
@@ -603,7 +767,9 @@ describe('errors from the server', () => {
       ok: false,
       fields: { currency: ['Not that currency.'] },
     });
-    await user.click(dialogButton('Save changes'));
+    await user.click(
+      await screen.findByRole('button', { name: 'Save changes' }),
+    );
     const summary = await screen.findByText('Not that currency.');
     expect(summary.getAttribute('role')).toBe('alert');
     expect(summary.id).toBe('');

@@ -53,6 +53,7 @@ describe('AccountActionsMenu', () => {
     render(
       <AccountActionsMenu
         accountName="GCash"
+        recurringCount={0}
         onArchive={vi.fn()}
         deleteAction={vi.fn()}
       />,
@@ -70,6 +71,7 @@ describe('AccountActionsMenu', () => {
         <div data-testid="card" className="relative z-10">
           <AccountActionsMenu
             accountName="GCash"
+            recurringCount={0}
             onArchive={vi.fn()}
             deleteAction={vi.fn()}
           />
@@ -82,7 +84,13 @@ describe('AccountActionsMenu', () => {
   });
 
   it('offers only Delete for an archived account', async () => {
-    render(<AccountActionsMenu accountName="Old" deleteAction={vi.fn()} />);
+    render(
+      <AccountActionsMenu
+        accountName="Old"
+        recurringCount={0}
+        deleteAction={vi.fn()}
+      />,
+    );
     await openMenu('Old');
     expect(
       screen.getAllByRole('menuitem').map((item) => item.textContent),
@@ -94,6 +102,7 @@ describe('AccountActionsMenu', () => {
     render(
       <AccountActionsMenu
         accountName="GCash"
+        recurringCount={0}
         onArchive={onArchive}
         deleteAction={vi.fn()}
       />,
@@ -107,10 +116,12 @@ describe('AccountActionsMenu', () => {
   describe('delete confirmation', () => {
     async function openDelete(
       deleteAction: () => Promise<AccountActionResult>,
+      recurringCount = 0,
     ) {
       render(
         <AccountActionsMenu
           accountName="GCash"
+          recurringCount={recurringCount}
           onArchive={vi.fn()}
           deleteAction={deleteAction}
         />,
@@ -119,6 +130,22 @@ describe('AccountActionsMenu', () => {
       await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
       return screen.getByRole('alertdialog', { name: 'Delete GCash?' });
     }
+
+    it.each([
+      [1, '1 recurring transaction on this account will be deleted too.'],
+      [2, '2 recurring transactions on this account will be deleted too.'],
+    ])('says that %i recurring go with it', async (count, words) => {
+      const dialog = await openDelete(vi.fn(), count);
+      expect(dialog.textContent).toContain(
+        `It can't be undone. ${words} If you might`,
+      );
+    });
+
+    it('with none, does not mention recurring transactions', async () => {
+      const dialog = await openDelete(vi.fn());
+      expect(dialog.textContent).toContain("can't be undone. If you might");
+      expect(dialog.textContent).not.toContain('recurring');
+    });
 
     it('names the account, says it is irreversible, and focuses Cancel', async () => {
       const dialog = await openDelete(vi.fn());
@@ -209,6 +236,7 @@ describe('AccountActionsMenu', () => {
       render(
         <AccountActionsMenu
           accountName="GCash"
+          recurringCount={0}
           onArchive={vi.fn()}
           deleteAction={() => Promise.resolve({ ok: true })}
           onDeleted={onDeleted}
@@ -263,6 +291,7 @@ describe('ActiveAccountList', () => {
     );
     render(
       <ActiveAccountList
+        recurringCounts={new Map()}
         accounts={accounts}
         total={<p data-testid="total">₱1,500.00</p>}
         archiveAction={archiveAction}

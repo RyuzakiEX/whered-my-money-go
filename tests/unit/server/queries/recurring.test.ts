@@ -9,6 +9,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const getProfile = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/server/queries/profile', () => ({ getProfile }));
 vi.mock('@/lib/utils/today', () => ({ todayIn: () => '2027-01-15' }));
+const sessionUserId = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/server/auth/session', () => ({ sessionUserId }));
 const query = vi.hoisted(() => ({
   from: vi.fn(),
   select: vi.fn(),
@@ -19,7 +21,8 @@ vi.mock('@/lib/server/supabase/server', () => ({
   createServerSupabaseClient: () => Promise.resolve({ from: query.from }),
 }));
 
-const { listRecurring } = await import('@/lib/server/queries/recurring');
+const { countRecurringByAccount, listRecurring } =
+  await import('@/lib/server/queries/recurring');
 
 const row = (over: Record<string, unknown> = {}) => ({
   id: 'r-1',
@@ -185,6 +188,34 @@ describe('listRecurring', () => {
   it('is null without a profile', async () => {
     getProfile.mockResolvedValue(null);
     expect(await listRecurring()).toBeNull();
+    expect(query.from).not.toHaveBeenCalled();
+  });
+});
+
+describe('countRecurringByAccount', () => {
+  it('counts the session user’s rules by account', async () => {
+    sessionUserId.mockResolvedValue('u-1');
+    query.eq.mockResolvedValue({
+      data: [{ account_id: 'a' }, { account_id: 'b' }, { account_id: 'a' }],
+      error: null,
+    });
+    expect([...(await countRecurringByAccount())]).toEqual([
+      ['a', 2],
+      ['b', 1],
+    ]);
+    expect(query.from).toHaveBeenCalledWith('recurring_transactions');
+    expect(query.eq).toHaveBeenCalledWith('user_id', 'u-1');
+  });
+
+  it('throws on a failed read rather than saying none', async () => {
+    sessionUserId.mockResolvedValue('u-1');
+    query.eq.mockResolvedValue({ data: null, error: { code: '57014' } });
+    await expect(countRecurringByAccount()).rejects.toThrow('57014');
+  });
+
+  it('asks for nothing without a session', async () => {
+    sessionUserId.mockResolvedValue(null);
+    expect((await countRecurringByAccount()).size).toBe(0);
     expect(query.from).not.toHaveBeenCalled();
   });
 });

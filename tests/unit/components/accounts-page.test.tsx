@@ -1,5 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import {
+  cleanup,
+  render,
+  screen,
+  within,
+  waitFor,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Static, not imported inside a test: a cold import of the page and its
@@ -41,6 +48,10 @@ vi.mock('@/lib/server/queries/accounts', () => ({
   listAccounts: (options?: { includeArchived?: boolean }) =>
     listAccounts(options),
 }));
+const countRecurringByAccount = vi.fn<() => Promise<Map<string, number>>>();
+vi.mock('@/lib/server/queries/recurring', () => ({
+  countRecurringByAccount: () => countRecurringByAccount(),
+}));
 vi.mock('@/lib/server/actions/accounts', () => ({ restoreAccount: vi.fn() }));
 // The stored rates, or none yet. ratesFor keeps its real contract: rates only
 // when some account is in another currency, so `rateReads` counts round trips.
@@ -67,6 +78,7 @@ afterEach(cleanup);
 beforeEach(() => {
   profile.current = { currency: 'PHP' };
   listAccounts.mockReset();
+  countRecurringByAccount.mockResolvedValue(new Map());
   stored.current = RATES;
   rateReads = 0;
 });
@@ -260,6 +272,40 @@ describe('accounts list (M2-F01)', () => {
         'All your accounts are set aside, so none count as spendable.',
       ),
     ).toBeTruthy();
+  });
+
+  it('says how many recurring a delete takes, for each account', async () => {
+    const mine = account({ name: 'Wallet' });
+    const old = account({
+      name: 'Old',
+      archivedAt: '2026-11-01T01:00:00Z',
+    });
+    const none = account({ name: 'Empty' });
+    listAccounts.mockResolvedValue([mine, old, none]);
+    countRecurringByAccount.mockResolvedValue(
+      new Map([
+        [mine.id, 2],
+        [old.id, 1],
+      ]),
+    );
+    await renderPage({ archived: '1' });
+    const asked = async (name: string) => {
+      screen.getByRole('button', { name: `Actions for ${name}` }).focus();
+      await userEvent.keyboard('{Enter}');
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+      const text = screen.getByRole('alertdialog').textContent;
+      await userEvent.click(screen.getByRole('button', { name: 'Keep it' }));
+      // Focus goes back a frame later: opening the next one waits for it.
+      await waitFor(() => {
+        expect(document.activeElement).toBe(
+          screen.getByRole('button', { name: `Actions for ${name}` }),
+        );
+      });
+      return text;
+    };
+    expect(await asked('Wallet')).toContain('2 recurring transactions on');
+    expect(await asked('Old')).toContain('1 recurring transaction on');
+    expect(await asked('Empty')).not.toContain('recurring');
   });
 
   describe('archived accounts', () => {

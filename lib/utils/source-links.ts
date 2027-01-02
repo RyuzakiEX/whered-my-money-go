@@ -17,9 +17,29 @@ export function transactionHref(id: string, date: string): string {
   return `/transactions${filtersToSearch({ range: 'custom', from: date, to: date })}#${transactionAnchor(id)}`;
 }
 
-/** The element id of an event's row on the timeline. */
-export function timelineEventAnchor(sourceId: string): string {
-  return `event-${sourceId}`;
+/** The element id of a rule's row in Settings > Recurring. */
+export function recurringAnchor(ruleId: string): string {
+  return `recurring-${ruleId}`;
+}
+
+/** A rule's row: the list has every one, paused and finished included. */
+export function recurringHref(ruleId: string): string {
+  return `/settings/recurring#${recurringAnchor(ruleId)}`;
+}
+
+/** What an event on the timeline came from: a transaction, or a rule. */
+export function timelineEventHref(event: {
+  readonly sourceKind: 'scheduled' | 'recurring';
+  readonly sourceId: string;
+  readonly date: string;
+  readonly recurringTransactionId: string | null;
+}): string {
+  if (event.sourceKind === 'scheduled') {
+    return transactionHref(event.sourceId, event.date);
+  }
+  return event.recurringTransactionId
+    ? recurringHref(event.recurringTransactionId)
+    : '/settings/recurring';
 }
 
 /** A goal's card: `id` is on its heading (components/goals/goal-card.tsx). */

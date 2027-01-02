@@ -29,6 +29,7 @@ import {
 } from '@/lib/validation/recurring';
 
 import { OccurrencePreview } from './occurrence-preview';
+import { RECURRING_TEMPLATES, templateValues } from './recurring-templates';
 import {
   FREQUENCY_LABEL,
   RECURRING_UNCONFIRMED,
@@ -105,6 +106,8 @@ export function RecurringForm({
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState<Errors>({});
   const [message, setMessage] = useState<string | undefined>();
+  /** The template last chosen, to say what it did. */
+  const [filledIn, setFilledIn] = useState<string | undefined>();
   const [pending, startTransition] = useTransition();
   const router = useRouter();
   const editing = ruleId !== undefined;
@@ -193,6 +196,43 @@ export function RecurringForm({
   return (
     <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
       <ErrorSummary message={message} />
+
+      {editing ? null : (
+        <div
+          role="group"
+          aria-labelledby="recurring-templates"
+          className="flex flex-col gap-2"
+        >
+          <p id="recurring-templates" className="text-sm font-medium">
+            Start from a common one
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {RECURRING_TEMPLATES.map((template) => (
+              <Button
+                key={template.name}
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                disabled={pending}
+                onClick={() => {
+                  change(templateValues(template, categories));
+                  // What was wrong may not be any more.
+                  setErrors({});
+                  setMessage(undefined);
+                  setFilledIn(template.name);
+                }}
+              >
+                {template.name}
+              </Button>
+            ))}
+          </div>
+          <p role="status" className="text-sm text-muted-foreground">
+            {filledIn
+              ? `${filledIn} filled in. Add the amount, and check the dates.`
+              : 'It fills in everything but the amount, account and dates.'}
+          </p>
+        </div>
+      )}
 
       {scheduleLocked ? (
         <p

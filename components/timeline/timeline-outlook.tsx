@@ -8,14 +8,10 @@
 
 import Link from 'next/link';
 
-import {
-  paymentToReconsider,
-  type TimelineEvent,
-  type TimelineResult,
-} from '@/lib/core/timeline';
+import { paymentToReconsider, type TimelineResult } from '@/lib/core/timeline';
 import { formatCalendarDate } from '@/lib/utils/format-date';
 import { formatMoney } from '@/lib/utils/format-money';
-import { timelineEventAnchor, transactionHref } from '@/lib/utils/source-links';
+import { timelineEventHref } from '@/lib/utils/source-links';
 
 const LINK = 'font-medium break-words underline underline-offset-4';
 
@@ -23,15 +19,12 @@ export function TimelineOutlook({
   forecast,
   filtered,
   horizonDays,
-  unfilteredHref,
 }: {
   /** Unfiltered. */
   forecast: TimelineResult;
   /** Whether the list beside it is filtered. */
   filtered: boolean;
   horizonDays: number;
-  /** This horizon without a filter: where every event has a row. */
-  unfilteredHref: string;
 }) {
   // What the forecast can vouch for: a longer horizon may say otherwise, and a
   // cut list has only the days it shows.
@@ -65,7 +58,6 @@ export function TimelineOutlook({
         forecast={forecast}
         date={forecast.shortfallDate}
         span={span}
-        unfilteredHref={unfilteredHref}
       />
       {scope}
     </section>
@@ -76,13 +68,11 @@ function Shortfall({
   forecast,
   date,
   span,
-  unfilteredHref,
 }: {
   forecast: TimelineResult;
   date: string;
   /** Null for a cut list with no day left: nothing ahead is known. */
   span: string | null;
-  unfilteredHref: string;
 }) {
   const { currency, horizon, minProjectedBalanceMinor } = forecast;
   const already = forecast.openingBalanceMinor < 0;
@@ -122,7 +112,7 @@ function Shortfall({
       {payment ? (
         <p>
           The biggest payment {by} is{' '}
-          <Link href={paymentHref(payment, unfilteredHref)} className={LINK}>
+          <Link href={timelineEventHref(payment)} className={LINK}>
             {payment.label}
           </Link>
           , {formatMoney(payment.amountMinor, currency)} on{' '}
@@ -141,13 +131,6 @@ function Shortfall({
       )}
     </>
   );
-}
-
-/** Its own row, or for a recurring one its row here: M8-F04 adds a page. */
-function paymentHref(payment: TimelineEvent, unfilteredHref: string): string {
-  return payment.sourceKind === 'scheduled'
-    ? transactionHref(payment.sourceId, payment.date)
-    : `${unfilteredHref}#${timelineEventAnchor(payment.sourceId)}`;
 }
 
 function Covered({

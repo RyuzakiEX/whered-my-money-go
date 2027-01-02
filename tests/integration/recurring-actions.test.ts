@@ -47,7 +47,8 @@ const { createServerSupabaseClient } =
   await import('@/lib/server/supabase/server');
 const actions = await import('@/lib/server/actions/recurring');
 const { getTimeline } = await import('@/lib/server/queries/timeline');
-const { listRecurring } = await import('@/lib/server/queries/recurring');
+const { countRecurringByAccount, listRecurring } =
+  await import('@/lib/server/queries/recurring');
 const { tags } = await import('@/lib/server/cache/tags');
 const { RECURRING_MESSAGES } = await import('@/lib/validation/recurring');
 const { TRANSACTION_MESSAGES } = await import('@/lib/validation/transactions');
@@ -737,6 +738,47 @@ describe('listRecurring (M8-F04)', () => {
     expect((await listed()).items.map((i) => i.rule.id)).not.toContain(id);
     jar.clear();
     expect(await listRecurring()).toBeNull();
+    await signInAs(owner.email);
+  });
+});
+
+describe('countRecurringByAccount (M8-F04)', () => {
+  it('counts what a delete takes, paused and finished too, and only theirs', async () => {
+    const mine = await account(owner.id);
+    const empty = await account(owner.id);
+    const theirs = await account(other.id);
+    const rule = { accountId: mine, categoryId: null };
+    await created(rule);
+    await created({ ...rule, endOn: '2026-12-31' });
+    const paused = await created(rule);
+    await actions.pauseRecurring({ id: paused });
+    await must(
+      admin
+        .from('recurring_transactions')
+        .insert({
+          user_id: other.id,
+          account_id: theirs,
+          type: 'expense',
+          amount_minor: 100,
+          currency: 'PHP',
+          frequency: 'monthly',
+          start_on: '2027-01-31',
+        })
+        .select('id'),
+    );
+
+    const counts = await countRecurringByAccount();
+    expect(counts.get(mine)).toBe(3);
+    expect(counts.has(empty)).toBe(false);
+    expect(counts.has(theirs)).toBe(false);
+
+    // The number is a promise: deleting the account takes exactly those.
+    const before = await rulesOf(owner.id);
+    await must(admin.from('accounts').delete().eq('id', mine).select('id'));
+    expect(await rulesOf(owner.id)).toBe(before - 3);
+
+    jar.clear();
+    expect((await countRecurringByAccount()).size).toBe(0);
     await signInAs(owner.email);
   });
 });

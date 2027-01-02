@@ -1,13 +1,20 @@
+'use client';
+
+// Client boundary justification: reads the URL's #fragment, to mark, and
+// scroll to, the row a link from Safe to Spend or the timeline named.
+//
 // One recurring transaction in Settings > Recurring (M8-F04): what it is,
 // when it is next due, and, when the forecast leaves it out, why.
 
 import { PauseIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 
+import { useLinkedAnchor } from '@/components/links/use-linked-anchor';
 import { cn } from '@/components/ui/cn';
 import type { RecurringListItem } from '@/lib/core/types';
 import { formatCalendarDate } from '@/lib/utils/format-date';
 import { formatMoney } from '@/lib/utils/format-money';
+import { recurringAnchor } from '@/lib/utils/source-links';
 
 import { FREQUENCY_LABEL } from './recurring-values';
 
@@ -20,7 +27,15 @@ export function RecurringRow({
 }) {
   const { rule, label, account, category, nextUnpaidOn } = item;
   const income = rule.type === 'income';
-  const titleId = `recurring-${rule.id}-name`;
+  const anchor = recurringAnchor(rule.id);
+  const marked = useLinkedAnchor() === anchor;
+  const rowRef = useRef<HTMLLIElement>(null);
+  // The router looks for the #fragment while the loading skeleton is up, when
+  // this row is not there to scroll to.
+  useEffect(() => {
+    if (marked) rowRef.current?.scrollIntoView({ block: 'center' });
+  }, [marked]);
+  const titleId = `${anchor}-name`;
   const leftOut = account.archived
     ? `${account.name} is archived, so this isn’t in your forecast.`
     : account.excludeFromSafeToSpend
@@ -28,8 +43,14 @@ export function RecurringRow({
       : null;
   return (
     <li
+      ref={rowRef}
+      id={anchor}
       aria-labelledby={titleId}
-      className="flex flex-col gap-3 rounded-xl p-4 ring-1 ring-foreground/10"
+      aria-current={marked || undefined}
+      className={cn(
+        'flex flex-col gap-3 rounded-xl p-4',
+        marked ? 'bg-muted ring-2 ring-ring' : 'ring-1 ring-foreground/10',
+      )}
     >
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
         <h2 id={titleId} className="max-w-full min-w-0 font-medium break-words">
