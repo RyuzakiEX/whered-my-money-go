@@ -13,6 +13,7 @@ export {
   MAX_OCCURRENCES_PER_RULE,
   occurrenceAt,
 } from './expand';
+export { nextOccurrences, nextUnpaidOccurrence } from './next-dates';
 export {
   FREQUENCIES,
   type ExpansionResult,

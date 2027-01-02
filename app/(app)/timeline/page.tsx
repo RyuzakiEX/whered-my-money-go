@@ -70,6 +70,9 @@ export default async function TimelinePage({
           What’s coming in and going out over the next {params.horizon} days,
           and what each one leaves you with.
         </p>
+        <Link href="/settings/recurring" className={LINK}>
+          Manage recurring
+        </Link>
       </div>
       {view === 'unavailable' || whole === 'unavailable' ? (
         <Message title="Figures unavailable">

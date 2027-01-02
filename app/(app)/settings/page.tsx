@@ -31,6 +31,17 @@ export default function Page() {
               </span>
             </Link>
           </li>
+          <li>
+            <Link
+              href="/settings/recurring"
+              className="flex min-h-11 flex-col justify-center rounded-lg border p-4 hover:bg-accent"
+            >
+              <span className="font-medium">Recurring</span>
+              <span className="text-sm text-muted-foreground">
+                Salary, rent, subscriptions: what repeats, and when.
+              </span>
+            </Link>
+          </li>
         </ul>
       </nav>
     </div>
