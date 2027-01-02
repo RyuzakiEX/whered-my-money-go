@@ -239,11 +239,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(marked).toBeInViewport();
     };
 
-    // The timeline's row, then the shortfall it causes.
-    await page.goto('/timeline');
+    // The timeline's row, then the shortfall it causes. 60 days always hold
+    // two of them, so the day this runs does not matter.
+    await page.goto('/timeline?horizon=60');
     await page
       .getByTestId('timeline-event')
       .getByRole('link', { name: 'Rent' })
+      .first()
       .click();
     await arrives();
     await expectNoAxeViolations(page);
