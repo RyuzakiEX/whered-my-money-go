@@ -6,7 +6,13 @@ import type { TransactionRecreate } from '@/lib/core/types';
 
 export type TransactionSaveResult =
   | { ok: true }
-  | { ok: false; fields?: Record<string, string[]>; message?: string };
+  | {
+      ok: false;
+      fields?: Record<string, string[]>;
+      message?: string;
+      /** The bill has a payment; `message` names it and asks (M8-F06). */
+      duplicate?: true;
+    };
 
 /** A delete's answer (M3-F04): on success, what undoes it, when known. */
 export type TransactionRemoveResult =

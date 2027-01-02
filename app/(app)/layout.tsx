@@ -28,6 +28,7 @@ import {
   addTransaction,
   addTransfer,
   editTransaction,
+  recordPayment,
   removeTransaction,
   restoreTransaction,
 } from './transaction-actions';
@@ -83,6 +84,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       addTransaction={addTransaction}
       addTransfer={addTransfer}
       editTransaction={editTransaction}
+      recordPayment={recordPayment}
       removeTransaction={removeTransaction}
       restoreTransaction={restoreTransaction}
     >

@@ -101,6 +101,15 @@ vi.mock('@/lib/server/queries/upcoming-overview', () => ({
   getDashboardUpcoming: () => upcoming(),
 }));
 
+// M8-F06: the sheet lives in the (app) layout; the page only opens it.
+vi.mock(
+  '@/components/transactions/add-transaction-provider',
+  async (original) => ({
+    ...(await original<object>()),
+    useAddTransaction: () => ({ open: vi.fn(), record: vi.fn() }),
+  }),
+);
+
 // Recharts' ResponsiveContainer measures its parent; jsdom has no layout
 // and no ResizeObserver.
 vi.stubGlobal(
@@ -693,7 +702,12 @@ describe('the upcoming expenses widget (M8-F05)', () => {
     return plain(widget().textContent);
   }
   const ready = (i: TimelineInput, convertedAt: string | null = null) =>
-    show({ kind: 'ready', result: buildMoneyTimeline(i), convertedAt });
+    show({
+      kind: 'ready',
+      result: buildMoneyTimeline(i),
+      recordable: {},
+      convertedAt,
+    });
 
   it('lists what goes out with its date and amount, never income, and links on', async () => {
     const text = await ready(TIMELINE_FIXTURE_SPEC_S10);
@@ -784,10 +798,39 @@ describe('the upcoming expenses widget (M8-F05)', () => {
     upcoming.mockResolvedValueOnce({
       kind: 'ready',
       result: buildMoneyTimeline(TIMELINE_FIXTURE_SHORTFALL),
+      recordable: {},
       convertedAt: null,
     });
     render(await DashboardPage({ searchParams: Promise.resolve({}) }));
     expect(widget().textContent).toContain('set to go below zero');
+  });
+
+  it('offers to record a recurring payment, and not a one-off', async () => {
+    const [, rent, card] = TIMELINE_FIXTURE_SPEC_S10.events;
+    if (!rent || !card) throw new Error('fixture');
+    await show({
+      kind: 'ready',
+      result: buildMoneyTimeline(input([rent, card])),
+      recordable: {
+        [rent.sourceId]: {
+          ruleId: 'rule-rent',
+          occurrenceOn: rent.date,
+          label: 'Rent',
+          type: 'expense',
+          accountId: 'a-1',
+          amountMinor: 1_500_000,
+          currency: 'PHP',
+          categoryName: null,
+          description: null,
+        },
+      },
+      convertedAt: null,
+    });
+    expect(
+      within(widget())
+        .getAllByRole('button')
+        .map((b) => b.getAttribute('aria-label')),
+    ).toEqual(['Record payment: Rent, Sat, Sep 12, 2026']);
   });
 
   it('says at which rate an amount was converted', async () => {

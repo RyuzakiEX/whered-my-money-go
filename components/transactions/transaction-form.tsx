@@ -43,6 +43,9 @@ const KINDS: readonly { value: TransactionKind; label: string }[] = [
 /** The id of a field's input: prefixed, so no other form on the page collides. */
 export const fieldId = (field: DraftField) => `tx-${field}`;
 
+/** The submit button, for focus to land on. */
+export const SUBMIT_ID = 'tx-submit';
+
 function describedBy(...ids: (string | false | undefined)[]) {
   return ids.filter(Boolean).join(' ') || undefined;
 }
@@ -60,6 +63,7 @@ export function TransactionForm({
   onSubmit,
   onCancel,
   allowTransfer = true,
+  fixedType = false,
 }: {
   draft: TransactionDraft;
   onChange: (next: TransactionDraft) => void;
@@ -75,6 +79,8 @@ export function TransactionForm({
   onCancel: () => void;
   /** False when editing: a transfer leg is not edited (M3-B07). */
   allowTransfer?: boolean;
+  /** True when recording a recurring bill: its type and category are set. */
+  fixedType?: boolean;
 }) {
   const currency = draftCurrency(draft, accounts);
   const isTransfer = draft.kind === 'transfer';
@@ -126,6 +132,9 @@ export function TransactionForm({
             set(field, e.target.value);
           }}
         >
+          {draft[field] === '' ? (
+            <option value="">Pick an account</option>
+          ) : null}
           {accounts.map((account) => (
             <option key={account.id} value={account.id}>
               {account.name} ({account.currency})
@@ -141,40 +150,42 @@ export function TransactionForm({
     <form onSubmit={submit} noValidate className="flex flex-col gap-5">
       <ErrorSummary message={message} />
 
-      <fieldset className="flex flex-col gap-2">
-        <legend className="mb-2 text-sm font-medium">Type</legend>
-        <div
-          className={cn(
-            'grid gap-1 rounded-lg bg-muted p-1',
-            allowTransfer ? 'grid-cols-3' : 'grid-cols-2',
-          )}
-        >
-          {KINDS.filter((k) => allowTransfer || k.value !== 'transfer').map(
-            ({ value, label }) => (
-              <label
-                key={value}
-                className={cn(
-                  'flex min-h-11 cursor-pointer items-center justify-center rounded-md text-sm font-medium text-muted-foreground has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50',
-                  draft.kind === value &&
-                    'bg-background text-foreground shadow-sm',
-                )}
-              >
-                <input
-                  type="radio"
-                  name="tx-kind"
-                  value={value}
-                  className="sr-only"
-                  checked={draft.kind === value}
-                  onChange={() => {
-                    set('kind', value);
-                  }}
-                />
-                {label}
-              </label>
-            ),
-          )}
-        </div>
-      </fieldset>
+      {fixedType ? null : (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-2 text-sm font-medium">Type</legend>
+          <div
+            className={cn(
+              'grid gap-1 rounded-lg bg-muted p-1',
+              allowTransfer ? 'grid-cols-3' : 'grid-cols-2',
+            )}
+          >
+            {KINDS.filter((k) => allowTransfer || k.value !== 'transfer').map(
+              ({ value, label }) => (
+                <label
+                  key={value}
+                  className={cn(
+                    'flex min-h-11 cursor-pointer items-center justify-center rounded-md text-sm font-medium text-muted-foreground has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50',
+                    draft.kind === value &&
+                      'bg-background text-foreground shadow-sm',
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="tx-kind"
+                    value={value}
+                    className="sr-only"
+                    checked={draft.kind === value}
+                    onChange={() => {
+                      set('kind', value);
+                    }}
+                  />
+                  {label}
+                </label>
+              ),
+            )}
+          </div>
+        </fieldset>
+      )}
 
       <Field data-invalid={invalid('amount')}>
         <FieldLabel htmlFor={fieldId('amount')}>Amount</FieldLabel>
@@ -218,27 +229,29 @@ export function TransactionForm({
       ) : (
         <>
           {accountSelect('accountId', 'Account')}
-          <Field data-invalid={invalid('categoryId')}>
-            <FieldLabel htmlFor={fieldId('categoryId')}>Category</FieldLabel>
-            <select
-              id={fieldId('categoryId')}
-              className={SELECT_CLASSES}
-              value={draft.categoryId}
-              aria-invalid={invalid('categoryId')}
-              aria-describedby={errorId('categoryId')}
-              onChange={(e) => {
-                set('categoryId', e.target.value);
-              }}
-            >
-              <option value="">Uncategorised</option>
-              {pickable.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-            </select>
-            {error('categoryId')}
-          </Field>
+          {fixedType ? null : (
+            <Field data-invalid={invalid('categoryId')}>
+              <FieldLabel htmlFor={fieldId('categoryId')}>Category</FieldLabel>
+              <select
+                id={fieldId('categoryId')}
+                className={SELECT_CLASSES}
+                value={draft.categoryId}
+                aria-invalid={invalid('categoryId')}
+                aria-describedby={errorId('categoryId')}
+                onChange={(e) => {
+                  set('categoryId', e.target.value);
+                }}
+              >
+                <option value="">Uncategorised</option>
+                {pickable.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </select>
+              {error('categoryId')}
+            </Field>
+          )}
         </>
       )}
 
@@ -300,6 +313,7 @@ export function TransactionForm({
           Cancel
         </Button>
         <Button
+          id={SUBMIT_ID}
           type="submit"
           className="h-11"
           disabled={pending}

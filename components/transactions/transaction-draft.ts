@@ -6,7 +6,9 @@
 
 import { formatMinorForInput } from '@/lib/utils/format-money';
 import type { SupportedCurrency } from '@/lib/core/money/currency';
+import type { RecordableOccurrence } from '@/lib/core/recurrence';
 import type { CategoryType, TransactionListItem } from '@/lib/core/types';
+import { recordPaymentSchema } from '@/lib/validation/recurring';
 import {
   createTransactionSchema,
   updateTransactionSchema,
@@ -168,6 +170,53 @@ export function checkDraft(
         };
   }
   return { ok: false, errors: errorsFrom(draft.kind, result.error.issues) };
+}
+
+/**
+ * A recurring bill or income as a payment to record: today, all its own. Its
+ * account can be missing from `accounts`, which the layout read earlier. Then
+ * none is picked, because any other would take the money from the wrong place.
+ */
+export function draftFromOccurrence(
+  occurrence: RecordableOccurrence,
+  accounts: readonly FormAccount[],
+  today: string,
+): TransactionDraft {
+  return {
+    ...emptyDraft(occurrence.type, accounts, occurrence.accountId, today),
+    accountId: accounts.some((a) => a.id === occurrence.accountId)
+      ? occurrence.accountId
+      : '',
+    amount: formatMinorForInput(occurrence.amountMinor, occurrence.currency),
+    description: occurrence.description ?? '',
+  };
+}
+
+/**
+ * That draft checked by recordRecurringPayment's own schema (M8-B09). The
+ * type and category are not sent: the server takes them from the rule.
+ */
+export function checkPayment(
+  draft: TransactionDraft,
+  occurrence: RecordableOccurrence,
+  confirmDuplicate: boolean,
+):
+  | { ok: true; payload: Record<string, unknown> }
+  | { ok: false; errors: DraftErrors } {
+  const payload = {
+    ruleId: occurrence.ruleId,
+    occurrenceOn: occurrence.occurrenceOn,
+    accountId: draft.accountId,
+    amount: draft.amount,
+    currency: occurrence.currency,
+    occurredOn: draft.occurredOn,
+    description: draft.description.trim() === '' ? null : draft.description,
+    confirmDuplicate,
+  };
+  const result = recordPaymentSchema.safeParse(payload);
+  return result.success
+    ? { ok: true, payload }
+    : { ok: false, errors: errorsFrom(draft.kind, result.error.issues) };
 }
 
 /** Schema issues (or a server's field map) as one message per field. */

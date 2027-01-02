@@ -7,6 +7,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
+import { RecordPaymentButton } from '@/components/recurring/record-payment-button';
 import { ConvertedNote } from '@/components/money/converted-note';
 import {
   shortfallDetail,
@@ -15,6 +16,7 @@ import {
 import {
   upcomingPayments,
   type DashboardUpcoming,
+  type RecordableEvents,
   type TimelineResult,
 } from '@/lib/core/timeline';
 import { formatCalendarDate } from '@/lib/utils/format-date';
@@ -54,7 +56,7 @@ export function UpcomingWidget({ state }: { state: DashboardUpcoming }) {
       </div>
       {state.kind === 'ready' ? (
         <>
-          <Ahead result={state.result} />
+          <Ahead result={state.result} recordable={state.recordable} />
           {state.convertedAt ? (
             <ConvertedNote
               rateDate={state.convertedAt}
@@ -69,7 +71,13 @@ export function UpcomingWidget({ state }: { state: DashboardUpcoming }) {
   );
 }
 
-function Ahead({ result }: { result: TimelineResult }) {
+function Ahead({
+  result,
+  recordable,
+}: {
+  result: TimelineResult;
+  recordable: RecordableEvents;
+}) {
   const { currency, shortfallDate, truncated } = result;
   const lastDay = result.days.at(-1);
   const { shown, more } = upcomingPayments(result, UPCOMING_WIDGET_LIMIT);
@@ -86,20 +94,30 @@ function Ahead({ result }: { result: TimelineResult }) {
       ) : null}
       {shown.length > 0 ? (
         <ul aria-labelledby="upcoming-title" className="flex flex-col divide-y">
-          {shown.map((payment) => (
-            <li
-              key={payment.sourceId}
-              className="flex flex-wrap items-baseline justify-between gap-x-4 py-2"
-            >
-              <div className="flex max-w-full min-w-0 flex-col">
-                <span className="font-medium break-words">{payment.label}</span>
-                <span className="text-sm text-muted-foreground">
-                  {formatCalendarDate(payment.date)}
-                </span>
-              </div>
-              <Amount>{formatMoney(payment.amountMinor, currency)}</Amount>
-            </li>
-          ))}
+          {shown.map((payment) => {
+            const occurrence = recordable[payment.sourceId];
+            return (
+              <li
+                key={payment.sourceId}
+                className="flex flex-wrap items-baseline justify-between gap-x-4 py-2"
+              >
+                <div className="flex max-w-full min-w-0 flex-col">
+                  <span className="font-medium break-words">
+                    {payment.label}
+                  </span>
+                  <span className="text-sm text-muted-foreground">
+                    {formatCalendarDate(payment.date)}
+                  </span>
+                </div>
+                <Amount>{formatMoney(payment.amountMinor, currency)}</Amount>
+                {occurrence ? (
+                  <div className="flex w-full justify-end pt-1">
+                    <RecordPaymentButton occurrence={occurrence} />
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       ) : (
         <Nothing truncated={truncated} short={shortfallDate !== null} />

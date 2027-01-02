@@ -46,6 +46,7 @@ vi.mock('@/app/(app)/transaction-actions', () => ({
   addTransaction: vi.fn(),
   addTransfer: vi.fn(),
   editTransaction: vi.fn(),
+  recordPayment: vi.fn(),
   removeTransaction: vi.fn(),
   restoreTransaction: vi.fn(),
 }));

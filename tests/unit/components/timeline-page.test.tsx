@@ -5,8 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TimelineLoading from '@/app/(app)/timeline/loading';
 import TimelinePage from '@/app/(app)/timeline/page';
+import { toCalendarDate } from '@/lib/core/dates/calendar-date';
 import { MixedCurrencyError } from '@/lib/core/money/arithmetic';
 import { buildMoneyTimeline, type TimelineInput } from '@/lib/core/timeline';
+import type { RecordableOccurrence } from '@/lib/core/recurrence';
 import type { TimelineView } from '@/lib/server/queries/timeline';
 
 import {
@@ -32,7 +34,20 @@ vi.mock('next/navigation', () => ({
 const getProfile = vi.hoisted(() => vi.fn());
 const getTimeline = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/server/queries/profile', () => ({ getProfile }));
-vi.mock('@/lib/server/queries/timeline', () => ({ getTimeline }));
+const getUnrecorded = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/server/queries/timeline', () => ({
+  getTimeline,
+  getUnrecorded,
+}));
+// The sheet lives in the (app) layout; the page only opens it.
+const record = vi.hoisted(() => vi.fn());
+vi.mock(
+  '@/components/transactions/add-transaction-provider',
+  async (original) => ({
+    ...(await original<object>()),
+    useAddTransaction: () => ({ record }),
+  }),
+);
 const listAccounts = vi.hoisted(() => vi.fn());
 const listCategories = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/server/queries/accounts', () => ({ listAccounts }));
@@ -47,6 +62,7 @@ const view = (
   over: Partial<TimelineView> = {},
 ): TimelineView => ({
   result: buildMoneyTimeline(input),
+  recordable: {},
   accounts: 'counted',
   convertedAt: null,
   ...over,
@@ -55,6 +71,7 @@ const view = (
 beforeEach(() => {
   getProfile.mockResolvedValue({ currency: 'PHP', timezone: 'Asia/Manila' });
   getTimeline.mockResolvedValue(view(TIMELINE_FIXTURE_SPEC_S10));
+  getUnrecorded.mockResolvedValue([]);
   listAccounts.mockResolvedValue([
     { id: WALLET, name: 'Wallet', archivedAt: null },
     {
@@ -484,5 +501,125 @@ describe('when there is no forecast to show', () => {
   it('has a loading state', () => {
     render(<TimelineLoading />);
     expect(screen.getByRole('status').textContent).toContain('Loading');
+  });
+});
+
+describe('recording a payment (M8-F06)', () => {
+  const due = (
+    label: string,
+    on: string,
+    rest: Partial<RecordableOccurrence> = {},
+  ): RecordableOccurrence => ({
+    ruleId: `rule-${label}`,
+    occurrenceOn: toCalendarDate(on),
+    label,
+    type: 'expense',
+    accountId: WALLET,
+    amountMinor: 1_500_000,
+    currency: 'PHP',
+    categoryName: null,
+    description: label,
+    ...rest,
+  });
+
+  it('is offered on a recurring event, and only there', async () => {
+    const user = userEvent.setup();
+    const [salary, rent] = TIMELINE_FIXTURE_SPEC_S10.events;
+    if (!salary || !rent) throw new Error('fixture');
+    const sourceId = `rule-Rent:${rent.date}`;
+    const occurrence = due('Rent', rent.date);
+    getTimeline.mockResolvedValue(
+      view(
+        {
+          ...TIMELINE_FIXTURE_SPEC_S10,
+          events: [
+            salary,
+            {
+              ...rent,
+              sourceKind: 'recurring',
+              sourceId,
+              recurringTransactionId: 'rule-Rent',
+            },
+          ],
+        },
+        { recordable: { [sourceId]: occurrence } },
+      ),
+    );
+    await show();
+    const button = screen.getByRole('button', { name: /^Record/ });
+    expect(button.getAttribute('aria-label')).toBe(
+      'Record payment: Rent, Sat, Sep 12, 2026',
+    );
+    await user.click(button);
+    expect(record).toHaveBeenCalledExactlyOnceWith(occurrence);
+  });
+
+  it('lists what was due with nothing recorded, apart from every balance', async () => {
+    const user = userEvent.setup();
+    const pay = due('Pay', '2026-09-01', { type: 'income', currency: 'USD' });
+    getUnrecorded.mockResolvedValue([due('Gym', '2026-09-05'), pay]);
+    await show();
+    const section = screen.getByRole('region', { name: 'Not recorded yet' });
+    expect(within(section).getAllByTestId('unrecorded').map(plain)).toEqual([
+      'Gym−₱15,000.00, due Sat, Sep 5, 2026Record payment',
+      'Pay+$15,000.00, due Tue, Sep 1, 2026Record income',
+    ]);
+    expect(
+      within(section).getByRole('link', { name: 'Gym' }).getAttribute('href'),
+    ).toBe('/settings/recurring#recurring-rule-Gym');
+    // The forecast is the one it was without them.
+    expect(plain(screen.getByTestId('timeline-today'))).toContain('₱42,000.00');
+    expect(events()).toHaveLength(5);
+    await user.click(
+      within(section).getByRole('button', { name: /^Record income: Pay/ }),
+    );
+    expect(record).toHaveBeenCalledExactlyOnceWith(pay);
+  });
+
+  it('folds all but three of them', async () => {
+    getUnrecorded.mockResolvedValue(
+      [1, 2, 3, 4, 5].map((n) => due(`Bill ${String(n)}`, '2026-09-01')),
+    );
+    await show();
+    const folded = screen.getByText('Show 2 more').closest('details');
+    if (!folded) throw new Error('not folded');
+    expect(within(folded).getAllByTestId('unrecorded')).toHaveLength(2);
+    expect(screen.getAllByTestId('unrecorded')).toHaveLength(5);
+  });
+
+  it('lists them whatever the filters are', async () => {
+    getUnrecorded.mockResolvedValue([due('Gym', '2026-09-05')]);
+    await show({ direction: 'in', horizon: '7' });
+    expect(screen.getAllByTestId('unrecorded')).toHaveLength(1);
+  });
+
+  it('warns that one added by hand would count twice', async () => {
+    getUnrecorded.mockResolvedValue([due('Gym', '2026-09-05')]);
+    await show();
+    expect(
+      screen.getByRole('region', { name: 'Not recorded yet' }).textContent,
+    ).toMatch(/already added it as a transaction, leave it/);
+  });
+
+  it('says so when they cannot be read, and keeps the forecast', async () => {
+    getUnrecorded.mockResolvedValue(null);
+    const { container } = await show();
+    expect(container.textContent).toContain('We couldn’t check for bills');
+    expect(events()).toHaveLength(5);
+    // It also shows beside "Figures unavailable": it vouches for nothing.
+    expect(container.textContent).not.toContain('forecast is');
+  });
+
+  it('says nothing when there are none', async () => {
+    await show();
+    expect(screen.queryByText('Not recorded yet')).toBeNull();
+  });
+
+  it('still lists them when the forecast cannot be worked out', async () => {
+    getTimeline.mockRejectedValue(new MixedCurrencyError('PHP', 'USD', 'x'));
+    getUnrecorded.mockResolvedValue([due('Gym', '2026-09-05')]);
+    await show();
+    expect(screen.getByText('Figures unavailable')).toBeTruthy();
+    expect(screen.getAllByTestId('unrecorded')).toHaveLength(1);
   });
 });

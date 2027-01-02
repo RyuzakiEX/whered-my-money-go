@@ -15,14 +15,20 @@ import { ProjectedBalanceChart } from '@/components/charts/projected-balance-cha
 import { ConvertedNote } from '@/components/money/converted-note';
 import { TimelineControls } from '@/components/timeline/timeline-controls';
 import { TimelineList } from '@/components/timeline/timeline-list';
+import { UnrecordedList } from '@/components/timeline/unrecorded-list';
 import { TimelineOutlook } from '@/components/timeline/timeline-outlook';
 import { MixedCurrencyError } from '@/lib/core/money/arithmetic';
+import type { RecordableOccurrence } from '@/lib/core/recurrence';
 import { balanceSeries, type TimelineResult } from '@/lib/core/timeline';
 import { listAccounts } from '@/lib/server/queries/accounts';
 import { listCategories } from '@/lib/server/queries/categories';
 import { getProfile } from '@/lib/server/queries/profile';
 import { countedAccounts } from '@/lib/server/queries/safe-to-spend';
-import { getTimeline, type TimelineView } from '@/lib/server/queries/timeline';
+import {
+  getTimeline,
+  getUnrecorded,
+  type TimelineView,
+} from '@/lib/server/queries/timeline';
 import type { SearchParams } from '@/lib/validation/search-params';
 import {
   keepOffered,
@@ -52,7 +58,10 @@ export default async function TimelinePage({
   // Only these can have anything on the timeline.
   const { counted } = countedAccounts(accounts);
   const params = keepOffered(asked, counted, categories);
-  const view = await viewOrUnavailable(params);
+  const [view, unrecorded] = await Promise.all([
+    viewOrUnavailable(params),
+    getUnrecorded(),
+  ]);
   // The same read, unfiltered: getTimelineInput is cached for the request.
   const whole =
     view === null || view === 'unavailable' || !view.result.isFiltered
@@ -75,20 +84,25 @@ export default async function TimelinePage({
         </Link>
       </div>
       {view === 'unavailable' || whole === 'unavailable' ? (
-        <Message title="Figures unavailable">
-          <p className="text-muted-foreground">
-            Some of your money is in a different currency from your profile’s (
-            {profile.currency}), and there are no exchange rates yet to convert
-            it, so these balances can’t be worked out correctly.
-          </p>
-          <Link href="/settings/profile" className={LINK}>
-            Check your currency
-          </Link>
-        </Message>
+        <>
+          <Message title="Figures unavailable">
+            <p className="text-muted-foreground">
+              Some of your money is in a different currency from your profile’s
+              ({profile.currency}), and there are no exchange rates yet to
+              convert it, so these balances can’t be worked out correctly.
+            </p>
+            <Link href="/settings/profile" className={LINK}>
+              Check your currency
+            </Link>
+          </Message>
+          {/* In their own currencies, so these need no rate. */}
+          <UnrecordedList items={unrecorded} />
+        </>
       ) : (
         <Forecast
           view={view}
           whole={whole.result}
+          unrecorded={unrecorded}
           params={params}
           controls={
             <TimelineControls
@@ -110,12 +124,14 @@ export default async function TimelinePage({
 function Forecast({
   view,
   whole,
+  unrecorded,
   params,
   controls,
 }: {
   view: TimelineView;
   /** The forecast without the filters. */
   whole: TimelineResult;
+  unrecorded: readonly RecordableOccurrence[] | null;
   params: TimelineParams;
   controls: ReactNode;
 }) {
@@ -144,6 +160,7 @@ function Forecast({
         filtered={result.isFiltered}
         horizonDays={params.horizon}
       />
+      <UnrecordedList items={unrecorded} />
       {controls}
       {result.isFiltered ? (
         <p role="note" className="rounded-lg bg-muted px-3 py-2 text-sm">
@@ -162,7 +179,7 @@ function Forecast({
           filtered={result.isFiltered}
         />
       ) : null}
-      <TimelineList result={result} />
+      <TimelineList result={result} recordable={view.recordable} />
       {result.days.length > 0 ? null : result.isFiltered ? (
         <Message title="No matches">
           <p className="text-muted-foreground">

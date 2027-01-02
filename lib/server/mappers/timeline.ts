@@ -17,7 +17,11 @@ import {
   type SupportedCurrency,
 } from '@/lib/core/money/currency';
 import type { Minor } from '@/lib/core/money/parse';
-import type { MaterializedActual, RecurrenceRule } from '@/lib/core/recurrence';
+import type {
+  MaterializedActual,
+  RecordableOccurrence,
+  RecurrenceRule,
+} from '@/lib/core/recurrence';
 import type {
   TimelineDirection,
   TimelineInputEvent,
@@ -77,6 +81,8 @@ export interface TimelineRule extends RecurrenceRule {
   readonly accountId: string;
   readonly categoryId: string | null;
   readonly label: string;
+  readonly categoryName: string | null;
+  readonly description: string | null;
   readonly direction: TimelineDirection;
   readonly amountMinor: Minor;
   readonly currency: SupportedCurrency;
@@ -106,6 +112,24 @@ export function ruleLabel(row: {
   );
 }
 
+/** What recording one of the rule's dates starts from (M8-F06). */
+export function toRecordable(
+  rule: TimelineRule,
+  occurrenceOn: CalendarDate,
+): RecordableOccurrence {
+  return {
+    ruleId: rule.id,
+    occurrenceOn,
+    label: rule.label,
+    type: rule.direction === 'in' ? 'income' : 'expense',
+    accountId: rule.accountId,
+    amountMinor: rule.amountMinor,
+    currency: rule.currency,
+    categoryName: rule.categoryName,
+    description: rule.description,
+  };
+}
+
 export function toTimelineSchedule(json: Json): TimelineSchedule {
   const parsed = timelineSchema.parse(json);
   return {
@@ -131,6 +155,8 @@ export function toTimelineSchedule(json: Json): TimelineSchedule {
       accountId: row.account_id,
       categoryId: row.category_id,
       label: ruleLabel(row),
+      categoryName: row.category_name,
+      description: row.description,
       direction: row.type === 'income' ? 'in' : 'out',
       amountMinor: row.amount_minor,
       currency: row.currency,

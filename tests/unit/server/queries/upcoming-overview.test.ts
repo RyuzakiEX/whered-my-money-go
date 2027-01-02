@@ -23,12 +23,14 @@ describe('getDashboardUpcoming', () => {
     const result = { days: [] };
     getTimeline.mockResolvedValue({
       result,
+      recordable: {},
       convertedAt: '2026-09-08',
       accounts: 'counted',
     });
     expect(await getDashboardUpcoming()).toEqual({
       kind: 'ready',
       result,
+      recordable: {},
       convertedAt: '2026-09-08',
     });
     // The timeline page's default: the two must show the same bills.
