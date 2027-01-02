@@ -14,8 +14,22 @@ import type { DashboardGoals, Goal, GoalListItem } from '@/lib/core/types';
 import DashboardPage from '@/app/(app)/dashboard/page';
 import { MixedCurrencyError } from '@/lib/core/money/arithmetic';
 import type { DashboardSafeToSpend } from '@/lib/core/safe-to-spend';
+import {
+  buildMoneyTimeline,
+  type DashboardUpcoming,
+  type TimelineInput,
+} from '@/lib/core/timeline';
 import type { Account } from '@/lib/core/types';
 import type { DashboardSummary } from '@/lib/server/queries/dashboard';
+
+import {
+  event,
+  input,
+  TIMELINE_FIXTURE_ALL_INCOME,
+  TIMELINE_FIXTURE_OPENING_NEGATIVE,
+  TIMELINE_FIXTURE_SHORTFALL,
+  TIMELINE_FIXTURE_SPEC_S10,
+} from '../core/timeline/fixtures';
 
 /**
  * M4-F01, the metric tiles. The page is an async Server Component: called
@@ -77,6 +91,14 @@ const safeToSpend = vi.fn(() =>
 );
 vi.mock('@/lib/server/queries/safe-to-spend-overview', () => ({
   getDashboardSafeToSpend: () => safeToSpend(),
+}));
+
+// M8-F05: what is coming up.
+const upcoming = vi.fn(() =>
+  Promise.resolve<DashboardUpcoming>({ kind: 'no_accounts' }),
+);
+vi.mock('@/lib/server/queries/upcoming-overview', () => ({
+  getDashboardUpcoming: () => upcoming(),
 }));
 
 // Recharts' ResponsiveContainer measures its parent; jsdom has no layout
@@ -395,6 +417,7 @@ describe('dashboard layout and first run', () => {
       'Where did my money go?',
       'Cash flow',
       'Savings goals',
+      'Upcoming expenses',
       'Recent transactions',
     ]);
   });
@@ -656,5 +679,131 @@ describe('the goals widget (M6-F03)', () => {
     render(await DashboardPage({ searchParams: Promise.resolve({}) }));
     expect(widget().textContent).toMatch(/didn’t load this time/);
     expect(screen.getByRole('region', { name: 'Monthly income' })).toBeTruthy();
+  });
+});
+
+describe('the upcoming expenses widget (M8-F05)', () => {
+  const widget = () =>
+    screen.getByRole('region', { name: 'Upcoming expenses' });
+
+  async function show(state: DashboardUpcoming) {
+    summary.mockResolvedValue(base());
+    upcoming.mockResolvedValueOnce(state);
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    return plain(widget().textContent);
+  }
+  const ready = (i: TimelineInput, convertedAt: string | null = null) =>
+    show({ kind: 'ready', result: buildMoneyTimeline(i), convertedAt });
+
+  it('lists what goes out with its date and amount, never income, and links on', async () => {
+    const text = await ready(TIMELINE_FIXTURE_SPEC_S10);
+    expect(
+      within(widget())
+        .getAllByRole('listitem')
+        .map((li) => plain(li.textContent)),
+    ).toEqual([
+      'RentSat, Sep 12, 2026−₱15,000.00, money out',
+      'Credit CardTue, Sep 15, 2026−₱8,500.00, money out',
+      'InternetFri, Sep 25, 2026−₱1,800.00, money out',
+    ]);
+    expect(text).not.toContain('Salary');
+    expect(text).not.toContain('below zero');
+    expect(text).not.toContain('more');
+    expect(
+      within(widget())
+        .getByRole('link', { name: 'See the timeline' })
+        .getAttribute('href'),
+    ).toBe('/timeline');
+  });
+
+  const seven = (rest: Partial<TimelineInput> = {}) =>
+    input(
+      [10, 11, 12, 13, 14, 15, 16].map((day) =>
+        event(`2026-09-${String(day)}`, `Bill ${String(day)}`, 'out', 100),
+      ),
+      rest,
+    );
+
+  it('shows five, and says how many more', async () => {
+    const text = await ready(seven());
+    expect(within(widget()).getAllByRole('listitem')).toHaveLength(5);
+    expect(text).toContain('And 2 more on the timeline.');
+  });
+
+  it('says both how many more it knows of and where a cut list ends', async () => {
+    const text = await ready(seven({ maxEvents: 6 }));
+    expect(text).toContain(
+      'only the days up to Tue, Sep 15, 2026 are counted.',
+    );
+    expect(text).toContain('And 1 more on the timeline.');
+  });
+
+  it('says a shortfall is coming, when and by how much, before the list', async () => {
+    const text = await ready(TIMELINE_FIXTURE_SHORTFALL);
+    expect(text).toMatch(
+      /Your balance is set to go below zero on Sat, Sep 12, 2026It would be ₱5,000\.00 short that day\..*Rent/,
+    );
+  });
+
+  it('says a balance is below zero already, with or without bills', async () => {
+    expect(await ready(TIMELINE_FIXTURE_OPENING_NEGATIVE)).toContain(
+      'Your balance is below zero todayIt’s ₱2,000.00 short now.',
+    );
+    cleanup();
+    const text = await ready(input([], { openingBalanceMinor: -200_000 }));
+    expect(text).toContain(
+      'No payments are due from your spendable accounts in the next 30 days.',
+    );
+    expect(text).not.toContain('Enjoy');
+  });
+
+  it('has a short positive line when nothing goes out', async () => {
+    expect(await ready(TIMELINE_FIXTURE_ALL_INCOME)).toContain(
+      'Nothing to pay from your spendable accounts in the next 30 days. Enjoy the quiet.',
+    );
+    expect(within(widget()).queryByRole('list')).toBeNull();
+  });
+
+  it('is not cheerful about a list cut before its first bill', async () => {
+    const text = await ready({
+      ...TIMELINE_FIXTURE_SPEC_S10,
+      maxEvents: 1,
+    });
+    expect(text).toContain('There’s too much coming up to check all of it.');
+    expect(text).not.toContain('Enjoy');
+  });
+
+  it('limits a cut shortfall to the days it counted', async () => {
+    const text = await ready({ ...TIMELINE_FIXTURE_SHORTFALL, maxEvents: 1 });
+    expect(text).toContain('It would be ₱5,000.00 short that day.');
+    expect(text).toContain('only the days up to Sat, Sep 12, 2026 are counted');
+  });
+
+  it('still warns when the month’s other figures cannot be shown', async () => {
+    summary.mockRejectedValue(new MixedCurrencyError('PHP', 'USD', 'x'));
+    upcoming.mockResolvedValueOnce({
+      kind: 'ready',
+      result: buildMoneyTimeline(TIMELINE_FIXTURE_SHORTFALL),
+      convertedAt: null,
+    });
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    expect(widget().textContent).toContain('set to go below zero');
+  });
+
+  it('says at which rate an amount was converted', async () => {
+    expect(await ready(TIMELINE_FIXTURE_SPEC_S10, '2026-09-08')).toContain(
+      'converted to PHP at ECB rates of Tue, Sep 8, 2026',
+    );
+  });
+
+  it.each([
+    ['no_accounts', /Add an account/],
+    ['all_excluded', /left out of Safe to Spend/],
+    ['unavailable', /no exchange rates yet/],
+    ['error', /didn’t load this time/],
+  ] as const)('explains %s, and the page still renders', async (kind, why) => {
+    expect(await show({ kind })).toMatch(why);
+    expect(within(widget()).queryByRole('link')).toBeNull();
+    expect(tile('Monthly income')).toBeTruthy();
   });
 });

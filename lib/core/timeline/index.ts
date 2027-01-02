@@ -7,10 +7,12 @@ export { InvalidHorizonError, InvalidTimelineInputError } from './errors';
 export {
   balanceSeries,
   paymentToReconsider,
+  upcomingPayments,
   type BalancePoint,
 } from './outlook';
 export {
   TIMELINE_HORIZONS,
+  type DashboardUpcoming,
   type TimelineDay,
   type TimelineDirection,
   type TimelineEvent,

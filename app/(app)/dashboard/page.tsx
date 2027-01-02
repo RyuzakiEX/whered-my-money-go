@@ -20,7 +20,7 @@ import { OnboardingChecklist } from '@/components/dashboard/onboarding-checklist
 import { BudgetHealthWidget } from '@/components/dashboard/budget-health';
 import { ConvertedNote } from '@/components/money/converted-note';
 import { GoalsWidget } from '@/components/dashboard/goals-widget';
-import { UpcomingSlot } from '@/components/dashboard/reserved-slots';
+import { UpcomingWidget } from '@/components/dashboard/upcoming-widget';
 import { RecentTransactions } from '@/components/dashboard/recent-transactions';
 import { SafeToSpendCard } from '@/components/dashboard/safe-to-spend-card';
 import { CashFlowChart } from '@/components/charts/cash-flow-chart';
@@ -33,6 +33,7 @@ import { getDashboardGoals } from '@/lib/server/queries/goals-overview';
 import { getOnboardingProgress } from '@/lib/server/queries/onboarding';
 import { getProfile } from '@/lib/server/queries/profile';
 import { getDashboardSafeToSpend } from '@/lib/server/queries/safe-to-spend-overview';
+import { getDashboardUpcoming } from '@/lib/server/queries/upcoming-overview';
 import { STS_EXPLAINED_COOKIE } from '@/lib/utils/preference-cookies';
 
 import { dismissSafeToSpendExplainer } from './actions';
@@ -55,13 +56,14 @@ export default async function DashboardPage({
   if (!profile) redirect('/auth/signout');
   const range = parseRange(params['range']);
 
-  const [safeToSpend, summary, progress, budgetHealth, goals] =
+  const [safeToSpend, summary, progress, budgetHealth, goals, upcoming] =
     await Promise.all([
       getDashboardSafeToSpend(),
       summaryOrNull(range),
       getOnboardingProgress(),
       getBudgetHealth(),
       getDashboardGoals(),
+      getDashboardUpcoming(),
     ]);
 
   return (
@@ -126,7 +128,7 @@ export default async function DashboardPage({
             </section>
           </div>
           <GoalsWidget goals={goals} />
-          <UpcomingSlot />
+          <UpcomingWidget state={upcoming} />
           <section
             aria-labelledby="recent-title"
             className="flex flex-col gap-4 rounded-xl p-4 ring-1 ring-foreground/10"
@@ -138,20 +140,24 @@ export default async function DashboardPage({
           </section>
         </>
       ) : (
-        <section
-          aria-labelledby="mixed-currency-title"
-          className="flex flex-col gap-2 rounded-xl p-6 ring-1 ring-foreground/10"
-        >
-          <h2 id="mixed-currency-title" className="text-lg font-semibold">
-            Figures unavailable
-          </h2>
-          <p className="text-muted-foreground">
-            Some of your records are in a different currency from your profile’s
-            ({profile.currency}), and there are no exchange rates yet to convert
-            them, so these totals can’t be added up correctly. Check your
-            currency in Settings.
-          </p>
-        </section>
+        <>
+          <section
+            aria-labelledby="mixed-currency-title"
+            className="flex flex-col gap-2 rounded-xl p-6 ring-1 ring-foreground/10"
+          >
+            <h2 id="mixed-currency-title" className="text-lg font-semibold">
+              Figures unavailable
+            </h2>
+            <p className="text-muted-foreground">
+              Some of your records are in a different currency from your
+              profile’s ({profile.currency}), and there are no exchange rates
+              yet to convert them, so these totals can’t be added up correctly.
+              Check your currency in Settings.
+            </p>
+          </section>
+          {/* Its own reads, like the card at the top: it can still be right. */}
+          <UpcomingWidget state={upcoming} />
+        </>
       )}
     </div>
   );

@@ -1,6 +1,6 @@
 /**
- * What the timeline page says about a built forecast: which payment to look
- * at when the balance goes below zero, and the points its chart draws
+ * What the pages say about a built forecast: which payment to look at when the
+ * balance goes below zero, the payments coming next, and the chart's points
  * (docs/domain/money-timeline.md#acting-on-a-shortfall).
  */
 
@@ -31,6 +31,18 @@ export function paymentToReconsider(
           : largest,
       null,
     );
+}
+
+/** The next payments going out, soonest first, and how many follow them. */
+export function upcomingPayments(
+  result: TimelineResult,
+  limit: number,
+): { readonly shown: readonly TimelineEvent[]; readonly more: number } {
+  const payments = result.days
+    .flatMap((day) => day.events)
+    .filter((event) => event.direction === 'out');
+  const shown = payments.slice(0, limit);
+  return { shown, more: payments.length - shown.length };
 }
 
 export interface BalancePoint {
