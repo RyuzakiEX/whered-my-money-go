@@ -48,7 +48,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
     await page.goto('/dashboard');
     const widget = page.getByRole('region', { name: 'Upcoming expenses' });
-    await expect(widget).toContainText('Nothing to pay in the next 30 days');
+    await expect(widget).toContainText('Nothing to pay');
     await expectNoAxeViolations(page);
 
     const { error: rows } = await client.from('transactions').insert([

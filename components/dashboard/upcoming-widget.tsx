@@ -71,6 +71,7 @@ export function UpcomingWidget({ state }: { state: DashboardUpcoming }) {
 
 function Ahead({ result }: { result: TimelineResult }) {
   const { currency, shortfallDate, truncated } = result;
+  const lastDay = result.days.at(-1);
   const { shown, more } = upcomingPayments(result, UPCOMING_WIDGET_LIMIT);
   return (
     <>
@@ -103,10 +104,12 @@ function Ahead({ result }: { result: TimelineResult }) {
       ) : (
         <Nothing truncated={truncated} short={shortfallDate !== null} />
       )}
-      {truncated && shown.length > 0 ? (
-        // A cut list cannot say how many more there are.
+      {truncated && lastDay ? (
+        // A cut list knows neither how many more there are nor how low the
+        // balance goes after it.
         <p className="text-sm text-muted-foreground">
-          There’s more than we can count here.
+          There’s a lot coming up, so only the days up to{' '}
+          {formatCalendarDate(lastDay.date)} are counted.
         </p>
       ) : more > 0 ? (
         <p className="text-sm text-muted-foreground">
@@ -126,15 +129,19 @@ function Amount({ children }: { children: ReactNode }) {
   );
 }
 
-/** Cheerful only when the whole forecast is known and nothing is wrong. */
+/**
+ * Cheerful only when the whole forecast is known and nothing is wrong. An
+ * account left out of Safe to Spend may have bills of its own, so the line
+ * says which accounts it means.
+ */
 function Nothing({ truncated, short }: { truncated: boolean; short: boolean }) {
   return (
     <p className="text-muted-foreground">
       {truncated
         ? 'There’s too much coming up to check all of it.'
         : short
-          ? `No payments are due in the next ${String(DEFAULT_HORIZON)} days.`
-          : `Nothing to pay in the next ${String(DEFAULT_HORIZON)} days. Enjoy the quiet.`}
+          ? `No payments are due from your spendable accounts in the next ${String(DEFAULT_HORIZON)} days.`
+          : `Nothing to pay from your spendable accounts in the next ${String(DEFAULT_HORIZON)} days. Enjoy the quiet.`}
     </p>
   );
 }

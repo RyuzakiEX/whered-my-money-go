@@ -184,8 +184,8 @@ user needs to act on, and listing every crossing turns a warning into noise.
 
 ### Acting on a shortfall
 
-Two pure functions beside `buildMoneyTimeline` turn its result into what the page
-says ([M8-F03](../../tasks/backlog/m8-money-timeline.md#tasks)).
+Three pure functions beside `buildMoneyTimeline` turn its result into what the pages
+say ([M8-F03](../../tasks/backlog/m8-money-timeline.md#tasks)).
 
 **`paymentToReconsider`** is the payment the warning suggests looking at: the
 largest outflow up to `shortfallDate`, **that day included**, since the payment
@@ -197,6 +197,10 @@ whole horizon. The earliest wins a tie. Null when nothing is going out.
 closing balance, then the last one carried to the end of the horizon. Closing
 balances miss no dip, because income sorts first within a day. A truncated
 timeline ends at its last day: what follows is not known.
+
+**`upcomingPayments`** is what the dashboard widget lists
+([M8-F05](../../tasks/backlog/m8-money-timeline.md#tasks)): the next outflows,
+soonest first, and how many follow. Income is left to the timeline.
 
 **The verdict always describes the whole forecast**, even beside a filtered list,
 and says so. A filter can invent a shortfall by hiding income, or hide a real one.

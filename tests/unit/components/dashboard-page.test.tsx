@@ -732,7 +732,9 @@ describe('the upcoming expenses widget (M8-F05)', () => {
 
   it('gives no count for a cut list', async () => {
     const text = await ready(seven({ maxEvents: 6 }));
-    expect(text).toContain('There’s more than we can count here.');
+    expect(text).toContain(
+      'only the days up to Tue, Sep 15, 2026 are counted.',
+    );
     expect(text).not.toContain('And 1 more');
   });
 
@@ -749,13 +751,15 @@ describe('the upcoming expenses widget (M8-F05)', () => {
     );
     cleanup();
     const text = await ready(input([], { openingBalanceMinor: -200_000 }));
-    expect(text).toContain('No payments are due in the next 30 days.');
+    expect(text).toContain(
+      'No payments are due from your spendable accounts in the next 30 days.',
+    );
     expect(text).not.toContain('Enjoy');
   });
 
   it('has a short positive line when nothing goes out', async () => {
     expect(await ready(TIMELINE_FIXTURE_ALL_INCOME)).toContain(
-      'Nothing to pay in the next 30 days. Enjoy the quiet.',
+      'Nothing to pay from your spendable accounts in the next 30 days. Enjoy the quiet.',
     );
     expect(within(widget()).queryByRole('list')).toBeNull();
   });
@@ -767,6 +771,23 @@ describe('the upcoming expenses widget (M8-F05)', () => {
     });
     expect(text).toContain('There’s too much coming up to check all of it.');
     expect(text).not.toContain('Enjoy');
+  });
+
+  it('limits a cut shortfall to the days it counted', async () => {
+    const text = await ready({ ...TIMELINE_FIXTURE_SHORTFALL, maxEvents: 1 });
+    expect(text).toContain('It would be ₱5,000.00 short that day.');
+    expect(text).toContain('only the days up to Sat, Sep 12, 2026 are counted');
+  });
+
+  it('still warns when the month’s other figures cannot be shown', async () => {
+    summary.mockRejectedValue(new MixedCurrencyError('PHP', 'USD', 'x'));
+    upcoming.mockResolvedValueOnce({
+      kind: 'ready',
+      result: buildMoneyTimeline(TIMELINE_FIXTURE_SHORTFALL),
+      convertedAt: null,
+    });
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    expect(widget().textContent).toContain('set to go below zero');
   });
 
   it('says at which rate an amount was converted', async () => {

@@ -140,20 +140,24 @@ export default async function DashboardPage({
           </section>
         </>
       ) : (
-        <section
-          aria-labelledby="mixed-currency-title"
-          className="flex flex-col gap-2 rounded-xl p-6 ring-1 ring-foreground/10"
-        >
-          <h2 id="mixed-currency-title" className="text-lg font-semibold">
-            Figures unavailable
-          </h2>
-          <p className="text-muted-foreground">
-            Some of your records are in a different currency from your profile’s
-            ({profile.currency}), and there are no exchange rates yet to convert
-            them, so these totals can’t be added up correctly. Check your
-            currency in Settings.
-          </p>
-        </section>
+        <>
+          <section
+            aria-labelledby="mixed-currency-title"
+            className="flex flex-col gap-2 rounded-xl p-6 ring-1 ring-foreground/10"
+          >
+            <h2 id="mixed-currency-title" className="text-lg font-semibold">
+              Figures unavailable
+            </h2>
+            <p className="text-muted-foreground">
+              Some of your records are in a different currency from your
+              profile’s ({profile.currency}), and there are no exchange rates
+              yet to convert them, so these totals can’t be added up correctly.
+              Check your currency in Settings.
+            </p>
+          </section>
+          {/* Its own reads, like the card at the top: it can still be right. */}
+          <UpcomingWidget state={upcoming} />
+        </>
       )}
     </div>
   );
