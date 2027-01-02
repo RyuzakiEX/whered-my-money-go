@@ -207,8 +207,9 @@ describe('the forecast', () => {
       '/transactions?range=custom&from=2026-09-10&to=2026-09-10#transaction-pay',
     );
     expect(oneOff.textContent).not.toContain('Repeats');
-    // A rule has no page until M8-F04.
-    expect(within(repeats).queryByRole('link')).toBeNull();
+    expect(
+      within(repeats).getByRole('link', { name: 'Rent' }).getAttribute('href'),
+    ).toBe('/settings/recurring#recurring-rule-1');
     expect(repeats.textContent).toContain('Repeats');
   });
 
@@ -364,7 +365,7 @@ describe('the verdict and the chart', () => {
     expect(chart()).toMatch(/^Filtered balance: .*first goes below zero on/);
   });
 
-  it('the payment it names has a row to land on', async () => {
+  it('the recurring payment it names leads to its rule', async () => {
     const [rent] = TIMELINE_FIXTURE_SHORTFALL.events;
     if (!rent) throw new Error('fixture');
     getTimeline.mockResolvedValue(
@@ -381,11 +382,10 @@ describe('the verdict and the chart', () => {
       }),
     );
     await show({ horizon: '60' });
-    const href = screen
-      .getByRole('link', { name: 'Rent' })
-      .getAttribute('href');
-    expect(href).toBe('/timeline?horizon=60#event-rule-1:2026-09-12');
-    expect(events()[0]?.id).toBe(href?.split('#')[1]);
+    const verdict = screen.getByRole('region', { name: /below zero/ });
+    expect(
+      within(verdict).getByRole('link', { name: 'Rent' }).getAttribute('href'),
+    ).toBe('/settings/recurring#recurring-rule-1');
   });
 
   it('neither appears with nothing coming up', async () => {

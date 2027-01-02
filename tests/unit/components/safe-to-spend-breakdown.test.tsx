@@ -193,7 +193,10 @@ describe('SafeToSpendBreakdown', () => {
       'GymSeptember 14',
       'GymSeptember 21',
     ]);
-    expect(links[0]?.getAttribute('href')).toBe('/timeline');
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/settings/recurring#recurring-gym',
+      '/settings/recurring#recurring-gym',
+    ]);
     // React warns about two rows with one key.
     expect(errors).not.toHaveBeenCalled();
     errors.mockRestore();

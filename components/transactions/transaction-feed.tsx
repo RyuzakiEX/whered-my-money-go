@@ -13,11 +13,11 @@ import {
   useEffect,
   useRef,
   useState,
-  useSyncExternalStore,
   useTransition,
   type ReactNode,
 } from 'react';
 
+import { useLinkedAnchor } from '@/components/links/use-linked-anchor';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/components/ui/cn';
@@ -228,21 +228,4 @@ function dedupe(rows: readonly TransactionListItem[]) {
     seen.add(row.id);
     return true;
   });
-}
-
-/**
- * The row the URL's #fragment names, to mark it. Not CSS :target: client-side
- * navigation does not update that.
- */
-function useLinkedAnchor(): string {
-  return useSyncExternalStore(
-    (onChange) => {
-      window.addEventListener('hashchange', onChange);
-      return () => {
-        window.removeEventListener('hashchange', onChange);
-      };
-    },
-    () => window.location.hash.slice(1),
-    () => '',
-  );
 }

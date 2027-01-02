@@ -30,7 +30,6 @@ function show(i: TimelineInput, filtered = false) {
       forecast={buildMoneyTimeline(i)}
       filtered={filtered}
       horizonDays={30}
-      unfilteredHref="/timeline?horizon=60"
     />,
   );
   return plain(container.textContent);
@@ -76,7 +75,7 @@ describe('a shortfall', () => {
     );
   });
 
-  it('a recurring payment leads to its row, in the unfiltered view', () => {
+  it('a recurring payment leads to its rule', () => {
     show({
       ...TIMELINE_FIXTURE_SHORTFALL,
       events: [
@@ -88,7 +87,7 @@ describe('a shortfall', () => {
       ],
     });
     expect(link().getAttribute('href')).toBe(
-      '/timeline?horizon=60#event-rule-1:2026-09-12',
+      '/settings/recurring#recurring-rule-1',
     );
   });
 
@@ -141,7 +140,6 @@ describe('a shortfall', () => {
         forecast={{ ...forecast, truncated: true }}
         filtered={false}
         horizonDays={30}
-        unfilteredHref="/timeline"
       />,
     );
     const text = plain(container.textContent);

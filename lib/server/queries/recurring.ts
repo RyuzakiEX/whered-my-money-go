@@ -12,6 +12,7 @@ import {
   RECURRING_LIST_COLUMNS,
   toRecurringListItem,
 } from '@/lib/server/mappers/recurring';
+import { sessionUserId } from '@/lib/server/auth/session';
 import { getProfile } from '@/lib/server/queries/profile';
 import { createServerSupabaseClient } from '@/lib/server/supabase/server';
 import { todayIn } from '@/lib/utils/today';
@@ -55,4 +56,29 @@ export async function listRecurring(): Promise<RecurringView | null> {
           a.rule.id.localeCompare(b.rule.id),
       ),
   };
+}
+
+/**
+ * How many rules each account has, by account id: paused and finished ones
+ * included, since deleting the account deletes those too. An account with
+ * none is absent. One query, however many accounts.
+ */
+export async function countRecurringByAccount(): Promise<
+  ReadonlyMap<string, number>
+> {
+  const supabase = await createServerSupabaseClient();
+  const userId = await sessionUserId(supabase);
+  if (!userId) return new Map();
+
+  const { data, error } = await supabase
+    .from('recurring_transactions')
+    .select('account_id')
+    .eq('user_id', userId);
+  if (error) throw new Error(`recurring count failed: ${error.code}`);
+
+  const counts = new Map<string, number>();
+  for (const { account_id: id } of data) {
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return counts;
 }

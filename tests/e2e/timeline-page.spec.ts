@@ -161,7 +161,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expectNoAxeViolations(page);
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     await verdict.getByRole('link', { name: 'Rent' }).click();
-    await expect(page).toHaveURL(/\/timeline#event-/);
-    await expect(events).toBeInViewport();
+    await expect(page).toHaveURL(/\/settings\/recurring#recurring-/);
+    await expect(page.locator('main li[aria-current]')).toContainText('Rent');
   });
 }

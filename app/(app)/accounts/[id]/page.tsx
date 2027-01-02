@@ -20,6 +20,7 @@ import { TransactionFeed } from '@/components/transactions/transaction-feed';
 import { cn } from '@/components/ui/cn';
 import { getAccount } from '@/lib/server/queries/accounts';
 import { getProfile } from '@/lib/server/queries/profile';
+import { countRecurringByAccount } from '@/lib/server/queries/recurring';
 import { listTransactions } from '@/lib/server/queries/transactions';
 import { formatInstantAsDate } from '@/lib/utils/format-date';
 import { formatMoney } from '@/lib/utils/format-money';
@@ -40,11 +41,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function AccountPage({ params }: Props) {
   const { id } = await params;
-  const [profile, account, history] = await Promise.all([
+  const [profile, account, history, recurringCounts] = await Promise.all([
     getProfile(),
     getAccount(id),
     // An id that is not the user's yields an empty page, never a row.
     listTransactions({ accountId: id }),
+    countRecurringByAccount(),
   ]);
   if (!profile) redirect('/auth/signout');
   if (!account) notFound();
@@ -86,6 +88,7 @@ export default async function AccountPage({ params }: Props) {
         </div>
         <AccountDetailActions
           account={account}
+          recurringCount={recurringCounts.get(account.id) ?? 0}
           updateAction={update.bind(null, account.id)}
           archiveAction={archive.bind(null, account.id)}
           restoreAction={restore.bind(null, account.id)}

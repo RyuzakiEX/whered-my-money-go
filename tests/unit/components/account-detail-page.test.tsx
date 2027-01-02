@@ -42,6 +42,10 @@ const getAccount = vi.fn<(id: string) => Promise<Account | null>>();
 vi.mock('@/lib/server/queries/accounts', () => ({
   getAccount: (id: string) => getAccount(id),
 }));
+const countRecurringByAccount = vi.fn<() => Promise<Map<string, number>>>();
+vi.mock('@/lib/server/queries/recurring', () => ({
+  countRecurringByAccount: () => countRecurringByAccount(),
+}));
 vi.mock('@/lib/server/actions/accounts', () => ({}));
 const listTransactions =
   vi.fn<
@@ -75,6 +79,7 @@ afterEach(() => {
 });
 beforeEach(() => {
   getAccount.mockResolvedValue(gcash);
+  countRecurringByAccount.mockResolvedValue(new Map());
   listTransactions.mockResolvedValue({ items: [], nextCursor: null });
 });
 
@@ -103,6 +108,26 @@ describe('account page (M2-F04)', () => {
     expect(facts?.textContent).toContain('Nov 1, 2026');
     expect(getAccount).toHaveBeenCalledWith(ID);
   });
+
+  it.each([null, '2026-11-01T02:00:00Z'])(
+    'says how many recurring a delete takes, archived at %s',
+    async (archivedAt) => {
+      getAccount.mockResolvedValue({ ...gcash, archivedAt });
+      countRecurringByAccount.mockResolvedValue(
+        new Map([
+          [ID, 3],
+          ['another', 7],
+        ]),
+      );
+      await renderPage();
+      screen.getByRole('button', { name: 'Actions for GCash' }).focus();
+      await userEvent.keyboard('{Enter}');
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+      expect(screen.getByRole('alertdialog').textContent).toContain(
+        '3 recurring transactions on this account',
+      );
+    },
+  );
 
   it('has one h1 followed by section headings', async () => {
     await renderPage();
@@ -253,6 +278,7 @@ describe('AccountDetailActions', () => {
     render(
       <AccountDetailActions
         account={gcash}
+        recurringCount={0}
         updateAction={ok}
         archiveAction={ok}
         restoreAction={ok}
@@ -274,6 +300,7 @@ describe('AccountDetailActions', () => {
     render(
       <AccountDetailActions
         account={gcash}
+        recurringCount={0}
         updateAction={ok}
         archiveAction={() =>
           new Promise((resolve) => {
@@ -306,6 +333,7 @@ describe('AccountDetailActions', () => {
     render(
       <AccountDetailActions
         account={{ ...gcash, archivedAt: '2026-11-01T02:00:00Z' }}
+        recurringCount={0}
         updateAction={ok}
         archiveAction={ok}
         restoreAction={ok}

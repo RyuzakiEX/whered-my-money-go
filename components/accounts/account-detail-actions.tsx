@@ -24,12 +24,14 @@ export const EDIT_DISABLED_REASON = 'Restore this account to edit it.';
 
 export function AccountDetailActions({
   account,
+  recurringCount,
   updateAction,
   archiveAction,
   restoreAction,
   deleteAction,
 }: {
   account: Account;
+  recurringCount: number;
   /** Bound to this account's id by the page. */
   updateAction: (values: AccountFormValues) => Promise<AccountSaveResult>;
   archiveAction: () => Promise<AccountActionResult>;
@@ -83,6 +85,7 @@ export function AccountDetailActions({
       )}
       <AccountActionsMenu
         accountName={account.name}
+        recurringCount={recurringCount}
         {...(archived
           ? {}
           : {

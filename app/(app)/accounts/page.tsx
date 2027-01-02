@@ -23,6 +23,7 @@ import type { Minor } from '@/lib/core/money/parse';
 import { listAccounts } from '@/lib/server/queries/accounts';
 import { ratesFor } from '@/lib/server/queries/exchange-rates';
 import { getProfile } from '@/lib/server/queries/profile';
+import { countRecurringByAccount } from '@/lib/server/queries/recurring';
 import { formatMoney } from '@/lib/utils/format-money';
 
 import { archive, create, remove, restore } from './actions';
@@ -39,10 +40,11 @@ export default async function AccountsPage({
 }) {
   // Independent reads, in parallel. One accounts query serves both lists:
   // the archived count decides whether the toggle appears at all.
-  const [profile, search, accounts] = await Promise.all([
+  const [profile, search, accounts, recurringCounts] = await Promise.all([
     getProfile(),
     searchParams,
     listAccounts({ includeArchived: true }),
+    countRecurringByAccount(),
   ]);
   if (!profile) redirect('/auth/signout');
 
@@ -133,6 +135,7 @@ export default async function AccountsPage({
       ) : (
         <ActiveAccountList
           accounts={active}
+          recurringCounts={recurringCounts}
           archiveAction={archive}
           restoreAction={restore}
           deleteAction={remove}
@@ -226,6 +229,9 @@ export default async function AccountsPage({
                           />
                           <AccountActionsMenu
                             accountName={account.name}
+                            recurringCount={
+                              recurringCounts.get(account.id) ?? 0
+                            }
                             deleteAction={remove.bind(null, account.id)}
                           />
                         </>

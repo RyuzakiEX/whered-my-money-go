@@ -26,12 +26,15 @@ const NO_HIDDEN: ReadonlySet<string> = new Set();
 
 export function ActiveAccountList({
   accounts,
+  recurringCounts,
   total,
   archiveAction,
   restoreAction,
   deleteAction,
 }: {
   accounts: readonly Account[];
+  /** Recurring transactions by account id, for the delete confirmation. */
+  recurringCounts: ReadonlyMap<string, number>;
   /** The server-rendered total, marked busy while an action is in flight. */
   total: ReactNode;
   archiveAction: IdAction;
@@ -79,6 +82,7 @@ export function ActiveAccountList({
                 actions={
                   <AccountActionsMenu
                     accountName={account.name}
+                    recurringCount={recurringCounts.get(account.id) ?? 0}
                     onArchive={() => {
                       // The menu closes onto a trigger about to disappear.
                       focusHeading();

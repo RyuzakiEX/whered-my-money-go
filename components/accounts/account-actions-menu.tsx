@@ -40,12 +40,15 @@ import { settle, type AccountActionResult } from './action-result';
 
 export function AccountActionsMenu({
   accountName,
+  recurringCount,
   onArchive,
   deleteAction,
   onDeleted,
   busy = false,
 }: {
   accountName: string;
+  /** The recurring transactions a delete takes with it. */
+  recurringCount: number;
   /** Omitted for an archived account, which is restored rather than archived. */
   onArchive?: () => void;
   deleteAction: () => Promise<AccountActionResult>;
@@ -164,6 +167,9 @@ export function AccountActionsMenu({
             <AlertDialogTitle>Delete {accountName}?</AlertDialogTitle>
             <AlertDialogDescription>
               This permanently deletes {accountName}. It can&apos;t be undone.
+              {recurringCount > 0
+                ? ` ${recurringCount === 1 ? '1 recurring transaction' : `${String(recurringCount)} recurring transactions`} on this account will be deleted too.`
+                : null}{' '}
               If you might want it back someday, archive it instead.
             </AlertDialogDescription>
           </AlertDialogHeader>

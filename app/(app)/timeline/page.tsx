@@ -143,7 +143,6 @@ function Forecast({
         forecast={whole}
         filtered={result.isFiltered}
         horizonDays={params.horizon}
-        unfilteredHref={unfilteredHref}
       />
       {controls}
       {result.isFiltered ? (

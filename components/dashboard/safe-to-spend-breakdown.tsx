@@ -30,7 +30,11 @@ import type {
 } from '@/lib/core/safe-to-spend';
 import { formatMonthDay } from '@/lib/utils/format-date';
 import { formatMoney } from '@/lib/utils/format-money';
-import { goalHref, transactionHref } from '@/lib/utils/source-links';
+import {
+  goalHref,
+  recurringHref,
+  transactionHref,
+} from '@/lib/utils/source-links';
 
 const TERM_LABEL: Readonly<Record<SafeToSpendTermKey, string>> = {
   currentBalance: 'Current balance',
@@ -50,9 +54,8 @@ function hrefOf(item: SafeToSpendContribution): string {
       return item.date
         ? transactionHref(item.sourceId, item.date)
         : '/transactions';
-    // The timeline until M8-F04 gives rules a page of their own.
     case 'recurring':
-      return '/timeline';
+      return recurringHref(item.sourceId);
   }
 }
 
