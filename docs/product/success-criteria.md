@@ -106,13 +106,18 @@ Spec §10.
 - [x] Filters by account, category, and direction, reflected in the URL
 - [x] A filtered projection is **labelled as filtered**
 - [x] Dashboard widget shows the next few commitments, linking to the timeline
-- [x] A bill paid early appears **once**, not twice
+- [ ] A bill paid early appears **once**, not twice. True when it is recorded
+      from the bill; one typed into the ordinary add sheet has no link to its
+      rule, so it is still projected
 
 **Reachable in:** one click, plus a dashboard widget.
 
 **Proven by** `timeline.spec.ts` (M8-B08): spec §10's example in order with every
-balance, a shortfall named by its date, and a bill paid early shown once.
-`timeline-page.spec.ts` covers the filters and their label.
+balance, a shortfall named by its date, and a recorded early payment shown once.
+`timeline-page.spec.ts` covers the direction filter and the filtered label. The
+other filters, the longer horizons and same-date ordering are proven below the
+browser, in `timeline-page.test.tsx`, `timeline-controls.test.tsx` and
+`build.test.ts`.
 
 ### 7. Am I staying within my budget?
 
