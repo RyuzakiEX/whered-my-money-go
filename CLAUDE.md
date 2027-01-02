@@ -189,14 +189,14 @@ figures a user will act on.
 
 ## Current state
 
-M0 to M7 are built: auth, accounts, transactions, budgets, goals, the
-dashboard, and Safe to Spend, plus display-time currency conversion and a
-one-click demo. [tasks/milestones.md](tasks/milestones.md) has the exact
-progress; trust it over this paragraph.
+M0 to M8 are built: auth, accounts, transactions, budgets, goals, the
+dashboard, Safe to Spend, and the Money Timeline with recurring rules, plus
+display-time currency conversion and a one-click demo.
+[tasks/milestones.md](tasks/milestones.md) has the exact progress; trust it
+over this paragraph. One M8 exit criterion is still
+[open](tasks/backlog/m8-money-timeline.md#exit-criteria).
 
-Next is M8 (Money Timeline). Read [recurrence.md](docs/domain/recurrence.md)
-first, and note the task order in the
-[backlog](tasks/backlog/m8-money-timeline.md#notes).
+Next is M9 ([hardening and launch](tasks/backlog/m9-mvp-hardening-and-launch.md)).
 
 Migrations do not reach the hosted databases automatically: after one merges,
 run `npx supabase db push --linked` against preview, then production

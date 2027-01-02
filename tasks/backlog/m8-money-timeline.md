@@ -20,17 +20,20 @@ other on one dashboard. [M8-B10](#tasks) does that, and must merge **before**
 
 ## Exit criteria
 
-- [ ] Chronological event list from a `TODAY` anchor with a running projected balance
-- [ ] **Spec §10's example reproduces exactly**, order and balances
-- [ ] Shortfall date detected and surfaced
-- [ ] Ordering is deterministic — shuffled input yields identical output
-- [ ] Recurrence handles all five frequencies with **anchor-preserving month-end clamping**
-- [ ] All calendar math in the user's timezone; no UTC instants
-- [ ] A bill paid early appears **once** — dedupe shared with [M7](m7-safe-to-spend.md)
-- [ ] Horizon 7/30/60/90 with an occurrence cap and truncation disclosed
-- [ ] Coverage on `lib/core/timeline/**` and `lib/core/recurrence/**` is **≥ 95%**
-- [ ] **Safe to Spend and the Timeline agree** on the same rules and the same month
-- [ ] Spec §31 Q6 answerable in the UI
+- [x] Chronological event list from a `TODAY` anchor with a running projected balance
+- [x] **Spec §10's example reproduces exactly**, order and balances
+- [x] Shortfall date detected and surfaced
+- [x] Ordering is deterministic — shuffled input yields identical output
+- [x] Recurrence handles all five frequencies with **anchor-preserving month-end clamping**
+- [x] All calendar math in the user's timezone; no UTC instants
+- [ ] A bill paid early appears **once** — dedupe shared with [M7](m7-safe-to-spend.md).
+      *(checked 2027-01-02)* True when the payment is recorded from the bill. One
+      typed into the ordinary add sheet is not linked to its rule, so the bill is
+      still projected and counts twice, here and in Safe to Spend
+- [x] Horizon 7/30/60/90 with an occurrence cap and truncation disclosed
+- [x] Coverage on `lib/core/timeline/**` and `lib/core/recurrence/**` is **≥ 95%**
+- [x] **Safe to Spend and the Timeline agree** on the same rules and the same month
+- [x] Spec §31 Q6 answerable in the UI
 
 ## Progress
 
