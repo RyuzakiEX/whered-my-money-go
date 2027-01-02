@@ -98,17 +98,26 @@ The differentiator. Spec §9.
 
 Spec §10.
 
-- [ ] Timeline page lists upcoming events chronologically from a `TODAY` anchor
-- [ ] Each event shows its projected balance after
-- [ ] Ordering is deterministic; income sorts before expense on the same date
-- [ ] Shortfall date highlighted when the projection goes negative
-- [ ] Horizon selector: 7 / 30 / 60 / 90 days
-- [ ] Filters by account, category, and direction, reflected in the URL
-- [ ] A filtered projection is **labelled as filtered**
-- [ ] Dashboard widget shows the next few commitments, linking to the timeline
-- [ ] A bill paid early appears **once**, not twice
+- [x] Timeline page lists upcoming events chronologically from a `TODAY` anchor
+- [x] Each event shows its projected balance after
+- [x] Ordering is deterministic; income sorts before expense on the same date
+- [x] Shortfall date highlighted when the projection goes negative
+- [x] Horizon selector: 7 / 30 / 60 / 90 days
+- [x] Filters by account, category, and direction, reflected in the URL
+- [x] A filtered projection is **labelled as filtered**
+- [x] Dashboard widget shows the next few commitments, linking to the timeline
+- [ ] A bill paid early appears **once**, not twice. True when it is recorded
+      from the bill; one typed into the ordinary add sheet has no link to its
+      rule, so it is still projected
 
 **Reachable in:** one click, plus a dashboard widget.
+
+**Proven by** `timeline.spec.ts` (M8-B08): spec §10's example in order with every
+balance, a shortfall named by its date, and a recorded early payment shown once.
+`timeline-page.spec.ts` covers the direction filter and the filtered label. The
+other filters, the longer horizons and same-date ordering are proven below the
+browser, in `timeline-page.test.tsx`, `timeline-controls.test.tsx` and
+`build.test.ts`.
 
 ### 7. Am I staying within my budget?
 
