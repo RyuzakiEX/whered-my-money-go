@@ -75,6 +75,21 @@ async function seed(today: string) {
   return { transactions, rules };
 }
 
+/** What each rule is called, and its day; 31 is a month's last. */
+const DAYS = [
+  ['Rent', '01'],
+  ['Home internet', '05'],
+  ['Video streaming', '08'],
+  ['Payroll', '15'],
+  ['Payroll', '31'],
+] as const;
+
+/** The first of the month five before this one: where the history starts. */
+function firstMonth(today: string): string {
+  const index = Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7)) - 6;
+  return `${String(Math.floor(index / 12))}-${String((index % 12) + 1).padStart(2, '0')}-01`;
+}
+
 describe.each([
   '2027-01-01',
   '2027-01-07',
@@ -147,12 +162,40 @@ describe.each([
       eighths.filter((date) => date !== paid?.recurring_occurrence_on),
     );
 
-    // next_on is what the app would have cached: never behind today.
+    // Each rule starts on its own day, 31 being the month's last, and is paid
+    // on that day every month. Worked out here by day of the month: payments
+    // checked against the rule would agree with a wrong one.
+    const from = rules.map((r) => r.start_on).sort()[0] ?? '';
+    const dates = Array.from({ length: 300 }, (_, i) =>
+      addDays(toCalendarDate(from), i),
+    );
+    const fallsOn = (date: (typeof dates)[number], day: number) =>
+      day === 31
+        ? addDays(date, 1).endsWith('-01')
+        : Number(date.slice(8)) === day;
+    expect(
+      rules.map((r) => `${r.description ?? ''} ${r.start_on.slice(8)}`).sort(),
+    ).toEqual(DAYS.map(([name, day]) => `${name} ${day}`).sort());
     for (const rule of rules) {
-      expect((rule.next_on ?? '') >= today).toBe(true);
-      expect((rule.next_on ?? '') <= addDays(toCalendarDate(today), 31)).toBe(
-        true,
+      const day = Number(rule.start_on.slice(8));
+      const due = dates.filter((d) => d >= rule.start_on && fallsOn(d, day));
+      expect(
+        transactions
+          .filter(
+            (t) =>
+              t.recurring_transaction_id === rule.id &&
+              (t.recurring_occurrence_on ?? '') <= today,
+          )
+          .map((t) => [t.recurring_occurrence_on, t.occurred_on])
+          .sort(),
+        // A start before the first month seeded is an anchor, not a payment.
+      ).toEqual(
+        due
+          .filter((d) => d <= today && d >= firstMonth(today))
+          .map((d) => [d, d]),
       );
+      // The cache the app would have: today counts.
+      expect(rule.next_on).toBe(due.find((d) => d >= today));
     }
   });
 });
