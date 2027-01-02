@@ -432,6 +432,27 @@ describe('a template', () => {
     expect(field('Amount').getAttribute('aria-invalid')).toBeNull();
   });
 
+  it('cannot be chosen while a save is in flight', async () => {
+    const { promise, answer } = held();
+    actions.create.mockReturnValue(promise);
+    await show();
+    await click('Add recurring');
+    await tap('Rent');
+    await userEvent.type(field('Amount'), '100');
+    await userEvent.click(dialogButton('Add recurring'));
+    expect(actions.create).toHaveBeenCalledTimes(1);
+    const templates = within(
+      screen.getByRole('group', { name: 'Start from a common one' }),
+    ).getAllByRole<HTMLButtonElement>('button');
+    expect(templates.map((button) => button.disabled)).toEqual(
+      Array(5).fill(true),
+    );
+    answer({ ok: true });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+  });
+
   it('is not offered when editing', async () => {
     await show();
     await click('Edit Rent');
