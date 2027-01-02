@@ -89,7 +89,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expectNoAxeViolations(page);
     expect(await sideways(page)).toBeLessThanOrEqual(0);
 
-    // By keyboard, from the timeline, in a second tab's shadow.
+    // A second tab, opened before anything is recorded in the first.
     const stale = await context.newPage();
     await stale.setViewportSize({ width: 360, height: 740 });
     await stale.emulateMedia({ colorScheme });
@@ -98,6 +98,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       p.getByRole('button', { name: /^Record payment: Rent/ });
     await expect(rent(stale)).toBeVisible();
 
+    // By keyboard, from the timeline.
     await rent(page).focus();
     await page.keyboard.press('Enter');
     const sheet = page.getByRole('dialog', { name: 'Record payment' });
